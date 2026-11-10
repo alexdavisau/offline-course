@@ -1,0 +1,113 @@
++++
+key = "pbq-logs"
+work_area = "answer"
+
+[check]
+type = "answers"
+
+[[check.items]]
+label = "The attack the directory log shows"
+match = "regex"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(a\s+|an\s+)?(((vertical|admin(istrator)?)\s+)?privileges?\s+(escalation|elevation)(\s*\(\s*vertical\s*\))?|(escalation|elevation)\s+of\s+privileges?|privesc|vertical\s+escalation)(\s+(by|via|through|using)\s.+|\s*[,;:—–]\s*(by|via|through|using|adding|it\s+added|kb[-_\s]?mreid)\b.*)?((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+hint = "what did the account do to its own rights?"
+
+[[check.items]]
+label = "The address the attacker came from"
+match = "regex"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((from\s+)?(the\s+)?((ip|source)\s+)?(address\s+)?203\.0\.113\.91)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+hint = "one VPN sign-in doesn't look like Kelvin Bay's usual ones. Which?"
+
+[[check.items]]
+label = "The account the attacker used"
+match = "regex"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?((user|account|vpn\s+account|kelvin\s+bay(['’]s)?\s+account)\s+)?kb[-_\s]?mreid(\s+account)?(\s*\(\s*kelvin\s+bay\s*\))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+hint = "the same name runs through all three logs."
+
+[[check.items]]
+label = "When the account gained admin rights, Larkspur time"
+match = "regex"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((at\s+)?((2026-11-03|3\s+nov(ember)?(\s+2026)?|nov(ember)?\s+3(rd)?(,?\s+2026)?|tuesday(\s+3\s+nov(ember)?)?|tue)(\s*t\s*|\s+at\s+|,\s*|\s+))?0?1[:.]16([:.]45)?(\s*a\.?m\.?)?(\s*\(?\s*\+11(:?00)?\s*\)?|\s+aedt)?(\s+(on\s+)?(2026-11-03|3\s+nov(ember)?(\s+2026)?|nov(ember)?\s+3(rd)?(,?\s+2026)?|tuesday(\s+3\s+nov(ember)?)?|tue))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+hint = "the directory log, not the VPN or file server log."
+
+[[check.items]]
+label = "The FIRST containment step"
+match = "regex"
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((((disabl(e|ing)|lock(ing)?(\s+out)?|suspend(ing)?|deactivat(e|ing)|block(ing)?)\s+((the\s+)?kb[-_\s]?mreid(\s+(vpn\s+)?account)?|(the\s+|its\s+|their\s+)?(kelvin\s+bay(['’]s)?\s+)?(vpn\s+)?account(\s+kb[-_\s]?mreid)?|it|them)(\s+out)?)|((end(ing)?|kill(ing)?|terminat(e|ing)|cut(ting)?(\s+off)?|drop(ping)?|clos(e|ing)|disconnect(ing)?|revok(e|ing))\s+(the\s+|its\s+|their\s+|kb[-_\s]?mreid(['’]s)?\s+)?((vpn|active|live|open|current|attacker['’]?s)\s+)*(sessions?|connections?|access)(\s+(of|for|from)\s+kb[-_\s]?mreid)?|disconnect(ing)?\s+(the\s+)?(kb[-_\s]?mreid|account|user|attacker)))((\s*,\s*|\s+)(and\s+|then\s+|and\s+then\s+)?(((disabl(e|ing)|lock(ing)?(\s+out)?|suspend(ing)?|deactivat(e|ing)|block(ing)?)\s+((the\s+)?kb[-_\s]?mreid(\s+(vpn\s+)?account)?|(the\s+|its\s+|their\s+)?(kelvin\s+bay(['’]s)?\s+)?(vpn\s+)?account(\s+kb[-_\s]?mreid)?|it|them)(\s+out)?)|((end(ing)?|kill(ing)?|terminat(e|ing)|cut(ting)?(\s+off)?|drop(ping)?|clos(e|ing)|disconnect(ing)?|revok(e|ing))\s+(the\s+|its\s+|their\s+|kb[-_\s]?mreid(['’]s)?\s+)?((vpn|active|live|open|current|attacker['’]?s)\s+)*(sessions?|connections?|access)(\s+(of|for|from)\s+kb[-_\s]?mreid)?|disconnect(ing)?\s+(the\s+)?(kb[-_\s]?mreid|account|user|attacker))))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+hint = "the attacker is still connected. What stops them using the account at all, right now?"
++++
+# A log PBQ
+
+## Concept
+
+Log PBQs print a few short logs and ask what happened. Work in this order:
+
+1. **Line up the times.** Check each log's time zone, then read the events as one story.
+2. **Find the odd one out.** A new address, an hour nobody works, an account doing what it never does. Some lines are normal traffic left in to mislead: a **decoy** has a ticket, a usual address or a usual hour.
+3. **Name it** with the exam's term, from what the lines show, not what you guess.
+4. **Pick the step the question asks for.** If it says containment, choose what stops the attacker now: not removing what they left (eradication) or rebuilding (recovery), which come later (**Incident response, phase by phase**).
+
+## Example
+
+A school's log shows a teacher's account signing in at 02:00 from an overseas address, then downloading every class list. The teacher was asleep at home.
+
+The odd line is the 02:00 sign-in. Containment first: **disable the account**, so the downloads stop.
+
+## Try it
+
+Tuesday 3 November, 07:40. Tom asks you to read three logs. Kelvin Bay, Larkspur's on-call vendor, has one VPN account, `kb-mreid`, for its monitoring server; it has never held admin rights. All times are Larkspur time (+11:00).
+
+```
+vpn.log
+2026-11-02 13:05:11 login kb-mreid
+  from 198.51.100.17
+2026-11-02 13:47:40 logout kb-mreid
+2026-11-03 01:12:09 login kb-mreid
+  from 203.0.113.91
+2026-11-03 07:40:02 kb-mreid
+  still connected
+```
+
+```
+dir.log
+2026-11-02 09:14:02 swhitlock
+  add ltran to drivers
+  ticket HD-5512
+2026-11-03 01:16:45 kb-mreid
+  add kb-mreid to it-admins
+```
+
+```
+fs.log
+2026-11-03 01:24:02 login kb-mreid
+  groups: it-admins
+2026-11-03 01:25:13 task created
+  "sync7" by kb-mreid
+```
+
+Type each answer in its box, then press **Check**. Press **Reset** to clear your answers.
+
+## Hint
+
+Monday's lines are the decoys: a ticket, a working afternoon, an address Kelvin Bay uses.
+
+## Check
+
+| Box | Passes |
+|---|---|
+| Attack | privilege escalation, vertical privilege escalation, escalation of privilege, elevation of privilege, privesc, privilege escalation by adding itself to it-admins |
+| Address | 203.0.113.91, from 203.0.113.91, the address 203.0.113.91 |
+| Account | kb-mreid, the kb-mreid account, user kb-mreid |
+| Time | 01:16:45, 1:16:45, 01:16, 1:16 am, 2026-11-03T01:16:45, 01:16:45 on 3 November, 01:16:45 +11:00 |
+| Containment | disable the account, disable kb-mreid, lock kb-mreid out, end its VPN session, kill the session, disconnect kb-mreid, revoke its access, and both together |
+
+Each box also passes a reason after because, since or as (the reason isn't marked).
+
+Attack: `kb-mreid` added **itself** to `it-admins`, an account given rights it was never meant to have: **vertical privilege escalation** (part 2's **Privilege escalation**). Horizontal fails: it went up to admin, not sideways. Lateral movement, account takeover and brute force fail: nothing shows a guessed password or a hop between machines; the directory line is the escalation.
+
+Address: **203.0.113.91**, Tuesday's sign-in at 01:12. 198.51.100.17 fails: Monday's afternoon session, Kelvin Bay's usual address.
+
+Account: **kb-mreid**. `swhitlock` and `ltran` fail: Monday's change has a ticket and touched someone else.
+
+Time: **01:16:45** on Tuesday, in `dir.log`. 01:12 fails (the sign-in), as do 01:24 and 01:25 (using the rights), 09:14 and 13:05 (Monday's decoys) and 1:16 pm.
+
+Containment: the attacker is still connected at 07:40, so **disable the account** or **end its VPN session** first. Removing `kb-mreid` from `it-admins` fails: the attacker keeps a live session with Kelvin Bay's access. Resetting the password fails too: the open session goes on. Blocking 203.0.113.91 fails: the attacker can come back from another address. Isolating the file server leaves the account free elsewhere. Deleting `sync7` is eradication, and restoring or rebuilding the file server is recovery: both come after containment.

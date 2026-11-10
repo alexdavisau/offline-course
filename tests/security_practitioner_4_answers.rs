@@ -48,20 +48,46 @@ fn part_4_choice_keys() {
         ("05-reconnaissance", &["c", "a", "d"]),
         ("06-functional-and-behavioural-tests", &["b", "d", "a"]),
         ("07-awareness-programme", &["a", "c", "b"]),
+        ("03-scenario-questions", &["a", "b", "d", "c,d"]),
+        (
+            "06-round-one",
+            &["b", "c", "a", "d", "c", "a", "b", "d", "a,c", "b"],
+        ),
+        (
+            "07-round-two",
+            &[
+                "c,d", "a", "b", "d", "c", "a", "b,d", "c", "a", "c", "b", "d",
+            ],
+        ),
+        (
+            "08-round-three",
+            &["d", "b", "c", "a", "d", "b,c", "a", "c", "b", "d"],
+        ),
+        ("09-after-you-pass", &["a"]),
+        (
+            "10-final-practice",
+            &[
+                "c", "a,d", "b", "d", "b,c", "a", "c", "b", "d", "a", "c", "d", "b", "a", "c",
+                "b,d", "a", "d", "c", "b", "a",
+            ],
+        ),
     ];
     let counts = sp_choice::assert_choice_keys(&m, want);
     // Incidents and investigations has twenty-four items, six of each;
     // Governance and risk fifteen, four each of a to c and three of d;
     // Third parties and compliance twenty-one, five each of a to c and six
     // of d, which brings the part back to even; Audits, testing and
-    // awareness twenty-one, six of a and five each of b to d.
+    // awareness twenty-one, six of a and five each of b to d; Ready for
+    // the exam fifty-eight items (eight with two right options), sixteen
+    // each of a and b and seventeen each of c and d, which brings the part
+    // back to within one of even.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 21),
-            ("b".to_string(), 20),
-            ("c".to_string(), 20),
-            ("d".to_string(), 20)
+            ("a".to_string(), 37),
+            ("b".to_string(), 36),
+            ("c".to_string(), 37),
+            ("d".to_string(), 37)
         ]
     );
 }
@@ -70,17 +96,18 @@ fn part_4_choice_keys() {
 /// nor tied for it, so some wrong option is always strictly longer.
 #[test]
 fn part_4_correct_option_is_never_the_longest() {
-    sp_choice::assert_shorter_than_longest(&module(), 81);
+    sp_choice::assert_shorter_than_longest(&module(), 139);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
 /// shortest in at most a third of its choice items (rounded down), so
 /// picking the shortest option doesn't pay either. Incidents and
 /// investigations: 1 of 24; Governance and risk: 2 of 15; Third parties
-/// and compliance: 1 of 21; Audits, testing and awareness: 2 of 21.
+/// and compliance: 1 of 21; Audits, testing and awareness: 1 of 21; Ready
+/// for the exam: 8 of 58.
 #[test]
 fn part_4_correct_option_is_rarely_the_shortest() {
-    sp_choice::assert_rarely_shortest(&module(), 4);
+    sp_choice::assert_rarely_shortest(&module(), 5);
 }
 
 /// the-quiet-weekend's final question: the way in was vpn-bne, the depot's
@@ -736,6 +763,8 @@ fn business_case_better_value() {
             "the racks (9000 vs -500)",
             "It's the racks, because the insurance costs more than it saves",
             "racks; the insurance is worth -500",
+            "racks, the insurance is worse",
+            "racks, because the insurance is worse",
             "the racks, the insurance loses $500",
             "racks, insurance loses money",
             "racks - insurance is negative",
@@ -778,6 +807,7 @@ fn business_case_better_value() {
             "racks, insurance is better",
             "racks; insurance is the better value",
             "racks, the insurance is better",
+            "racks, the insurance is better value",
             "racks, insurance is worth more",
             "racks, insurance would be better",
             "racks, insurance has more value",
@@ -1275,6 +1305,8 @@ fn onboard_the_vendor_legal_hold() {
             "It's a legal hold, because Hollin may sue",
             "legal hold - tell Kelvin Bay",
             "legal hold (stop the 90-day deletion)",
+            "legal hold, to stop the deletion",
+            "a legal hold, to stop the 90-day deletion",
             "put a legal hold on them",
             "place a legal hold on the records",
             "apply a litigation hold",
@@ -1439,6 +1471,17 @@ fn measure_awareness_kenji() {
             "the training isn't working",
             "no, it doesn't work",
             "no, clicks fell, but reporting halved",
+            "no, not really",
+            "no, he's not right",
+            "he is not right",
+            "he isn't right",
+            "no, the reports halved",
+            "no, the reports fell",
+            "no, reports dropped",
+            "no, it hasn't",
+            "the training hasn't worked",
+            "no, the training has not worked",
+            "no, it's not working",
         ],
         &[
             "yes",
@@ -1497,6 +1540,8 @@ fn measure_awareness_lead_metric() {
             "report rate rather than click rate",
             "report rate over clicks",
             "report rate (20%)",
+            "time to report (41 minutes)",
+            "time to report (41 mins)",
             "report rate (20)",
             "percentage reported",
             "the share who reported",
@@ -1872,6 +1917,441 @@ fn assurance_plan_stretch() {
             "known environment",
             "a firewall test",
             "integrated",
+        ],
+    );
+}
+
+/// exam-format: (90 - 15) ÷ 87 = 0.862, so 0.9 minutes. The PBQs' time
+/// never taken off (90 ÷ 87), the time left shared among all 90 (75 ÷ 90),
+/// seconds (51.7), too many places, and rounding too early all fail.
+#[test]
+fn exam_format_answer() {
+    trial(
+        &module(),
+        "01-exam-format",
+        &[
+            "0.9",
+            "0.90",
+            ".9",
+            "0.9 minutes",
+            "about 0.9",
+            "0.9 minutes each",
+            "0.9 per question",
+        ],
+        &[
+            "1.0", "1", "1.03", "0.8", "0.83", "52", "51.7", "0.86", "0.862", "5", "75", "87",
+            "54", "",
+        ],
+    );
+}
+
+/// domains-and-weights, box 1: 27% × 90 = 24.3, so about 24 questions.
+/// The weight itself, the unrounded 24.3, rounding up, the second domain's
+/// share and a slipped decimal point fail.
+#[test]
+fn domains_and_weights_heaviest() {
+    box_trial(
+        &module(),
+        "02-domains-and-weights",
+        0,
+        &["24", "about 24", "24 questions", "twenty-four", "around 24"],
+        &["27", "24.3", "25", "22", "21.6", "0.27", "243", "27%", ""],
+    );
+}
+
+/// Box 2: 24% + 27% = 51%, so 2.0 and 4.0, by number or name, in either
+/// order. Every other pair, "or", a single domain, three domains and 2.4
+/// fail.
+#[test]
+fn domains_and_weights_pair() {
+    box_trial(
+        &module(),
+        "02-domains-and-weights",
+        1,
+        &[
+            "2 and 4",
+            "2.0 and 4.0",
+            "4 and 2",
+            "2 & 4",
+            "2+4",
+            "2, 4",
+            "domains 2 and 4",
+            "domain 2 and domain 4",
+            "threats and operations",
+            "2.0 Threats, Vulnerabilities, and Attacks and 4.0 Security Operations",
+            "Threats, Vulnerabilities, and Attacks and Security Operations",
+            "security operations and threats",
+            "2 and 4 (51%)",
+            "2 and 4, 51%",
+            "2.0 and 4.0 at 51%",
+            "2 and 4 together",
+            "two and four",
+            "It's 2 and 4.",
+            "2 and 4 because 24 + 27 = 51",
+        ],
+        &[
+            "1 and 4",
+            "3 and 4",
+            "2 and 3",
+            "2 or 4",
+            "2.4",
+            "4",
+            "2",
+            "2, 3 and 4",
+            "2 and 4 and 5",
+            "security and threats",
+            "24",
+            "2 and 4 (50%)",
+            "",
+        ],
+    );
+}
+
+/// pbq-firewall, every box: an allow verb (allow, permit, accept, pass) or
+/// a deny verb (deny, block, drop, reject) and the one port, either way
+/// round, with tcp or udp, "port", a service name where it has one, "only"
+/// and a reason. The wrong port, the wrong action, "any", a bare port or
+/// action, and two ports in one box fail.
+fn firewall_box(i: usize, pass: &[&str], fail: &[&str]) {
+    box_trial(&module(), "04-pbq-firewall", i, pass, fail);
+}
+
+/// Rules 1 and 3: pharmacies and office staff use the pages, allow 443.
+#[test]
+fn pbq_firewall_web_pages() {
+    let pass = [
+        "allow 443",
+        "Allow 443.",
+        "permit tcp/443",
+        "443 allow",
+        "allow https",
+        "allow tcp 443",
+        "allow port 443",
+        "allow 443 only",
+        "allow 443/tcp",
+        "accept tcp port 443",
+        "443, allow",
+        "allow - 443",
+        "allow on 443",
+        "443 permitted",
+        "pass 443",
+        "It's allow 443",
+        "allow 443 because the pages are HTTPS",
+    ];
+    let fail = [
+        "deny 443",
+        "allow 444",
+        "allow any",
+        "allow",
+        "443",
+        "allow 443 and 22",
+        "allow 8443",
+        "deny https",
+        "allow 80",
+        "allow 443, deny 22",
+        "block 443",
+        "any allow",
+        "",
+    ];
+    firewall_box(0, &pass, &fail);
+    firewall_box(2, &pass, &fail);
+}
+
+/// Rule 2: dispatch is inside office, so it must be denied 443 above
+/// rule 3's allow.
+#[test]
+fn pbq_firewall_dispatch_pages() {
+    firewall_box(
+        1,
+        &[
+            "deny 443",
+            "block 443",
+            "drop tcp/443",
+            "443 deny",
+            "deny https",
+            "reject port 443",
+            "blocked 443",
+            "deny 443 because dispatch is in office",
+        ],
+        &[
+            "allow 443",
+            "deny any",
+            "deny 8443",
+            "deny",
+            "443",
+            "deny 22",
+            "deny all",
+            "",
+        ],
+    );
+}
+
+/// Rule 4: dispatch's order feed, allow 8443; 443 fails, as rule 2 has
+/// already denied it.
+#[test]
+fn pbq_firewall_dispatch_feed() {
+    firewall_box(
+        3,
+        &[
+            "allow 8443",
+            "permit tcp/8443",
+            "8443 allow",
+            "allow port 8443",
+            "allow 8443 only",
+        ],
+        &[
+            "allow 443",
+            "deny 8443",
+            "allow https",
+            "allow 8080",
+            "allow any",
+            "allow 443 and 8443",
+            "",
+        ],
+    );
+}
+
+/// Rule 5: the admins' SSH, allow 22; Telnet's 23 and remote desktop's
+/// 3389 fail.
+#[test]
+fn pbq_firewall_admin_ssh() {
+    firewall_box(
+        4,
+        &[
+            "allow 22",
+            "allow ssh",
+            "permit tcp/22",
+            "22 allow",
+            "allow port 22",
+        ],
+        &[
+            "allow 23",
+            "deny 22",
+            "allow any",
+            "allow 443",
+            "allow 3389",
+            "",
+        ],
+    );
+}
+
+/// Rule 6: the portal's look-ups, allow 53; 5353 and 853 fail.
+#[test]
+fn pbq_firewall_dns() {
+    firewall_box(
+        5,
+        &[
+            "allow 53",
+            "allow dns",
+            "permit udp/53",
+            "allow udp 53",
+            "53 allow",
+            "allow tcp/udp 53",
+            "allow 53/udp",
+        ],
+        &[
+            "allow 5353",
+            "deny 53",
+            "allow any",
+            "allow 443",
+            "allow 853",
+            "",
+        ],
+    );
+}
+
+/// pbq-logs, box 1: kb-mreid added itself to it-admins, vertical privilege
+/// escalation. Horizontal escalation, lateral movement, account takeover,
+/// brute force and "escalation" alone fail.
+#[test]
+fn pbq_logs_attack() {
+    box_trial(
+        &module(),
+        "05-pbq-logs",
+        0,
+        &[
+            "privilege escalation",
+            "Privilege escalation.",
+            "vertical privilege escalation",
+            "privilege escalation (vertical)",
+            "escalation of privilege",
+            "elevation of privilege",
+            "privilege elevation",
+            "privesc",
+            "a privilege escalation",
+            "it's privilege escalation",
+            "admin privilege escalation",
+            "privilege escalation, adding itself to it-admins",
+            "privilege escalation by adding itself to it-admins",
+            "privilege escalation because it added itself to it-admins",
+        ],
+        &[
+            "horizontal privilege escalation",
+            "lateral movement",
+            "account takeover",
+            "brute force",
+            "escalation",
+            "privilege",
+            "credential stuffing",
+            "privilege escalation or lateral movement",
+            "ransomware",
+            "",
+        ],
+    );
+}
+
+/// Box 2: Tuesday's 01:12 sign-in came from 203.0.113.91; Monday's
+/// 198.51.100.17 is Kelvin Bay's usual address.
+#[test]
+fn pbq_logs_address() {
+    box_trial(
+        &module(),
+        "05-pbq-logs",
+        1,
+        &[
+            "203.0.113.91",
+            "from 203.0.113.91",
+            "the address 203.0.113.91",
+            "IP 203.0.113.91",
+            "203.0.113.91 because it's new",
+        ],
+        &[
+            "198.51.100.17",
+            "203.0.113.0/24",
+            "203.0.113.9",
+            "10.20.5.10",
+            "203.0.113.91 and 198.51.100.17",
+            "",
+        ],
+    );
+}
+
+/// Box 3: kb-mreid; Monday's swhitlock and ltran, the group and a bare
+/// "Kelvin Bay" fail.
+#[test]
+fn pbq_logs_account() {
+    box_trial(
+        &module(),
+        "05-pbq-logs",
+        2,
+        &[
+            "kb-mreid",
+            "KB-MREID",
+            "the kb-mreid account",
+            "account kb-mreid",
+            "kbmreid",
+            "kb_mreid",
+            "user kb-mreid",
+            "kb-mreid (Kelvin Bay)",
+            "the Kelvin Bay account kb-mreid",
+            "kb-mreid because it added itself",
+        ],
+        &[
+            "swhitlock",
+            "ltran",
+            "it-admins",
+            "mreid",
+            "kb-mreid and swhitlock",
+            "Kelvin Bay",
+            "",
+        ],
+    );
+}
+
+/// Box 4: 01:16:45 on Tuesday, in dir.log, with or without seconds, the
+/// date, am or the offset. The sign-in, the file server's lines, Monday's
+/// decoys, pm and the wrong day fail.
+#[test]
+fn pbq_logs_time() {
+    box_trial(
+        &module(),
+        "05-pbq-logs",
+        3,
+        &[
+            "01:16:45",
+            "1:16:45",
+            "01:16",
+            "1:16",
+            "1:16 am",
+            "1.16am",
+            "at 01:16:45",
+            "01:16:45 on 3 November",
+            "2026-11-03T01:16:45",
+            "2026-11-03 01:16:45",
+            "01:16:45 +11:00",
+            "01:16:45 (+11:00)",
+            "Tuesday at 1:16 am",
+            "3 November at 01:16",
+            "01:16:45 AEDT",
+            "01:16 because the dir log shows it",
+        ],
+        &[
+            "01:12",
+            "01:12:09",
+            "01:24:02",
+            "01:25",
+            "09:14",
+            "13:05",
+            "1:16 pm",
+            "13:16",
+            "01:16 on 2 November",
+            "2026-11-02 01:16:45",
+            "01:17",
+            "1:16:46",
+            "",
+        ],
+    );
+}
+
+/// Box 5: the attacker is still connected, so disable the account or end
+/// its VPN session, or both. Removing the group, resetting the password,
+/// blocking the address and isolating the file server leave the attacker
+/// in; deleting sync7 is eradication, and restoring or rebuilding is
+/// recovery.
+#[test]
+fn pbq_logs_containment() {
+    box_trial(
+        &module(),
+        "05-pbq-logs",
+        4,
+        &[
+            "disable the account",
+            "disable kb-mreid",
+            "Disable kb-mreid.",
+            "disable the kb-mreid account",
+            "lock kb-mreid out",
+            "lock out the account",
+            "suspend the account",
+            "end the VPN session",
+            "end its VPN session",
+            "kill the session",
+            "terminate kb-mreid's VPN session",
+            "disconnect kb-mreid",
+            "disable the account and end its session",
+            "end the session, then disable the account",
+            "revoke its access",
+            "disable it",
+            "cut off the VPN session",
+            "disable the Kelvin Bay account",
+            "disable kb-mreid because an attacker is using it",
+        ],
+        &[
+            "remove kb-mreid from it-admins",
+            "isolate fs-01",
+            "block 203.0.113.91",
+            "delete sync7",
+            "delete the task",
+            "restore fs-01",
+            "rebuild fs-01",
+            "reset the password",
+            "disable the account and delete sync7",
+            "block the address",
+            "wipe fs-01",
+            "disable",
+            "end",
+            "monitor the account",
+            "disable sync7",
+            "",
         ],
     );
 }

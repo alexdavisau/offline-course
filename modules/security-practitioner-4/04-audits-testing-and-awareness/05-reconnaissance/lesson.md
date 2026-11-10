@@ -21,7 +21,7 @@ text = "a vulnerability scan of the mail server"
 why = "A vulnerability scan runs many checks for known weaknesses. She read one greeting, though that reached the server too."
 
 [[check.items.options]]
-text = "active: the server itself answered her"
+text = "active: Larkspur's server itself answered"
 correct = true
 why = "She reached Larkspur's own server and read its reply. Reading a banner this way is active reconnaissance."
 
