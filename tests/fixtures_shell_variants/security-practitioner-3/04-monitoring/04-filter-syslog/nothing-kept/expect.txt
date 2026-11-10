@@ -1,0 +1,2 @@
+# awk -F'[<>]' '$2 % 8 < 0' syslog.txt > urgent.log
+- fail urgent.log is empty

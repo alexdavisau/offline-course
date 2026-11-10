@@ -4,7 +4,7 @@
 #[path = "support/zips.rs"]
 mod zips;
 
-use trainer::courses::package::{self, Package, MAX_FILES};
+use trainer::courses::package::{self, Package, MAX_FILES, MAX_PACKAGE_FILES};
 use trainer::diag::Diagnostic;
 use zips::*;
 
@@ -347,9 +347,12 @@ fn package_rejects_size_and_ratio_bombs() {
     let z = zip_entries(&entries, stored());
     assert!(z.len() < package::MAX_PACKAGE_BYTES);
     let why = refused(&z);
-    assert!(why.contains("more than 20 MB"), "{why}");
+    assert!(
+        why.contains("greet/'s course files come to more than 20 MB"),
+        "{why}"
+    );
 
-    // 2,001 files.
+    // 2,001 files in one course: the course is over the sync bundle's cap.
     let names: Vec<String> = (0..MAX_FILES)
         .map(|i| format!("greet/_data/{i}.txt"))
         .collect();
@@ -359,7 +362,10 @@ fn package_rejects_size_and_ratio_bombs() {
     )];
     entries.extend(names.iter().map(|n| Entry::File(n, b"x")));
     let why = refused(&zip_entries(&entries, stored()));
-    assert!(why.contains("more than 2000 course files"), "{why}");
+    assert!(
+        why.contains("greet/ has more than 2000 course files"),
+        "{why}"
+    );
 
     // A 100:1 bomb: 4 MB of zeros deflates to a few KB.
     let zeros = vec![0u8; 4 * 1024 * 1024];
@@ -531,4 +537,89 @@ fn package_entry_count_is_read_from_the_end_records() {
     }
     let z = w.finish().unwrap().into_inner();
     assert_eq!(read(&z).bundles[0].id, "greet");
+}
+
+/// The names of `n` courses `c0/` … under `modules/`, each a
+/// `module.toml` plus `files` data files, and each course's `module.toml`.
+fn library(n: usize, files: usize) -> (Vec<String>, Vec<Vec<u8>>) {
+    let mut names = Vec::new();
+    let mut tomls = Vec::new();
+    for c in 0..n {
+        names.push(format!("modules/c{c}/module.toml"));
+        tomls.push(format!("id = \"c{c}\"\nversion = \"1.0.0\"\n").into_bytes());
+        for i in 0..files {
+            names.push(format!("modules/c{c}/_data/{i}.bin"));
+        }
+    }
+    (names, tomls)
+}
+
+/// The caps split (2026-11-08): each course in a package is held to the
+/// sync bundle's 2,000 files and 20 MB, so it stays syncable; the whole
+/// package to 8,000 files and 80 MB of course files, so a library of many
+/// courses fits in one.
+#[test]
+fn package_caps_are_per_course_and_for_the_whole_package() {
+    let zip_lib_with = |n: usize, files: usize, body: &[u8], opts| {
+        let (names, tomls) = library(n, files);
+        let mut entries = Vec::new();
+        let mut t = tomls.iter();
+        for name in &names {
+            if name.ends_with("module.toml") {
+                entries.push(Entry::File(name, t.next().unwrap()));
+            } else {
+                entries.push(Entry::File(name, body));
+            }
+        }
+        (zip_entries(&entries, opts), names)
+    };
+    let zip_lib = |n: usize, files: usize, body: &[u8]| zip_lib_with(n, files, body, stored());
+
+    // Two courses of 1,500 files each: 3,000 in all, each under 2,000.
+    let (z, _) = zip_lib(2, 1499, b"x");
+    let p = read(&z);
+    assert_eq!(p.bundles.len(), 2);
+    assert!(p.bundles.iter().all(|b| b.files.len() == 1500));
+
+    // On both boundaries: four courses of exactly 2,000 files each, 8,000
+    // in all.
+    let (z, _) = zip_lib(4, 1999, b"x");
+    let p = read(&z);
+    assert_eq!(p.bundles.len(), 4);
+    assert!(p.bundles.iter().all(|b| b.files.len() == 2000));
+
+    // Five courses of 1,601 files: each under 2,000, 8,005 in all.
+    let (z, _) = zip_lib(5, 1600, b"x");
+    let why = refused(&z);
+    assert!(
+        why.contains(&format!(
+            "the package has more than {MAX_PACKAGE_FILES} course files"
+        )),
+        "{why}"
+    );
+    assert!(!why.contains("c0/ has more than"), "{why}");
+
+    // Two courses of 10.5 MB each (three 3.5 MB files that don't
+    // compress): 21 MB in all, past 20 MB, each under it.
+    let part = noise(3_500_000, 7);
+    let (z, _) = zip_lib(2, 3, &part);
+    assert!(z.len() < package::MAX_PACKAGE_BYTES);
+    assert_eq!(read(&z).bundles.len(), 2);
+
+    // Five courses declaring four 4.5 MB files each: 18 MB a course, 90 MB
+    // in all. Refused on the declared sizes, before anything is read (each
+    // deflated file is also over the expansion ratio, reported first). The
+    // 80 MB message comes only from the package-total branch, the 20 ratio
+    // lines and it stay under the 50-diagnostic cap, and no course's own
+    // 20 MB message appears, so this does prove the total cap.
+    let (mut z, names) = zip_lib_with(5, 4, b"tiny", deflated());
+    for n in names.iter().filter(|n| n.ends_with(".bin")) {
+        set_size(&mut z, n, 4_500_000, false);
+    }
+    let why = refused(&z);
+    assert!(
+        why.contains("the package's course files come to more than 80 MB"),
+        "{why}"
+    );
+    assert!(!why.contains("c0/'s course files"), "{why}");
 }

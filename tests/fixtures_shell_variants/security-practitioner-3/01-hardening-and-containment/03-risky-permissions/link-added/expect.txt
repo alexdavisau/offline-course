@@ -1,0 +1,3 @@
+# echo current >> world-writable.txt
+base solution
+- fail from a symbolic link

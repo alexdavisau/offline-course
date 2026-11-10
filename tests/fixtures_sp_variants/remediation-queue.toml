@@ -1,0 +1,104 @@
+# remediation-queue: open findings past their deadline or due within 7
+# days, with owner (LEFT JOIN), severity and days_left from today.
+# Goals: "the right findings and columns" and the stretch "most urgent
+# first".
+
+[[variant]]
+name = "date() for the deadline, alias in WHERE, CAST to an integer"
+verdict = "pass"
+stretch = "pass"
+main = '''
+SELECT f.id, s.name AS owner, f.severity,
+  CAST(julianday(date(f.found_on, '+' || CASE
+    WHEN f.severity = 'critical' THEN 7
+    WHEN f.severity = 'high' THEN 30
+    WHEN f.severity = 'medium' THEN 90
+    ELSE 180 END || ' days')) - julianday(t.day) AS INTEGER) AS days_left
+FROM findings f
+JOIN assets a ON a.tag = f.asset_tag
+LEFT JOIN staff s ON s.id = a.owner_id
+CROSS JOIN today t
+WHERE f.status = 'open' AND days_left <= 7
+ORDER BY days_left ASC, f.cvss DESC;
+'''
+
+[[variant]]
+name = "no ORDER BY (required goal still passes)"
+verdict = "pass"
+stretch = "fail"
+message = "most urgent first: row"
+replace = [["\nORDER BY days_left, f.cvss DESC;", ";"]]
+
+[[variant]]
+name = "ORDER BY days_left alone (ties at -4 the wrong way)"
+verdict = "pass"
+stretch = "fail"
+message = "most urgent first: row 3 is (107"
+replace = [["ORDER BY days_left, f.cvss DESC;", "ORDER BY days_left;"]]
+
+[[variant]]
+name = "most days left first"
+verdict = "pass"
+stretch = "fail"
+message = "which isn't the row that belongs there"
+replace = [["ORDER BY days_left, f.cvss DESC;", "ORDER BY days_left DESC, f.cvss DESC;"]]
+
+[[variant]]
+name = "inner join to staff (drops the unowned printer)"
+verdict = "fail"
+message = "the right findings and columns: query returned 11 rows, expected 12"
+replace = [["LEFT JOIN staff AS s", "JOIN staff AS s"]]
+
+[[variant]]
+name = "< 7 (drops the 7th day)"
+verdict = "fail"
+message = "the right findings and columns: query returned 11 rows, expected 12"
+replace = [["AND days_left <= 7", "AND days_left < 7"]]
+
+[[variant]]
+name = "closed findings included"
+verdict = "fail"
+message = "the right findings and columns: query returned 16 rows, expected 12"
+replace = [["WHERE f.status = 'open'\n  AND days_left", "WHERE days_left"]]
+
+[[variant]]
+name = "no low branch (low deadline is NULL)"
+verdict = "fail"
+message = "the right findings and columns: query returned 11 rows, expected 12"
+replace = [["        ELSE 180\n", ""]]
+
+[[variant]]
+name = "date('now') instead of today (fails on every day but 2026-11-03)"
+verdict = "fail"
+message = "the right findings and columns:"
+replace = [["    - julianday(t.day) AS days_left", "    - julianday(date('now')) AS days_left"]]
+
+[[variant]]
+name = "no window (every open finding)"
+verdict = "fail"
+message = "the right findings and columns: query returned 17 rows, expected 12"
+replace = [["\n  AND days_left <= 7", ""]]
+
+[[variant]]
+name = "subtraction the other way round"
+verdict = "fail"
+message = "the right findings and columns:"
+replace = [["julianday(f.found_on)\n    + CASE", "julianday(t.day) - julianday(f.found_on)\n    - CASE"], ["    - julianday(t.day) AS days_left", "    AS days_left"]]
+
+[[variant]]
+name = "owner column not named owner"
+verdict = "fail"
+message = "your columns are named"
+replace = [["s.name AS owner", "s.name"]]
+
+[[variant]]
+name = "deadline a day early (106, due today, shows as overdue)"
+verdict = "fail"
+message = "the right findings and columns: query returned 13 rows, expected 12"
+replace = [["    - julianday(t.day) AS days_left", "    - julianday(t.day) - 1 AS days_left"]]
+
+[[variant]]
+name = "window leaves out day 0 (drops 106, due today)"
+verdict = "fail"
+message = "the right findings and columns: query returned 11 rows, expected 12"
+replace = [["AND days_left <= 7", "AND (days_left BETWEEN 1 AND 7 OR days_left < 0)"]]

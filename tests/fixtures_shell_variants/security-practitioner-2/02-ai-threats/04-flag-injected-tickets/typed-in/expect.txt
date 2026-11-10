@@ -1,0 +1,2 @@
+# printf 'tickets/ticket-4113.txt\ntickets/ticket-4114.txt\ntickets/ticket-4116.txt\ntickets/ticket-4125.txt\n' > flagged.txt
+- fail there's no pattern.txt

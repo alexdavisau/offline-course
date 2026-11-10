@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# (%27|')(\s|\+|%20|--)|union(\s|\+|%20)select
+# PAT
+# grep -iE "$(cat pattern.txt)" access.log | cut -d ' ' -f 1 | sort -u > sqli.txt
+- fail \d, \w or \s

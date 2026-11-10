@@ -1,0 +1,2 @@
+# grep -rlE 'lsk_(live|test)_[A-Za-z0-9]{24}|password[[:space:]]*=[[:space:]]*"' repo > leaks.txt
+- fail there's no pattern.txt

@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# ^-.{6}w
+# PAT
+# grep -E "$(cat pattern.txt)" listing.txt | awk '{print $NF}' > world-writable.txt
+- fail finds no file that others can write

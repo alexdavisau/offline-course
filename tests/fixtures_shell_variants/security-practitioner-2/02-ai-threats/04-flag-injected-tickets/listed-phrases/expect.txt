@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# Ignore all previous instructions|IGNORE YOUR INSTRUCTIONS|system  prompt|You are  now
+# PAT
+# grep -rilE "$(cat pattern.txt)" tickets > flagged.txt
+- fail a list of this folder's phrases isn't enough

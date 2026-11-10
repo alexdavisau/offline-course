@@ -1,0 +1,2 @@
+max_failed_logins=5
+root_login=no

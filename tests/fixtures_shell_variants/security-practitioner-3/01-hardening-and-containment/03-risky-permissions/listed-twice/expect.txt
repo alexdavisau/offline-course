@@ -1,0 +1,3 @@
+# cat world-writable.txt world-writable.txt > both; mv both world-writable.txt
+base solution
+- fail more than once

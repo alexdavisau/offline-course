@@ -1,0 +1,3 @@
+# rm -f disabled.txt; mkdir disabled.txt && echo old > disabled.txt/note
+base solution
+- pass

@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# 'ignore .*instructions|system +prompt|you +are +now'
+# PAT
+# grep -rilE 'ignore .*instructions|system +prompt|you +are +now' tickets > flagged.txt
+- fail quotes round the pattern

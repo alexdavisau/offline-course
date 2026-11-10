@@ -1,0 +1,12 @@
+Ticket: 4103
+From: mateo.quinn@inbox.example
+Received: 2026-11-02T09:06:29+11:00
+Subject: Redelivery
+
+Hi,
+
+I missed the driver this morning. Could LK-204123 come
+back tomorrow afternoon, after 2 pm?
+
+Thanks,
+Mateo

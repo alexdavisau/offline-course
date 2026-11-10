@@ -1,0 +1,3 @@
+# echo 17.6 > precision.txt
+base solution
+precision fail divides the true alerts by the false ones

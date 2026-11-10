@@ -1,0 +1,12 @@
+root_login=no
+admin_port=8443
+ldap_filter=(memberOf=cn=staff)
+backup_hour=02
+update_channel=stable
+tls_min_version=1.0
+mfa_required=yes
+session_timeout=900
+audit_log=on
+password_min_length=15
+ntp_server=10.20.1.5
+max_failed_logins=5

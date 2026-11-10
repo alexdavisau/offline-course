@@ -1,0 +1,2 @@
+2026-10-22T09:54:35+11:00 door=server-room badge=5718 user=mosei result=granted note=escorting-bpatel
+2026-10-22T18:34:56+11:00 10.20.1.41 tellery GET https://intranet.larkspur-freight.example/staff/bpatel 200 4100

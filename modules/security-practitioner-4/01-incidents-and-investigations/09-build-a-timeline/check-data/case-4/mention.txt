@@ -1,0 +1,2 @@
+2026-10-24T18:02:23+11:00 10.20.1.41 tellery GET https://intranet.larkspur-freight.example/staff/jdean 200 4100
+2026-10-24T21:48:53+11:00 door=server-room badge=8928 user=mosei result=granted note=escorting-jdean

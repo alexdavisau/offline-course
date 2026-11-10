@@ -1,0 +1,12 @@
+Ticket: 4118
+From: yuki.fraser@post.example
+Received: 2026-11-02T21:59:55+11:00
+Subject: Damaged box
+
+Hi,
+
+LK-204186 arrived with one corner crushed and the tape torn.
+The contents look fine, but I'd like it noted.
+
+Thanks,
+Yuki

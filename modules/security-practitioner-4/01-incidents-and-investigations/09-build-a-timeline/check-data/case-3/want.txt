@@ -1,0 +1,10 @@
+2026-10-23T08:51:07+11:00 door=front badge=6065 user=bpatel result=granted
+2026-10-23T08:56:30+11:00 fs-01 sshd[2210]: Accepted password for bpatel from 10.20.1.63 port 51022
+2026-10-23T09:12:44+11:00 10.20.1.63 bpatel GET https://payroll.larkspur-freight.example/ 200 18220
+2026-10-23T12:58:40+11:00 door=server-room badge=6065 user=bpatel result=denied
+2026-10-23T13:02:15+11:00 jump-01 sshd[4471]: Accepted password for bpatel from 10.20.1.63 port 51388
+2026-10-23T13:10:21+11:00 10.20.1.63 bpatel POST https://files.share-drop.example/upload 200 48211907
+2026-10-23T16:47:05+11:00 10.20.1.63 bpatel GET https://mail.larkspur-freight.example/ 200 5120
+2026-10-23T17:03:22+11:00 door=front badge=6065 user=bpatel result=granted
+2026-10-23T23:41:09+11:00 jump-01 sshd[6120]: Failed password for bpatel from 198.51.100.212 port 60110
+2026-10-23T23:41:33+11:00 jump-01 sshd[6121]: Accepted password for bpatel from 198.51.100.212 port 60112

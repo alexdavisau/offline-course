@@ -1,0 +1,6 @@
+2026-10-24T07:45:35+11:00 door=level-2 badge=7251 user=ajdean result=granted
+2026-10-24T08:11:34+11:00 door=dock badge=8115 user=jdean2 result=granted
+2026-10-24T14:57:18+11:00 10.20.1.93 jdean2 GET https://intranet.larkspur-freight.example/news 200 3300
+2026-10-24T15:00:39+11:00 bkg-01 sshd[5150]: Accepted password for jdean2 from 10.20.1.93 port 50011
+2026-10-24T16:33:38+11:00 10.20.1.88 ajdean GET https://booking.larkspur-freight.example/ 200 2900
+2026-10-24T20:53:36+11:00 fs-01 sshd[3301]: Accepted password for ajdean from 10.20.1.88 port 49152

@@ -1,0 +1,2 @@
+# awk -F'[<>]' '$2 % 8 <= 3' syslog.txt | sed "s/$/$(printf '\r')/" > urgent.log
+- pass

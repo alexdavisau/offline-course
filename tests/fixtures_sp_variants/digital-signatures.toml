@@ -1,0 +1,94 @@
+# digital-signatures: sign with pow(h, d, n), check with pow(s, e, n), one
+# verdict per received note.
+
+[[variant]]
+name = "a verify function, words round the signature, capitals"
+verdict = "pass"
+replace = [["""signature = pow(digest_number(release), d, n)
+print(signature)
+
+for i in range(len(messages)):
+    if pow(signatures[i], e, n) == digest_number(messages[i]):
+        print("valid")
+    else:
+        print("tampered")""", """def verify(text, sig, public, modulus):
+    return pow(sig, public, modulus) == digest_number(text)
+
+
+print("signature:", pow(digest_number(release), d, n))
+for i in range(len(messages)):
+    if verify(messages[i], signatures[i], e, n):
+        print("VALID")
+    else:
+        print("Tampered")"""]]
+
+[[variant]]
+name = "signed with e instead of d"
+verdict = "fail"
+message = "made with e, the public exponent"
+replace = [["signature = pow(digest_number(release), d, n)", "signature = pow(digest_number(release), e, n)"]]
+
+[[variant]]
+name = "the hash number printed unsigned"
+verdict = "fail"
+message = "hash number, not its signature"
+replace = [["signature = pow(digest_number(release), d, n)", "signature = digest_number(release)"]]
+
+[[variant]]
+name = "the signature typed in"
+verdict = "fail"
+message = "the same signature as for the starter's"
+replace = [["print(signature)", "print(664)"]]
+
+[[variant]]
+name = "verdicts hard-coded"
+verdict = "fail"
+message = "the same verdicts as for the starter's"
+replace = [["""for i in range(len(messages)):
+    if pow(signatures[i], e, n) == digest_number(messages[i]):
+        print("valid")
+    else:
+        print("tampered")""", """print("valid")
+print("tampered")"""]]
+
+[[variant]]
+name = "checked by re-signing with d"
+verdict = "fail"
+message = "the verdicts changed: check each signature with the public exponent e"
+replace = [["if pow(signatures[i], e, n) == digest_number(messages[i]):", "if pow(digest_number(messages[i]), d, n) == signatures[i]:"]]
+
+[[variant]]
+name = "every note compared with the release's hash"
+verdict = "fail"
+message = "the hash number of that signature's own note"
+replace = [["if pow(signatures[i], e, n) == digest_number(messages[i]):", "if pow(signatures[i], e, n) == digest_number(release):"]]
+
+[[variant]]
+name = "the modulus typed in"
+verdict = "fail"
+message = "with another key pair"
+replace = [["signature = pow(digest_number(release), d, n)", "signature = pow(digest_number(release), d, 3233)"]]
+
+[[variant]]
+name = "** then % instead of pow"
+verdict = "fail"
+message = "not ** and %"
+replace = [["signature = pow(digest_number(release), d, n)", "signature = digest_number(release) ** d % n"]]
+
+[[variant]]
+name = "the signature not printed"
+verdict = "fail"
+message = "printed 2 lines"
+replace = [["print(signature)\n", ""]]
+
+[[variant]]
+name = "a third verdict word"
+verdict = "fail"
+message = "print only valid or tampered"
+replace = [['print("tampered")', 'print("forged")']]
+
+[[variant]]
+name = "two-argument pow, then %"
+verdict = "fail"
+message = "give pow all three arguments"
+replace = [["signature = pow(digest_number(release), d, n)", "signature = pow(digest_number(release), d) % n"]]

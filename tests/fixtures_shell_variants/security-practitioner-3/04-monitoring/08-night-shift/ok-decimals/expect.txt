@@ -1,0 +1,3 @@
+# echo '15.00 %' > precision.txt
+base solution
+precision pass

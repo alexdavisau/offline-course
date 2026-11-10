@@ -1,0 +1,3 @@
+# echo 'about 15 percent' > precision.txt
+base solution
+precision fail only a number

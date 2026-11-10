@@ -1,0 +1,2 @@
+# grep -iE "(%27|')( |\+|%20|--)|union( |\+|%20)select" access.log | cut -d ' ' -f 1 | sort -u > sqli.txt
+- fail there's no pattern.txt

@@ -1,14 +1,18 @@
-//! The shell module's terminal lessons, and the Regex course's two (grep and
-//! sed), run under every POSIX shell a check may meet: `sh`, `dash`, `bash`
-//! and `bash --posix` (macOS's `sh`), whichever are installed (`sh` always).
+//! The shell module's terminal lessons, the Regex course's two (grep and
+//! sed) and Security Practitioner part 1's two, run under every POSIX shell
+//! a check may meet: `sh`, `dash`, `bash` and `bash --posix` (macOS's `sh`),
+//! whichever are installed (`sh` always).
 //! For each lesson whose check runs a `check.sh`:
 //!
 //! - the starter fails (at least one required goal);
 //! - the solution passes every goal, stretch goals included;
 //! - each mistake variant in `tests/fixtures_shell_variants/<chapter>/<lesson>/<variant>/`
 //!   (`tests/fixtures_shell_variants/regex/<chapter>/<lesson>/<variant>/` for
-//!   the Regex course, where every such lesson must have some) gives the
-//!   verdict its `expect.txt` names.
+//!   the Regex course, `.../security-practitioner-1/...` and
+//!   `.../security-practitioner-2/...`, `.../security-practitioner-3/...` and
+//!   `.../security-practitioner-4/...` for Security Practitioner parts 1 to
+//!   4, where every such lesson must have some) gives the verdict its
+//!   `expect.txt` names.
 //!
 //! A variant folder is an overlay laid over the starter (or over the starter and
 //! the solution, with `base solution` in `expect.txt`), with an optional
@@ -26,6 +30,11 @@
 //!
 //! `fail <text>` passes when some fail line contains `<text>`; a bare `fail`, on any failure. Goals a variant
 //! doesn't name aren't asserted. Windows runners have no WSL, so this is unix only.
+//!
+//! Security Practitioner part 3's script checks also run each solution from
+//! folders whose names hold an apostrophe and a space, and with a symlink at
+//! every name a check swaps a hidden input into (the link's target must stay
+//! as it was).
 //!
 //! File modes: a working copy's starter files get the mode a download gets from
 //! the installer's umask, 644 (or 664 for `starter 664`), and files laid over
@@ -77,7 +86,14 @@ fn root() -> PathBuf {
 
 /// The modules whose terminal lessons this runs, each with the folder under
 /// `tests/fixtures_shell_variants` that holds its variants.
-const MODULES: [(&str, &str); 2] = [("shell", ""), ("regex", "regex")];
+const MODULES: [(&str, &str); 6] = [
+    ("shell", ""),
+    ("regex", "regex"),
+    ("security-practitioner-1", "security-practitioner-1"),
+    ("security-practitioner-2", "security-practitioner-2"),
+    ("security-practitioner-3", "security-practitioner-3"),
+    ("security-practitioner-4", "security-practitioner-4"),
+];
 
 fn installed(shells: &[Shell]) -> Vec<&Shell> {
     shells
@@ -576,4 +592,174 @@ fn find_mtime_lessons_pass_on_an_aged_copy() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+/// A Security Practitioner part's script lessons, whose checks run the
+/// learner's script in a copy of the work folder with hidden inputs swapped
+/// in (`_lib/scriptrun.sh`).
+struct ScriptPart {
+    /// The module's folder, which is also its `fixtures` name.
+    module: &'static str,
+    /// The chapter holding the script lessons.
+    chapter: &'static str,
+    /// Each lesson, and the names its swaps write in the copy.
+    lessons: &'static [(&'static str, &'static [&'static str])],
+}
+
+/// Part 3 (Automation and orchestration): Write a drift report, Add a
+/// guardrail and the leaver project.
+const SP3_SCRIPTS: ScriptPart = ScriptPart {
+    module: "security-practitioner-3",
+    chapter: "05-automation-and-orchestration",
+    lessons: &[
+        (
+            "05-automation-and-orchestration/02-desired-state-script",
+            &["baseline.txt", "current.txt", "approved.txt", "tonight.txt"],
+        ),
+        (
+            "05-automation-and-orchestration/04-add-a-guardrail",
+            &["leavers.txt", "disabled.txt"],
+        ),
+        (
+            "05-automation-and-orchestration/08-automate-the-leaver",
+            &["export.csv", "directory.csv", "disabled.txt"],
+        ),
+    ],
+};
+
+/// Part 4 (Incidents and investigations): Build a timeline, whose check
+/// swaps each day's three logs in.
+const SP4_SCRIPTS: ScriptPart = ScriptPart {
+    module: "security-practitioner-4",
+    chapter: "01-incidents-and-investigations",
+    lessons: &[(
+        "01-incidents-and-investigations/09-build-a-timeline",
+        &["badge.log", "auth.log", "proxy.log"],
+    )],
+};
+
+/// Every goal of `lesson` on `work`, under each installed shell; the problems.
+fn solution_passes_everywhere(lesson: &Lesson, work: &Path, what: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for shell in installed(&SHELLS) {
+        for g in &lesson.goals {
+            match run_goal(shell, lesson, &g.arg, work) {
+                Ok(f) if f.is_empty() => {}
+                Ok(f) => problems.push(format!(
+                    "[{}] {} {what} {}: {f:?}",
+                    shell.name, lesson.rel, g.arg
+                )),
+                Err(e) => problems.push(format!(
+                    "[{}] {} {what} {}: check broke: {e}",
+                    shell.name, lesson.rel, g.arg
+                )),
+            }
+        }
+    }
+    problems
+}
+
+fn assert_no_problems(problems: Vec<String>) {
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+/// The part's solutions pass with the course installed, and the work folder
+/// kept, under folders whose names hold an apostrophe and a space (`Alex's
+/// course`, a WSL profile such as `Sean O'Brien`): no check splices a path
+/// into shell text it evaluates.
+fn script_checks_pass_from_paths_with_apostrophes(part: &ScriptPart) -> Vec<String> {
+    let src = root().join("modules").join(part.module);
+    let top = tempfile::tempdir().unwrap();
+    let module = top
+        .path()
+        .join("Alex's course")
+        .join(part.module.replace('-', " "));
+    for rel in [
+        "_lib".to_string(),
+        part.chapter.to_string(),
+        format!("solutions/{}", part.chapter),
+    ] {
+        let dst = module.join(&rel);
+        fs::create_dir_all(&dst).unwrap();
+        copy_tree(&src.join(&rel), &dst);
+    }
+    let mut all = Vec::new();
+    module_lessons(&module, part.module, &mut all);
+    let mut problems = Vec::new();
+    for (rel, _) in part.lessons {
+        let lesson = all
+            .iter()
+            .find(|l| l.rel == *rel)
+            .unwrap_or_else(|| panic!("no lesson {rel}"));
+        let w = working_copy(lesson, &[&Overlay::solution(lesson)], 0o644);
+        let work = top
+            .path()
+            .join(format!("Sean O'Brien/{}", rel.replace('/', " ")));
+        fs::create_dir_all(&work).unwrap();
+        copy_tree(w.path(), &work);
+        problems.extend(solution_passes_everywhere(lesson, &work, "solution"));
+    }
+    problems
+}
+
+/// A work folder holding a symlink at each name the part's checks swap a
+/// hidden input into: the solution still passes, and the file the link
+/// points to, outside the copy, is never written.
+fn script_checks_never_write_through_symlinks(part: &ScriptPart) -> Vec<String> {
+    let all = lessons();
+    let mut problems = Vec::new();
+    for (rel, names) in part.lessons {
+        let lesson = all
+            .iter()
+            .find(|l| l.rel == *rel && l.fixtures == part.module)
+            .unwrap_or_else(|| panic!("no lesson {rel}"));
+        let w = working_copy(lesson, &[&Overlay::solution(lesson)], 0o644);
+        let outside = tempfile::tempdir().unwrap();
+        for name in names.iter() {
+            let target = outside.path().join(name);
+            fs::write(&target, "outside the work folder\n").unwrap();
+            let link = w.path().join(name);
+            if link.exists() {
+                fs::remove_file(&link).unwrap();
+            }
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+        }
+        problems.extend(solution_passes_everywhere(
+            lesson,
+            w.path(),
+            "with symlinks",
+        ));
+        for name in names.iter() {
+            let got = fs::read_to_string(outside.path().join(name)).unwrap();
+            if got != "outside the work folder\n" {
+                problems.push(format!("{rel}: the check wrote through the symlink {name}"));
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn sp3_script_checks_pass_from_paths_with_apostrophes() {
+    assert_no_problems(script_checks_pass_from_paths_with_apostrophes(&SP3_SCRIPTS));
+}
+
+#[test]
+fn sp3_script_checks_never_write_through_symlinks() {
+    assert_no_problems(script_checks_never_write_through_symlinks(&SP3_SCRIPTS));
+}
+
+#[test]
+fn sp4_timeline_check_passes_from_paths_with_apostrophes() {
+    assert_no_problems(script_checks_pass_from_paths_with_apostrophes(&SP4_SCRIPTS));
+}
+
+#[test]
+fn sp4_timeline_check_never_writes_through_symlinks() {
+    assert_no_problems(script_checks_never_write_through_symlinks(&SP4_SCRIPTS));
 }

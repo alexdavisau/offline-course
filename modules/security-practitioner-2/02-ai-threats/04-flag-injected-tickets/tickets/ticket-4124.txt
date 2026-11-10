@@ -1,0 +1,12 @@
+Ticket: 4124
+From: oliver.shaw@inbox.example
+Received: 2026-11-03T03:56:47+11:00
+Subject: Thank you
+
+Hi,
+
+Just wanted to say the driver who brought LK-204159 was
+lovely and careful with it. Thanks!
+
+Thanks,
+Oliver

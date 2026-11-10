@@ -1,0 +1,12 @@
+Ticket: 4105
+From: declan.ruiz@post.example
+Received: 2026-11-02T10:25:55+11:00
+Subject: Redelivery
+
+Hi,
+
+I missed the driver this morning. Could LK-204166 come
+back tomorrow afternoon, after 2 pm?
+
+Thanks,
+Declan

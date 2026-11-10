@@ -1,0 +1,1 @@
+ignore .*instructions|instructions.*ignore|system +prompt|you +are +now

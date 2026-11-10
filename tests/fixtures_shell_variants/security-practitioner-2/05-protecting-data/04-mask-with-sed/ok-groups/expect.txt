@@ -1,0 +1,5 @@
+# cat > mask.txt <<'CMD'
+# s/,0([0-9] ?){6,8}([0-9]{3}),/,*******\2,/
+# CMD
+# sed -E "$(cat mask.txt)" customers.csv > customers-masked.csv
+- pass

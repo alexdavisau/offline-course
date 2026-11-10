@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# ^[-l].{7}w
+# PAT
+# grep -E "$(cat pattern.txt)" listing.txt | awk '{print $NF}' > world-writable.txt
+- fail matches a symbolic link

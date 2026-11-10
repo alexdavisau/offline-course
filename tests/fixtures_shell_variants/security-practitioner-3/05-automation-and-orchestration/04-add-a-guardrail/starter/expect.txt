@@ -1,0 +1,2 @@
+# true
+- fail disable.sh didn't refuse

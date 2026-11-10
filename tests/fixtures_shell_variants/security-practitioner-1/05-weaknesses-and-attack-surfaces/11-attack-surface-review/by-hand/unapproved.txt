@@ -1,0 +1,11 @@
+www:80
+dns-01:80
+dock-srv-02:23
+dock-pc-03:445
+dock-pc-07:3389
+cold-ctl-2:5900
+print-syd:9100
+nas-01:445
+nas-01:21
+build-01:8080
+mon-01:161

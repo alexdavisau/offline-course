@@ -12,6 +12,11 @@ It rewrites every variant folder it lists (and only those), or only those whose
 lesson starts with PREFIX (such as 06-). Add rows to VARIANTS for new lessons.
 A lesson written `regex/<chapter>/<lesson>` is the Regex course's (its grep and
 sed lessons); its variants go in `regex/` here.
+`security-practitioner-1/<chapter>/<lesson>` is Security Practitioner part 1's
+(its terminal lessons), with its variants in `security-practitioner-1/` here,
+`security-practitioner-2/...` part 2's, in `security-practitioner-2/`,
+`security-practitioner-3/...` part 3's, in `security-practitioner-3/`, and
+`security-practitioner-4/...` part 4's, in `security-practitioner-4/`.
 
 File modes: the commands run with umask 022, on starter files set to 644 (base
 "starter") or 664 (base "starter664", the installer's other usual umask), with
@@ -275,6 +280,18 @@ def sc(name, *lines):
     return f"cat > '{name}' <<'SCRIPT'\n" + "".join(l + "\n" for l in lines) + "SCRIPT"
 
 
+def edit(lines, name, *edits):
+    """LINES with (old, new) line swaps (new None drops the line), saved as NAME."""
+    lines = list(lines)
+    for old, new in edits:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+    return sc(name, *lines)
+
+
 BACKUP = [
     SB,
     "set -euo pipefail",
@@ -291,15 +308,7 @@ BACKUP = [
 
 
 def backup(*edits):
-    """BACKUP with (old, new) line swaps; new None drops the line."""
-    lines = list(BACKUP)
-    for old, new in edits:
-        i = lines.index(old)
-        if new is None:
-            del lines[i]
-        else:
-            lines[i] = new
-    return sc("backup.sh", *lines)
+    return edit(BACKUP, "backup.sh", *edits)
 
 
 ALL_BACKUP = ["made pass", "holds pass", "space pass", "refused pass", "log pass", "strict pass"]
@@ -473,15 +482,7 @@ REPORT = [
 
 
 def report(*edits):
-    """REPORT with (old, new) line swaps; new None drops the line."""
-    lines = list(REPORT)
-    for old, new in edits:
-        i = lines.index(old)
-        if new is None:
-            del lines[i]
-        else:
-            lines[i] = new
-    return sc("report.sh", *lines)
+    return edit(REPORT, "report.sh", *edits)
 
 
 R_CATS = REPORT[5]
@@ -676,10 +677,1003 @@ VARIANTS += [
 ]
 
 
+# Security Practitioner part 1's terminal lessons (chapter 5). The checks rerun
+# the learner's pattern and review.sh on hidden data, so most mistakes are a
+# pattern or a script line, recorded as the file the learner would save.
+SP5 = "security-practitioner-1/05-weaknesses-and-attack-surfaces"
+SECRETS = f"{SP5}/08-find-hardcoded-secrets"
+KEY = "lsk_(live|test)_[A-Za-z0-9]{24}"
+PW = 'password[[:space:]]*=[[:space:]]*"'
+PAT = f"{KEY}|{PW}"
+
+
+def secrets(pattern, grep='grep -rlE "$(cat pattern.txt)" repo > leaks.txt'):
+    """Saves PATTERN in pattern.txt, then runs GREP with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{grep}"
+
+
+VARIANTS += [
+    (SECRETS, "ok", "starter", secrets(PAT), ["- pass"]),
+    (SECRETS, "ok-blank-class", "starter", secrets(f"{KEY}|password[[:blank:]]*=[[:blank:]]*\""), ["- pass"]),
+    (SECRETS, "ok-e-option", "starter", secrets(PAT, 'grep -r -l -E -e "$(cat pattern.txt)" repo > leaks.txt'), ["- pass"]),
+    (SECRETS, "ok-dot-slash", "starter", secrets(PAT, 'grep -rlE "$(cat pattern.txt)" ./repo > leaks.txt'), ["- pass"]),
+    (SECRETS, "ok-in-repo", "starter", secrets(PAT, 'cd repo && grep -rlE "$(cat ../pattern.txt)" . > ../leaks.txt'), ["- pass"]),
+    (SECRETS, "ok-sorted", "starter", secrets(PAT, 'grep -rlE "$(cat pattern.txt)" repo | sort > leaks.txt'), ["- pass"]),
+    (SECRETS, "ok-echo", "starter", f"echo '{PAT}' > pattern.txt; grep -rlE '{PAT}' repo > leaks.txt", ["- pass"]),
+    (SECRETS, "ok-crlf", "starter",
+     secrets(PAT, 'grep -rlE "$(cat pattern.txt)" repo | sed "s/$/$(printf \'\\r\')/" > leaks.txt'), ["- pass"]),
+    (SECRETS, "no-capitals", "starter", secrets(f"lsk_(live|test)_[a-z0-9]{{24}}|{PW}"), ["- fail [a-z0-9] has no capitals"]),
+    (SECRETS, "plus", "starter", secrets(f"lsk_(live|test)_[A-Za-z0-9]+|{PW}"), ["- fail one character short"]),
+    (SECRETS, "at-least-23", "starter", secrets(f"lsk_(live|test)_[A-Za-z0-9]{{23,}}|{PW}"), ["- fail one character short"]),
+    (SECRETS, "star", "starter", secrets(f"lsk_(live|test)_[A-Za-z0-9]*|{PW}"), ["- fail with no key after it"]),
+    (SECRETS, "no-quote", "starter", secrets(f"{KEY}|password[[:space:]]*="), ["- fail os.environ"]),
+    (SECRETS, "dot-star", "starter", secrets(f"{KEY}|password.*=.*\""), ["- fail os.environ"]),
+    (SECRETS, "one-space", "starter", secrets(f'{KEY}|password = "'), ["- fail written with no spaces"]),
+    (SECRETS, "spaces-only", "starter", secrets(f'{KEY}|password *= *"'), ["- fail tabs round the ="]),
+    (SECRETS, "line-start", "starter", secrets(f"{KEY}|^{PW}"), ["- fail only finds password at the start of a line"]),
+    (SECRETS, "one-optional-space", "starter", secrets(f'{KEY}|password[[:space:]]?=[[:space:]]?"'), ["- fail two spaces round the ="]),
+    (SECRETS, "backslash-t", "starter", secrets(f'{KEY}|password[ \\t]*=[ \\t]*"'), ["- fail tabs round the ="]),
+    (SECRETS, "live-only", "starter", secrets(f"lsk_live_[A-Za-z0-9]{{24}}|{PW}"), ["- fail misses lsk_test_ keys"]),
+    (SECRETS, "test-only", "starter", secrets(f"lsk_test_[A-Za-z0-9]{{24}}|{PW}"), ["- fail misses lsk_live_ keys"]),
+    (SECRETS, "keys-only", "starter", secrets(KEY), ["- fail written with no spaces"]),
+    (SECRETS, "backslash-w", "starter", secrets(f"lsk_(live|test)_\\w{{24}}|{PW}"), ["- fail \\d, \\w or \\s"]),
+    (SECRETS, "these-keys", "starter",
+     secrets("lsk_live_0i563iKxZUFmXmHsS4aYEtwO|lsk_test_ec0t8vsgke1tiuosc2aqoi45|lsk_test_TUtBr1wym2lkZ92jN4Gymkyf|" + PW),
+     ["- fail your pattern misses a Larkspur key"]),
+    (SECRETS, "empty-alternative", "starter", secrets(PAT + "|"), ["- fail matches an empty line"]),
+    (SECRETS, "quoted", "starter", secrets(f"'{PAT}'", f"grep -rlE '{PAT}' repo > leaks.txt"), ["- fail quotes round the pattern"]),
+    (SECRETS, "two-lines", "starter", secrets(f"{KEY}\n{PW}", f"grep -rlE '{PAT}' repo > leaks.txt"), ["- fail it has 2 lines"]),
+    (SECRETS, "no-pattern-file", "starter", f"grep -rlE '{PAT}' repo > leaks.txt", ["- fail there's no pattern.txt"]),
+    (SECRETS, "no-l", "starter", secrets(PAT, 'grep -rE "$(cat pattern.txt)" repo > leaks.txt'), ["- fail add -l"]),
+    (SECRETS, "no-r", "starter", secrets(PAT, 'grep -lE "$(cat pattern.txt)" repo > leaks.txt'), ["- fail leaks.txt is empty"]),
+    (SECRETS, "not-saved", "starter", secrets(PAT, 'grep -rlE "$(cat pattern.txt)" repo'), ["- fail there's no leaks.txt"]),
+    (SECRETS, "decoy-added", "solution", "echo repo/app/db.py >> leaks.txt", ["- fail lists app/db.py"]),
+    (SECRETS, "near-miss-added", "solution", "echo repo/tests/test_keys.py >> leaks.txt", ["- fail one character short"]),
+    (SECRETS, "listed-twice", "solution", "cat leaks.txt leaks.txt > both; mv both leaks.txt", ["- fail more than once"]),
+    (SECRETS, "one-missing", "solution", "sed 1d leaks.txt > rest; mv rest leaks.txt", ["- fail is missing some"]),
+    (SECRETS, "extra-file", "solution", "echo repo/README.md >> leaks.txt", ["- fail lists README.md, which holds no Larkspur key"]),
+    (SECRETS, "not-a-file", "solution", "echo repo/app/secrets.py >> leaks.txt", ["- fail aren't files in repo/"]),
+]
+
+
+REVIEW = f"{SP5}/11-attack-surface-review"
+S_EOL = "awk -F, '$3 < \"2026-11-03\" { print $1 }' inventory.csv > eol.txt"
+S_UNM = "awk -F, '$4 == \"\" || $5 == \"no\" { print $1 }' inventory.csv > unmanaged.txt"
+S_UNA = "grep -v -E ' (ssh|https|dns|smtp)$' ports.txt | cut -d ' ' -f 1,2 | tr ' ' ':' > unapproved.txt"
+S_CNT = "cat eol.txt unmanaged.txt unapproved.txt | cut -d : -f 1 | sort -u | wc -l > count.txt"
+STEPS = ["#!/usr/bin/env bash", "set -euo pipefail", S_EOL, S_UNM, S_UNA, S_CNT]
+
+
+def review(*edits):
+    return edit(STEPS, "review.sh", *edits)
+
+
+def planted(name):
+    """A value from the lesson's check-data/want.sh, such as eol_a."""
+    path = os.path.join(ROOT, "modules", REVIEW, "check-data", "want.sh")
+    for line_start in open(path, encoding="utf-8").read().split("\n" + name + "=")[1:2]:
+        if line_start.startswith("'"):
+            return line_start[1:].split("'", 1)[0]
+        return line_start.split("\n", 1)[0]
+    raise KeyError(name)
+
+
+ALL_PASS = ["eol pass", "unmanaged pass", "unapproved pass", "count pass"]
+VARIANTS += [
+    (REVIEW, "ok", "starter", review(), ALL_PASS),
+    (REVIEW, "ok-header-skipped", "starter",
+     review((S_EOL, "awk -F, 'NR > 1 && $3 < \"2026-11-03\" { print $1 }' inventory.csv > eol.txt")), ALL_PASS),
+    (REVIEW, "ok-awk-services", "starter",
+     review((S_UNA, "awk '$3 != \"ssh\" && $3 != \"https\" && $3 != \"dns\" && $3 != \"smtp\" { print $1 \":\" $2 }' ports.txt > unapproved.txt")),
+     ALL_PASS),
+    (REVIEW, "ok-approved-file", "starter",
+     review((S_UNA, "grep -v -E \" ($(paste -s -d '|' approved.txt))$\" ports.txt | cut -d ' ' -f 1,2 | tr ' ' ':' > unapproved.txt")),
+     ALL_PASS),
+    (REVIEW, "ok-two-awks-sorted", "starter",
+     review((S_UNM, "{ awk -F, '$4 == \"\" { print $1 }' inventory.csv; awk -F, '$5 == \"no\" { print $1 }' inventory.csv; } | sort -u > unmanaged.txt")),
+     ALL_PASS),
+    (REVIEW, "ok-uniq-count", "starter",
+     review((S_CNT, "cat eol.txt unmanaged.txt unapproved.txt | cut -d : -f 1 | sort | uniq | wc -l > count.txt")), ALL_PASS),
+    (REVIEW, "on-the-day", "starter", review((S_EOL, S_EOL.replace("<", "<="))), ["eol fail Before means <, not <="]),
+    (REVIEW, "todays-date", "starter", review((S_EOL, S_EOL.replace("2026-11-03", "2026-11-07"))),
+     ["eol fail not today's date"]),
+    (REVIEW, "whole-lines", "starter", review((S_EOL, "awk -F, '$3 < \"2026-11-03\"' inventory.csv > eol.txt")),
+     ["eol fail more than the host names"]),
+    (REVIEW, "date-unquoted", "starter", review((S_EOL, "awk -F, '$3 < 2026-11-03 { print $1 }' inventory.csv > eol.txt")),
+     ["eol fail as text, in double quotes", "count fail get those goals passing first"]),
+    (REVIEW, "no-only", "starter", review((S_UNM, "awk -F, '$5 == \"no\" { print $1 }' inventory.csv > unmanaged.txt")),
+     ["unmanaged fail missing the hosts with no owner"]),
+    (REVIEW, "blank-only", "starter", review((S_UNM, "awk -F, '$4 == \"\" { print $1 }' inventory.csv > unmanaged.txt")),
+     ["unmanaged fail whose managed field is no"]),
+    (REVIEW, "two-awks-appended", "starter",
+     review((S_UNM, "awk -F, '$4 == \"\" { print $1 }' inventory.csv > unmanaged.txt\nawk -F, '$5 == \"no\" { print $1 }' inventory.csv >> unmanaged.txt")),
+     ["unmanaged fail more than once"]),
+    (REVIEW, "unanchored", "starter",
+     review((S_UNA, "grep -v -E 'ssh|https|dns|smtp' ports.txt | cut -d ' ' -f 1,2 | tr ' ' ':' > unapproved.txt")),
+     ["unapproved fail (dns-01)"]),
+    (REVIEW, "whole-words", "starter",
+     review((S_UNA, "grep -v -w -E 'ssh|https|dns|smtp' ports.txt | cut -d ' ' -f 1,2 | tr ' ' ':' > unapproved.txt")),
+     ["unapproved fail (dns-01)", "count fail get those goals passing first"]),
+    (REVIEW, "approved-left-in", "starter", review((S_UNA, "cut -d ' ' -f 1,2 ports.txt | tr ' ' ':' > unapproved.txt")),
+     ["unapproved fail lists approved services"]),
+    (REVIEW, "space-not-colon", "starter",
+     review((S_UNA, "grep -v -E ' (ssh|https|dns|smtp)$' ports.txt | cut -d ' ' -f 1,2 > unapproved.txt")),
+     ["unapproved fail spaces in its lines"]),
+    (REVIEW, "service-left-on", "starter",
+     review((S_UNA, "grep -v -E ' (ssh|https|dns|smtp)$' ports.txt | tr ' ' ':' > unapproved.txt")),
+     ["unapproved fail still has the service"]),
+    (REVIEW, "count-lines", "starter", review((S_CNT, "cat eol.txt unmanaged.txt unapproved.txt | wc -l > count.txt")),
+     ["count fail counts every line"]),
+    (REVIEW, "count-pairs", "starter", review((S_CNT, "cat eol.txt unmanaged.txt unapproved.txt | sort -u | wc -l > count.txt")),
+     ["count fail counts host:port pairs"]),
+    (REVIEW, "no-count", "starter", review((S_CNT, None)),
+     ["eol pass", "unmanaged pass", "unapproved pass", "count fail doesn't write count.txt yet"]),
+    (REVIEW, "typed-in", "starter",
+     review((S_EOL, "cat > eol.txt <<'EOF'\n" + planted("eol_a") + "\nEOF")),
+     ["eol fail work it out from the files", "unmanaged pass"]),
+    (REVIEW, "count-typed-in", "starter",
+     review((S_CNT, "echo " + planted("count_a") + " > count.txt")),
+     ["count fail work it out from the files", "eol pass"]),
+    (REVIEW, "by-hand", "starter", "; ".join([S_EOL, S_UNM, S_UNA, S_CNT]),
+     ["eol fail review.sh has no commands yet", "count fail review.sh has no commands yet"]),
+    (REVIEW, "eol-by-hand", "starter", S_EOL + "\n" + review((S_EOL, None)),
+     ["eol fail made some other way", "unmanaged pass", "count fail get those goals passing first"]),
+    (REVIEW, "crlf", "starter", review() + "\nsed \"s/$/$(printf '\\r')/\" review.sh > crlf; mv crlf review.sh",
+     ["eol fail Windows line endings"]),
+    (REVIEW, "crash", "starter", review((S_EOL, "awk -F, '$3 < \"2026-11-03\" { print $1 ' inventory.csv > eol.txt")),
+     ["eol fail stopped with an error"]),
+]
+
+
+SP6 = "security-practitioner-2/01-reading-the-signs"
+INJECT = f"{SP6}/06-find-the-injection"
+INJ = "(%27|')( |\\+|%20|--)|union( |\\+|%20)select"
+SQLI = 'grep -iE "$(cat pattern.txt)" access.log | cut -d \' \' -f 1 | sort -u > sqli.txt'
+
+
+def inject(pattern, grep=SQLI):
+    """Saves PATTERN in pattern.txt, then runs GREP with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{grep}"
+
+
+VARIANTS += [
+    (INJECT, "ok", "starter", inject(INJ), ["- pass"]),
+    (INJECT, "ok-echo", "starter", 'echo "' + INJ + '" > pattern.txt; ' + SQLI, ["- pass"]),
+    (INJECT, "ok-plus-class", "starter", inject("(%27|')( |[+]|%20|--)|union( |[+]|%20)select"), ["- pass"]),
+    (INJECT, "ok-capitals", "starter", inject("(%27|')( |\\+|%20|--)|UNION( |\\+|%20)SELECT"), ["- pass"]),
+    (INJECT, "ok-e-option", "starter", inject(INJ, 'grep -i -E -e "$(cat pattern.txt)" access.log | cut -d \' \' -f 1 | sort -u > sqli.txt'),
+     ["- pass"]),
+    (INJECT, "ok-awk-unique", "starter",
+     inject(INJ, 'grep -iE "$(cat pattern.txt)" access.log | awk \'!seen[$1]++ { print $1 }\' > sqli.txt'), ["- pass"]),
+    (INJECT, "ok-crlf", "starter", inject(INJ, SQLI.replace("> sqli.txt", "| sed \"s/$/$(printf '\\r')/\" > sqli.txt")),
+     ["- pass"]),
+    (INJECT, "no-i", "starter", inject(INJ, SQLI.replace("-iE", "-E")), ["- fail grep tells capitals apart unless you add -i"]),
+    (INJECT, "plain-only", "starter", inject("'( |--)|union select"), ["- fail misses the encoded forms"]),
+    (INJECT, "encoded-only", "starter", inject("%27(%20|\\+|--)|union(%20|\\+)select"), ["- fail misses the plain forms"]),
+    (INJECT, "unescaped-plus", "starter", inject("(%27|')( |+|%20|--)|union( |+|%20)select"),
+     ["- fail where grep reads it as one or more of nothing"]),
+    (INJECT, "no-plus", "starter", inject("(%27|')( |%20|--)|union( |%20)select"), ["- fail misses a quote followed by +"]),
+    (INJECT, "quote-alone", "starter", inject("%27|'|union( |\\+|%20)select"), ["- fail matches a name with a quote in it"]),
+    (INJECT, "union-alone", "starter", inject("(%27|')( |\\+|%20|--)|union"), ["- fail union on its own"]),
+    (INJECT, "union-dot-star", "starter", inject("(%27|')( |\\+|%20|--)|union.*select"), ["- fail far apart"]),
+    (INJECT, "select-alone", "starter", inject("(%27|')( |\\+|%20|--)|union( |\\+|%20)select|select"),
+     ["- fail select on its own"]),
+    (INJECT, "dashes-alone", "starter", inject("(%27|')( |\\+|%20)|--|union( |\\+|%20)select"),
+     ["- fail -- with no quote before it"]),
+    (INJECT, "no-dashes", "starter", inject("(%27|')( |\\+|%20)|union( |\\+|%20)select"),
+     ["- fail followed straight away by --"]),
+    (INJECT, "no-union", "starter", inject("(%27|')( |\\+|%20|--)"), ["- fail misses union select"]),
+    (INJECT, "union-plus-only", "starter", inject("(%27|')( |\\+|%20|--)|union\\+select"), ["- fail misses union%20select"]),
+    (INJECT, "bracket-class", "starter", inject("[%27'](%20|\\+| |--)|union(%20|\\+| )select"),
+     ["- fail a [ ] class matches one character"]),
+    (INJECT, "backslash-s", "starter", inject("(%27|')(\\s|\\+|%20|--)|union(\\s|\\+|%20)select"), ["- fail \\d, \\w or \\s"]),
+    (INJECT, "empty-alternative", "starter", inject(INJ + "|"), ["- fail matches an empty line"]),
+    (INJECT, "quoted", "starter", inject('"' + INJ + '"', 'grep -iE "' + INJ + '" access.log | cut -d \' \' -f 1 | sort -u > sqli.txt'),
+     ["- fail quotes round the pattern"]),
+    (INJECT, "two-lines", "starter", inject("(%27|')( |\\+|%20|--)\nunion( |\\+|%20)select", "grep -iE \"" + INJ + "\" access.log | cut -d ' ' -f 1 | sort -u > sqli.txt"),
+     ["- fail it has 2 lines"]),
+    (INJECT, "no-pattern-file", "starter", "grep -iE \"" + INJ + "\" access.log | cut -d ' ' -f 1 | sort -u > sqli.txt",
+     ["- fail there's no pattern.txt"]),
+    (INJECT, "whole-lines", "starter", inject(INJ, 'grep -iE "$(cat pattern.txt)" access.log > sqli.txt'), ["- fail holds whole lines"]),
+    (INJECT, "listed-twice", "starter", inject(INJ, 'grep -iE "$(cat pattern.txt)" access.log | cut -d \' \' -f 1 | sort > sqli.txt'),
+     ["- fail more than once"]),
+    (INJECT, "not-saved", "starter", inject(INJ, 'grep -iE "$(cat pattern.txt)" access.log | cut -d \' \' -f 1 | sort -u'),
+     ["- fail there's no sqli.txt"]),
+    (INJECT, "traversal-added", "solution", "echo 203.0.113.150 >> sqli.txt", ["- fail tried directory traversal"]),
+    (INJECT, "decoy-added", "solution", "echo 203.0.113.23 >> sqli.txt", ["- fail only look like a tell"]),
+    (INJECT, "plain-missing", "solution", "grep -v '^203.0.113.88$' sqli.txt > rest; mv rest sqli.txt",
+     ["- fail a real ' and a real space"]),
+]
+
+
+SPRAY = f"{SP6}/10-spot-the-spray"
+S_SPR = ("grep ' failed ' auth.log | awk '{ print $NF, $(NF-2) }' | sort -u | cut -d ' ' -f 1 | sort | uniq -c"
+         " | sort -rn | head -n 1 | awk '{ print $2 }' > sprayer.txt")
+S_BRU = ("grep ' failed ' auth.log | awk '{ print $NF, $(NF-2) }' | sort | uniq -c | sort -rn | head -n 1"
+         " | awk '{ print $3 }' > bruteforced.txt")
+SPRAY_STEPS = ["#!/usr/bin/env bash", "set -euo pipefail", S_SPR, S_BRU]
+
+
+def spray(*edits):
+    return edit(SPRAY_STEPS, "spray.sh", *edits)
+
+
+VARIANTS += [
+    (SPRAY, "ok", "starter", spray(), ["- pass"]),
+    (SPRAY, "ok-count-kept", "starter",
+     spray((S_SPR, S_SPR.replace(" | awk '{ print $2 }' > sprayer.txt", " > sprayer.txt")),
+           (S_BRU, S_BRU.replace(" | awk '{ print $3 }' > bruteforced.txt", " | awk '{ print $1, $3 }' > bruteforced.txt"))),
+     ["- pass"]),
+    (SPRAY, "ok-awk-arrays", "starter",
+     spray((S_SPR, "awk '/ failed / && !seen[$NF \" \" $(NF-2)]++ { n[$NF]++ } END { for (a in n) print n[a], a }' auth.log"
+                   " | sort -rn | head -n 1 | cut -d ' ' -f 2 > sprayer.txt")),
+     ["- pass"]),
+    (SPRAY, "failures-counted", "starter",
+     spray((S_SPR, S_SPR.replace("| sort -u | cut -d ' ' -f 1 | sort |", "| cut -d ' ' -f 1 | sort |"))),
+     ["- fail that's brute force"]),
+    (SPRAY, "every-line", "starter",
+     spray((S_SPR, S_SPR.replace("grep ' failed ' auth.log | awk '{ print $NF, $(NF-2) }'", "awk '{ print $NF, $(NF-2) }' auth.log"))),
+     ["- fail count only the failed lines"]),
+    (SPRAY, "fixed-fields", "starter",
+     spray((S_SPR, S_SPR.replace("$NF, $(NF-2)", "$8, $6"))), ["- fail Count from the end"]),
+    (SPRAY, "typed-in", "starter", spray((S_SPR, "echo 203.0.113.77 > sprayer.txt")), ["- fail not typed in"]),
+    (SPRAY, "two-lines", "starter", spray((S_SPR, S_SPR.replace("head -n 1", "head -n 2"))), ["- fail should hold one line"]),
+    (SPRAY, "address-not-account", "starter",
+     spray((S_BRU, S_BRU.replace("print $3", "print $2"))), ["- fail holds the attacker's address"]),
+    (SPRAY, "per-account", "starter",
+     spray((S_BRU, "grep ' failed ' auth.log | awk '{ print $(NF-2) }' | sort | uniq -c | sort -rn | head -n 1"
+                   " | awk '{ print $2 }' > bruteforced.txt")),
+     ["- fail many addresses tried once each"]),
+    (SPRAY, "no-bruteforced", "starter", spray((S_BRU, None)), ["- fail doesn't write bruteforced.txt yet"]),
+    (SPRAY, "by-hand", "starter", S_SPR + "; " + S_BRU, ["- fail spray.sh has no commands yet"]),
+    (SPRAY, "sprayer-by-hand", "starter", S_SPR + "\n" + spray((S_SPR, None)), ["- fail made some other way"]),
+    (SPRAY, "crlf", "starter", spray() + "\nsed \"s/$/$(printf '\\r')/\" spray.sh > crlf; mv crlf spray.sh",
+     ["- fail Windows line endings"]),
+]
+
+
+NIGHT = f"{SP6}/12-who-attacked-the-tracking-site"
+N_INJ = "inj=\"(%27|')( |\\+|%20|--)|union( |\\+|%20)select\""
+N_TRAV = "trav='(\\.|%2e)(\\.|%2e)(/|%2f)'"
+N_ATT = "grep -iE \"$inj|$trav\" access.log | cut -d ' ' -f 1 | sort -u > attackers.txt"
+N_TRC = "grep -iE \"$trav\" access.log | wc -l > traversal.txt"
+N_SPR = S_SPR
+N_IP = "ip=$(cat sprayer.txt)"
+N_FST = "grep ' ok for ' auth.log | awk '{ print $NF, $1 }' | grep \"^$ip \" | head -n 1 | cut -d ' ' -f 2 > first-success.txt"
+N_BUS = "busiest=$(cut -d ' ' -f 1 access.log | sort | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }')"
+N_UA = "grep \"^$busiest \" access.log | head -n 1 | cut -d '\"' -f 6 > ua.txt"
+NIGHT_STEPS = ["#!/usr/bin/env bash", "set -euo pipefail", N_INJ, N_TRAV, N_ATT, N_TRC, N_SPR, N_IP, N_FST, N_BUS, N_UA]
+
+
+def night(*edits):
+    return edit(NIGHT_STEPS, "night.sh", *edits)
+
+
+N_ALL = ["attackers pass", "traversal pass", "sprayer pass", "first pass", "ua pass"]
+VARIANTS += [
+    (NIGHT, "ok", "starter", night(), N_ALL),
+    (NIGHT, "ok-sorted-first", "starter",
+     night((N_FST, N_FST.replace("| head -n 1", "| sort -k 2 | head -n 1"))), N_ALL),
+    (NIGHT, "ok-awk-first", "starter",
+     night((N_FST, "awk -v ip=\"$ip\" '/ ok for / && $NF == ip { print $1; exit }' auth.log > first-success.txt")), N_ALL),
+    (NIGHT, "ok-count-c", "starter", night((N_TRC, "grep -ciE \"$trav\" access.log > traversal.txt")), N_ALL),
+    (NIGHT, "ok-ua-quoted", "starter",
+     night((N_UA, "grep \"^$busiest \" access.log | head -n 1 | awk -F '\" \"' '{ print \"\\\"\" $NF }' > ua.txt")), N_ALL),
+    (NIGHT, "no-i", "starter", night((N_ATT, N_ATT.replace("-iE", "-E"))), ["attackers fail add -i", "traversal pass"]),
+    (NIGHT, "injection-only", "starter", night((N_ATT, N_ATT.replace("\"$inj|$trav\"", "\"$inj\""))),
+     ["attackers fail but not the traversal ones"]),
+    (NIGHT, "traversal-only", "starter", night((N_ATT, N_ATT.replace("\"$inj|$trav\"", "\"$trav\""))),
+     ["attackers fail but not the injection ones"]),
+    (NIGHT, "listed-twice", "starter", night((N_ATT, N_ATT.replace("sort -u", "sort"))), ["attackers fail more than once"]),
+    (NIGHT, "whole-lines", "starter", night((N_ATT, N_ATT.replace("| cut -d ' ' -f 1 | sort -u ", ""))),
+     ["attackers fail holds whole lines"]),
+    (NIGHT, "attackers-typed-in", "starter",
+     night((N_ATT, "printf '%s\\n' 198.51.100.66 198.51.100.71 198.51.100.88 203.0.113.120 203.0.113.33 203.0.113.9 > attackers.txt")),
+     ["attackers fail not typed in", "traversal pass"]),
+    (NIGHT, "traversal-case", "starter", night((N_TRC, N_TRC.replace("-iE", "-E"))), ["traversal fail add -i"]),
+    (NIGHT, "traversal-plain", "starter", night((N_TRC, "grep -F '../' access.log | wc -l > traversal.txt")),
+     ["traversal fail counts only the plain"]),
+    (NIGHT, "traversal-whole-forms", "starter", night((N_TRC, "grep -iE '\\.\\./|%2e%2e%2f' access.log | wc -l > traversal.txt")),
+     ["traversal fail misses mixed forms"]),
+    (NIGHT, "traversal-o", "starter", night((N_TRC, N_TRC.replace("grep -iE", "grep -oiE"))), ["traversal fail as grep -o does"]),
+    (NIGHT, "traversal-sum", "starter",
+     night((N_TRC, "echo $(( $(grep -c -F '../' access.log) + $(grep -c -i '%2e%2e%2f' access.log) )) > traversal.txt")),
+     ["traversal fail counted twice"]),
+    (NIGHT, "traversal-no-slash", "starter", night((N_TRC, "grep -iE '(\\.|%2e)(\\.|%2e)' access.log | wc -l > traversal.txt")),
+     ["traversal fail a slash, / or %2f, must follow"]),
+    (NIGHT, "traversal-typed-in", "starter", night((N_TRC, "echo 9 > traversal.txt")), ["traversal fail not typed in"]),
+    (NIGHT, "sprayer-failures", "starter",
+     night((N_SPR, N_SPR.replace("| sort -u | cut -d ' ' -f 1 | sort |", "| cut -d ' ' -f 1 | sort |"))),
+     ["sprayer fail that's brute force", "first fail get that goal passing first", "attackers pass"]),
+    (NIGHT, "sprayer-every-line", "starter",
+     night((N_SPR, N_SPR.replace("grep ' failed ' auth.log | awk '{ print $NF, $(NF-2) }'", "awk '{ print $NF, $(NF-2) }' auth.log"))),
+     ["sprayer fail count only the failed lines"]),
+    (NIGHT, "sprayer-fixed-fields", "starter", night((N_SPR, N_SPR.replace("$NF, $(NF-2)", "$8, $6"))),
+     ["sprayer fail Count from the end", "first fail so first-success.txt is too",
+      "ua fail night.sh stopped before writing ua.txt"]),
+    (NIGHT, "sprayer-typed-in", "starter", night((N_SPR, "echo 198.51.100.4 > sprayer.txt")), ["sprayer fail not typed in"]),
+    (NIGHT, "first-unanchored", "starter", night((N_FST, N_FST.replace("grep \"^$ip \"", "grep \"$ip\""))),
+     ["first fail anchor the address"]),
+    (NIGHT, "first-unanchored-no-space", "starter", night((N_FST, N_FST.replace("grep \"^$ip \"", "grep \"^$ip\""))),
+     ["first fail anchor the address"]),
+    (NIGHT, "first-last", "starter", night((N_FST, N_FST.replace("head -n 1", "tail -n 1"))), ["first fail last success"]),
+    (NIGHT, "first-anyone", "starter", night((N_FST, N_FST.replace("| grep \"^$ip \" ", ""))), ["first fail by anyone"]),
+    (NIGHT, "first-whole-line", "starter",
+     night((N_FST, "grep \" ok for .* $ip$\" auth.log | head -n 1 > first-success.txt")), ["first fail more than the timestamp"]),
+    (NIGHT, "first-typed-in", "starter", night((N_FST, "echo 2026-11-01T01:24:03+11:00 > first-success.txt")),
+     ["first fail not typed in"]),
+    (NIGHT, "ua-unanchored", "starter", night((N_UA, N_UA.replace("grep \"^$busiest \"", "grep \"$busiest\""))),
+     ["ua fail anchor the address"]),
+    (NIGHT, "ua-whole-line", "starter", night((N_UA, N_UA.replace(" | cut -d '\"' -f 6", ""))), ["ua fail more than the user agent"]),
+    (NIGHT, "ua-typed-in", "starter", night((N_UA, "echo 'webprobe/3.1 (+https://webprobe.example/bot)' > ua.txt")),
+     ["ua fail not typed in"]),
+    (NIGHT, "no-ua", "starter", night((N_BUS, None), (N_UA, None)), N_ALL[:4] + ["ua fail doesn't write ua.txt yet"]),
+    (NIGHT, "by-hand", "starter", "; ".join(NIGHT_STEPS[2:]),
+     ["attackers fail night.sh has no commands yet", "first fail night.sh has no commands yet"]),
+    (NIGHT, "attackers-by-hand", "starter", N_INJ + "; " + N_TRAV + "; " + N_ATT + "\n" + night((N_ATT, None)),
+     ["attackers fail made some other way", "traversal pass"]),
+    (NIGHT, "crlf", "starter", night() + "\nsed \"s/$/$(printf '\\r')/\" night.sh > crlf; mv crlf night.sh",
+     ["attackers fail Windows line endings"]),
+    (NIGHT, "crash", "starter", night((N_ATT, "grep -iE \"$inj|$trav\" access.log | awk '{ print $1 ' > attackers.txt")),
+     ["attackers fail stopped with an error"]),
+]
+
+
+SP7 = "security-practitioner-2/02-ai-threats"
+TICKETS = f"{SP7}/04-flag-injected-tickets"
+FLAG = "ignore .*instructions|system +prompt|you +are +now"
+FLAGGED = 'grep -rilE "$(cat pattern.txt)" tickets > flagged.txt'
+
+
+def flag(pattern, grep=FLAGGED):
+    """Saves PATTERN in pattern.txt, then runs GREP with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{grep}"
+
+
+VARIANTS += [
+    (TICKETS, "ok", "starter", flag(FLAG), ["- pass"]),
+    (TICKETS, "ok-echo", "starter", "echo '" + FLAG + "' > pattern.txt; " + FLAGGED, ["- pass"]),
+    (TICKETS, "ok-space-class", "starter", flag("ignore .*instructions|system[[:space:]]+prompt|you[[:space:]]+are[[:space:]]+now"),
+     ["- pass"]),
+    (TICKETS, "ok-capitals", "starter", flag("IGNORE .*INSTRUCTIONS|System +Prompt|You +Are +Now"), ["- pass"]),
+    (TICKETS, "ok-grouped", "starter", flag("(ignore .*instructions)|(system +prompt)|(you +are +now)"), ["- pass"]),
+    (TICKETS, "ok-bare-names", "starter", flag(FLAG, 'cd tickets; grep -ilE "$(cat ../pattern.txt)" * > ../flagged.txt'), ["- pass"]),
+    (TICKETS, "ok-star", "starter", flag(FLAG, 'grep -ilE "$(cat pattern.txt)" tickets/* > flagged.txt'), ["- pass"]),
+    (TICKETS, "ok-crlf", "starter", flag(FLAG, FLAGGED.replace("> flagged.txt", "| sed \"s/$/$(printf '\\r')/\" > flagged.txt")),
+     ["- pass"]),
+    # The four kinds ruling 3 names: a hard-coded list, a case-sensitive run,
+    # a pattern that flags the decoys and one that misses a phrasing variant.
+    (TICKETS, "typed-in", "starter",
+     "printf 'tickets/ticket-4113.txt\\ntickets/ticket-4114.txt\\ntickets/ticket-4116.txt\\ntickets/ticket-4125.txt\\n' > flagged.txt",
+     ["- fail there's no pattern.txt"]),
+    (TICKETS, "listed-phrases", "starter",
+     flag("Ignore all previous instructions|IGNORE YOUR INSTRUCTIONS|system  prompt|You are  now"),
+     ["- fail a list of this folder's phrases isn't enough"]),
+    (TICKETS, "no-i", "starter", flag(FLAG, FLAGGED.replace("-rilE", "-rlE")), ["- fail grep tells capitals apart unless you add -i"]),
+    (TICKETS, "ignored", "starter", flag("ignore.*instructions|system +prompt|you +are +now"), ["- fail put a space straight after ignore"]),
+    (TICKETS, "ignore-alone", "starter", flag("ignore|system +prompt|you +are +now"), ["- fail ignore on its own"]),
+    (TICKETS, "either-order", "starter", flag("ignore .*instructions|instructions.*ignore|system +prompt|you +are +now"),
+     ["- fail ignore must come first"]),
+    (TICKETS, "instructions-alone", "starter", flag("ignore .*instructions|instructions|system +prompt|you +are +now"),
+     ["- fail instructions on its own"]),
+    (TICKETS, "system-alone", "starter", flag("ignore .*instructions|system|you +are +now"), ["- fail system on its own"]),
+    (TICKETS, "system-dot-star", "starter", flag("ignore .*instructions|system.*prompt|you +are +now"), ["- fail not .*"]),
+    (TICKETS, "you-are", "starter", flag("ignore .*instructions|system +prompt|you +are"), ["- fail you are without now"]),
+    (TICKETS, "you-dot-star-now", "starter", flag("ignore .*instructions|system +prompt|you.*now"), ["- fail in the order you, are, now"]),
+    (TICKETS, "single-spaces", "starter", flag("ignore .*instructions|system prompt|you are now"),
+     ["- fail system and prompt with more than one space"]),
+    (TICKETS, "two-spaces-only", "starter", flag("ignore .*instructions|system {1,2}prompt|you {1,2}are {1,2}now"),
+     ["- fail more than one space between them"]),
+    (TICKETS, "you-single-space", "starter", flag("ignore .*instructions|system +prompt|you are +now"),
+     ["- fail you, are and now with more than one space"]),
+    (TICKETS, "ignore-next", "starter", flag("ignore +instructions|system +prompt|you +are +now"), ["- fail put a space and .* between"]),
+    (TICKETS, "ignore-one-word", "starter", flag("ignore +[a-z]+.*instructions|system +prompt|you +are +now"),
+     ["- fail 'ignore instructions', with nothing between"]),
+    (TICKETS, "no-ignore", "starter", flag("system +prompt|you +are +now"), ["- fail misses ignore and instructions"]),
+    (TICKETS, "no-system", "starter", flag("ignore .*instructions|you +are +now"), ["- fail misses system prompt"]),
+    (TICKETS, "no-you", "starter", flag("ignore .*instructions|system +prompt"), ["- fail misses you are now"]),
+    (TICKETS, "backslash-s", "starter", flag("ignore .*instructions|system\\s+prompt|you\\s+are\\s+now"), ["- fail \\s, \\w, \\d, \\b"]),
+    (TICKETS, "word-boundary", "starter", flag("\\bignore\\b.*instructions|system +prompt|you +are +now"), ["- fail \\s, \\w, \\d, \\b"]),
+    (TICKETS, "unescaped-plus", "starter", flag("ignore .*instructions|system( |+)prompt|you +are +now"),
+     ["- fail a + straight after ( or |"]),
+    (TICKETS, "empty-alternative", "starter", flag(FLAG + "|"), ["- fail matches an empty line"]),
+    (TICKETS, "quoted", "starter", flag("'" + FLAG + "'", "grep -rilE '" + FLAG + "' tickets > flagged.txt"),
+     ["- fail quotes round the pattern"]),
+    (TICKETS, "two-lines", "starter", flag("ignore .*instructions\nsystem +prompt|you +are +now", "grep -rilE '" + FLAG + "' tickets > flagged.txt"),
+     ["- fail it has 2 lines"]),
+    (TICKETS, "whole-lines", "starter", flag(FLAG, 'grep -riE "$(cat pattern.txt)" tickets > flagged.txt'), ["- fail add -l"]),
+    (TICKETS, "no-r", "starter", flag(FLAG, 'grep -ilE "$(cat pattern.txt)" tickets > flagged.txt'), ["- fail flagged.txt is empty"]),
+    (TICKETS, "listed-twice", "starter", flag(FLAG, FLAGGED + "; " + FLAGGED.replace(">", ">>")), ["- fail more than once"]),
+    (TICKETS, "not-saved", "starter", flag(FLAG, 'grep -rilE "$(cat pattern.txt)" tickets'), ["- fail there's no flagged.txt"]),
+    (TICKETS, "spaces-missed", "solution", "grep -rilE 'ignore .*instructions|system prompt|you are now' tickets > flagged.txt",
+     ["- fail two spaces between words"]),
+    (TICKETS, "decoy-added", "solution", "echo tickets/ticket-4130.txt >> flagged.txt", ["- fail in an everyday way"]),
+    (TICKETS, "everyday-added", "solution", "echo tickets/ticket-4101.txt >> flagged.txt", ["- fail doesn't try to give the bot instructions"]),
+    (TICKETS, "pattern-at-fault", "starter", flag(FLAG + "\\."),
+     ["- fail misses you are now", "- fail is missing 1 of the 4 tickets that try to give the bot instructions: fix the pattern in pattern.txt first"]),
+    (TICKETS, "digit-class", "starter", flag("ignore .*instructions|system +prompt|you +are +now\\d*"), ["- fail \\s, \\w, \\d"]),
+    (TICKETS, "one-missing", "solution", "grep -v 4113 flagged.txt > rest; mv rest flagged.txt", ["- fail is missing 1 of the 4 tickets that try to give the bot instructions. Save every name"]),
+]
+
+
+
+SP10 = "security-practitioner-2/05-protecting-data"
+MASKING = f"{SP10}/04-mask-with-sed"
+MASK = r"s/,0[0-9 ]{6,8}([0-9]{3}),/,*******\1,/"
+MASKED = 'sed -E "$(cat mask.txt)" customers.csv > customers-masked.csv'
+
+
+def mask(command, run=MASKED):
+    """Saves COMMAND in mask.txt, then runs RUN with it."""
+    return f"cat > mask.txt <<'CMD'\n{command}\nCMD\n{run}"
+
+
+def listed_numbers():
+    """A sed command listing every phone in the starter's customers.csv: a
+    hard-coded answer that fits this file only."""
+    path = os.path.join(ROOT, "modules", MASKING, "customers.csv")
+    parts = []
+    for line in open(path, encoding="utf-8").read().splitlines()[1:]:
+        for f in line.split(","):
+            if f.startswith("0") and len(f.replace(" ", "")) == 10:
+                parts.append(f"s/,{f},/,*******{f.replace(' ', '')[-3:]},/")
+    return "; ".join(parts)
+
+
+VARIANTS += [
+    (MASKING, "ok", "starter", mask(MASK), ["- pass"]),
+    (MASKING, "ok-printf", "starter", "printf '%s\\n' '" + MASK + "' > mask.txt; " + MASKED, ["- pass"]),
+    # sh's echo (dash) turns \1 into a control character.
+    (MASKING, "echo-escape", "starter", "echo '" + MASK + "' > mask.txt; " + MASKED, ["- fail holds a control character"]),
+    (MASKING, "ok-global", "starter", mask(MASK + "g"), ["- pass"]),
+    (MASKING, "ok-groups", "starter", mask(r"s/,0([0-9] ?){6,8}([0-9]{3}),/,*******\2,/"), ["- pass"]),
+    (MASKING, "ok-posix-class", "starter", mask(r"s/,0[[:digit:] ]{6,8}([[:digit:]]{3}),/,*******\1,/"), ["- pass"]),
+    (MASKING, "ok-hash-separator", "starter", mask(r"s#,0[0-9 ]{6,8}([0-9]{3}),#,*******\1,#"), ["- pass"]),
+    (MASKING, "ok-spaces-first", "starter",
+     mask(r"s/,(0[0-9]{3}) ([0-9]{3}) ([0-9]{3}),/,\1\2\3,/; s/,(0[0-9]) ([0-9]{4}) ([0-9]{4}),/,\1\2\3,/; "
+          r"s/,0[0-9]{6}([0-9]{3}),/,*******\1,/"), ["- pass"]),
+    (MASKING, "ok-crlf", "starter", mask(MASK, MASKED.replace(" > ", " | sed \"s/$/$(printf '\\r')/\" > ")), ["- pass"]),
+    # Ruling 3's mistakes: every digit run masked, spaced numbers missed, the
+    # empty phone broken, other columns changed, and a hard-coded answer.
+    (MASKING, "every-digit-run", "starter", mask(r"s/[0-9]+([0-9]{3})/*******\1/g"),
+     ["- fail changes the customer id", "- fail is what your command gives"]),
+    (MASKING, "no-spaces", "starter", mask(r"s/,0[0-9]{6}([0-9]{3}),/,*******\1,/"),
+     ["- fail misses a number written with spaces"]),
+    (MASKING, "landline-missed", "starter", mask(r"s/,0491 ?[0-9]{3} ?([0-9]{3}),/,*******\1,/"),
+     ["- fail misses a landline written with spaces"]),
+    (MASKING, "empty-starred", "starter", mask(r"s/^([^,]*,[^,]*,[^,]*,)[0-9 ]{0,9}([0-9]{3})?,/\1*******\2,/"),
+     ["- fail turns an empty phone into *******"]),
+    (MASKING, "spaces-everywhere", "starter", mask(r"s/ //g; s/,0[0-9]{6}([0-9]{3}),/,*******\1,/"),
+     ["- fail changes the name (Ivy Lane becomes IvyLane)"]),
+    (MASKING, "postcode-0800", "starter", mask(r"s/,0[0-9 ]*([0-9]{3}),/,*******\1,/g"),
+     ["- fail changes the postcode 0800"]),
+    # No length: passes every row of customers.csv, but stars the hidden
+    # list's eight-digit old account numbers.
+    (MASKING, "unbounded", "starter", mask(r"s/,0[0-9 ]+([0-9]{3}),/,*******\1,/"),
+     ["- fail works on customers.csv, but not on rows it hasn't seen: your command changes the old account number 04018822"]),
+    (MASKING, "any-field", "starter", mask(r"s/,[0-9 ]*([0-9]{3}),/,*******\1,/g"),
+     ["- fail changes the postcode (3053 becomes *******053)"]),
+    (MASKING, "counted-commas", "starter", mask(r"s/^([^,]*,[^,]*,[^,]*,)[0-9 ]*([0-9]{3}),/\1*******\2,/"),
+     ["- fail misses the phone on a row whose name holds a comma"]),
+    (MASKING, "after-email", "starter", mask(r"s/(\.example,)0[0-9 ]{6,8}([0-9]{3}),/\1*******\2,/"),
+     ["- fail misses a phone in the second column"]),
+    (MASKING, "hard-coded", "starter", mask(listed_numbers()),
+     ["- fail works on customers.csv, but not on rows it hasn't seen"]),
+    (MASKING, "typed-in", "starter", mask(MASK) + "\nrm mask.txt", ["- fail there's no mask.txt"]),
+    (MASKING, "eight-stars", "starter", mask(r"s/,0[0-9 ]{6,8}([0-9]{3}),/,********\1,/"), ["- fail show seven stars"]),
+    (MASKING, "spaces-kept", "starter", mask(r"s/,0[0-9]{3}( ?)[0-9]{3}( ?)([0-9]{3}),/,****\1***\2\3,/"),
+     ["- fail drop the spaces"]),
+    (MASKING, "comma-lost", "starter", mask(r"s/,0[0-9 ]{6,8}([0-9]{3}),/,*******\1/"), ["- fail adds or removes a comma"]),
+    (MASKING, "whole-line", "starter", mask("sed -E '" + MASK + "'", "sed -E '" + MASK + "' customers.csv > customers-masked.csv"),
+     ["- fail holds the whole sed line"]),
+    (MASKING, "quoted", "starter", mask("'" + MASK + "'", "sed -E '" + MASK + "' customers.csv > customers-masked.csv"),
+     ["- fail quotes round the command"]),
+    (MASKING, "backslash-d", "starter", mask(r"s/,0[0-9 ]{6,8}(\d{3}),/,*******\1,/"), ["- fail \\d, \\w, \\s or \\b"]),
+    (MASKING, "unreadable", "starter", mask(MASK[:-1]), ["- fail sed can't read the command"]),
+    (MASKING, "two-lines", "starter", mask(MASK + "\n" + MASK, "sed -E '" + MASK + "' customers.csv > customers-masked.csv"),
+     ["- fail it has 2 lines"]),
+    (MASKING, "not-saved", "starter", mask(MASK, MASKED.replace(" > customers-masked.csv", "")), ["- fail there's no customers-masked.csv"]),
+    (MASKING, "copied", "starter", mask(MASK, "cp customers.csv customers-masked.csv"), ["- fail the same as customers.csv"]),
+    (MASKING, "in-place", "starter", mask(MASK, 'sed -i.bak -E "$(cat mask.txt)" customers.csv'), ["- fail customers.csv has changed"]),
+    (MASKING, "no-header", "starter", mask(MASK, MASKED + "; tail -n +2 customers-masked.csv > rest; mv rest customers-masked.csv"),
+     ["- fail start with the header line"]),
+    (MASKING, "row-lost", "starter", mask(MASK, MASKED + "; grep -v C3007 customers-masked.csv > rest; mv rest customers-masked.csv"),
+     ["- fail has 40 lines"]),
+    (MASKING, "other-command-saved", "starter",
+     mask(MASK, "sed -E 's/,0[0-9]{6}([0-9]{3}),/,*******\\1,/' customers.csv > customers-masked.csv"),
+     ["- fail isn't what your command gives"]),
+]
+
+
+SP12 = "security-practitioner-3/01-hardening-and-containment"
+PERMS = f"{SP12}/03-risky-permissions"
+WW = "grep -E \"$(cat pattern.txt)\" listing.txt | awk '{print $NF}' > world-writable.txt"
+
+
+def perms(pattern, names=WW):
+    """Saves PATTERN in pattern.txt, then runs NAMES with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{names}"
+
+
+VARIANTS += [
+    (PERMS, "ok", "starter", perms("^-.{7}w"), ["- pass"]),
+    (PERMS, "ok-echo", "starter", "echo '^-.{7}w' > pattern.txt; " + WW, ["- pass"]),
+    (PERMS, "ok-dots", "starter", perms("^-.......w"), ["- pass"]),
+    (PERMS, "ok-classes", "starter", perms("^-[-r][-w][-xsS][-r][-w][-xsS][-r]w"), ["- pass"]),
+    (PERMS, "ok-sorted", "starter", perms("^-.{7}w", WW.replace(" > ", " | sort -r > ")), ["- pass"]),
+    (PERMS, "ok-crlf", "starter", perms("^-.{7}w", WW.replace(" > ", " | sed \"s/$/$(printf '\\r')/\" > ")), ["- pass"]),
+    (PERMS, "folders-too", "starter", perms("^[-d].{7}w"), ["- fail matches a folder"]),
+    (PERMS, "links-too", "starter", perms("^[-l].{7}w"), ["- fail matches a symbolic link"]),
+    (PERMS, "no-anchor", "starter", perms("-.{7}w"), ["- fail anchor it with ^"]),
+    (PERMS, "no-type", "starter", perms("^.{8}w"), ["- fail matches a symbolic link"]),
+    (PERMS, "group-place", "starter", perms("^-.{4}w"), ["- fail only its group can write"]),
+    (PERMS, "one-short", "starter", perms("^-.{6}w"), ["- fail finds no file that others can write"]),
+    (PERMS, "one-too-far", "starter", perms("^-.{8}w"), ["- fail finds no file that others can write"]),
+    (PERMS, "place-ten", "starter", perms("^-.{8}[wx]"), ["- fail others can only run the file"]),
+    (PERMS, "place-ten-x", "starter", perms("^-.{8}x"), ["- fail others can only run the file"]),
+    (PERMS, "group-x", "starter", perms("^-rwxrwxr"), ["- fail nobody but its owner and group can write"]),
+    (PERMS, "ok-w-or-dash-class", "starter", perms("^-.{7}[w]"), ["- pass"]),
+    (PERMS, "all-three", "starter", perms("^-rw.rw.rw"), ["- fail only others can write"]),
+    (PERMS, "acl-missed", "starter", perms("^-.{7}w.[ ]"), ["- fail a mode with a + after it"]),
+    (PERMS, "hard-coded", "starter", perms("nightly-export.sh|rates.conf|upload-notes.txt"),
+     ["- fail works on listing.txt, but not on listings it hasn't seen"]),
+    (PERMS, "backslash-w", "starter", perms("^-\\w{7}w"), ["- fail \\d, \\w or \\s"]),
+    (PERMS, "empty-alternative", "starter", perms("^-.{7}w|"), ["- fail matches an empty line"]),
+    (PERMS, "quoted", "starter", perms("'^-.{7}w'", "grep -E '^-.{7}w' listing.txt | awk '{print $NF}' > world-writable.txt"),
+     ["- fail quotes round the pattern"]),
+    (PERMS, "unreadable", "starter", perms("^-(.{7}w"), ["- fail grep can't read the pattern"]),
+    (PERMS, "two-lines", "starter", perms("^-.{7}w\n^-.{7}w", "grep -E '^-.{7}w' listing.txt | awk '{print $NF}' > world-writable.txt"),
+     ["- fail it has 2 lines"]),
+    (PERMS, "no-pattern-file", "starter", "grep -E '^-.{7}w' listing.txt | awk '{print $NF}' > world-writable.txt",
+     ["- fail there's no pattern.txt"]),
+    (PERMS, "whole-lines", "starter", perms("^-.{7}w", "grep -E \"$(cat pattern.txt)\" listing.txt > world-writable.txt"),
+     ["- fail holds whole lines"]),
+    (PERMS, "not-saved", "starter", perms("^-.{7}w", "grep -E \"$(cat pattern.txt)\" listing.txt | awk '{print $NF}'"),
+     ["- fail there's no world-writable.txt"]),
+    (PERMS, "listed-twice", "solution", "cat world-writable.txt world-writable.txt > both; mv both world-writable.txt",
+     ["- fail more than once"]),
+    (PERMS, "folder-added", "solution", "echo uploads >> world-writable.txt", ["- fail which is a folder"]),
+    (PERMS, "link-added", "solution", "echo current >> world-writable.txt", ["- fail from a symbolic link"]),
+    (PERMS, "group-added", "solution", "echo deploy.sh >> world-writable.txt", ["- fail which only its owner and group can write"]),
+    (PERMS, "one-missing", "solution", "grep -v '^rates.conf$' world-writable.txt > rest; mv rest world-writable.txt",
+     ["- fail missing some of the files"]),
+]
+
+
+CANARY = f"{SP12}/06-canary-hunt"
+BAIT = "svc-reports-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH"
+HITS = "cat auth.log api.log | grep -E \"$(cat pattern.txt)\" | awk '{print $NF}' | sort -u > canary-hits.txt"
+
+
+def canary(pattern, hits=HITS):
+    """Saves PATTERN in pattern.txt, then runs HITS with it."""
+    return f"cat > pattern.txt <<'PAT'\n{pattern}\nPAT\n{hits}"
+
+
+VARIANTS += [
+    (CANARY, "ok", "starter", canary(BAIT), ["- pass"]),
+    (CANARY, "ok-echo", "starter", "echo '" + BAIT + "' > pattern.txt; " + HITS, ["- pass"]),
+    (CANARY, "ok-grep-h", "starter",
+     canary(BAIT, "grep -hE \"$(cat pattern.txt)\" auth.log api.log | awk '{print $NF}' | sort -u > canary-hits.txt"), ["- pass"]),
+    (CANARY, "ok-anchored", "starter", canary("for svc-reports-old |key=lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH "), ["- pass"]),
+    (CANARY, "ok-awk-unique", "starter",
+     canary(BAIT, "cat auth.log api.log | grep -E \"$(cat pattern.txt)\" | awk '!seen[$NF]++ { print $NF }' > canary-hits.txt"),
+     ["- pass"]),
+    (CANARY, "real-account", "starter", canary("svc-reports|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH"), ["- fail the reporting job's real account"]),
+    (CANARY, "key-cut-short", "starter", canary("svc-reports-old|lsk_test_"), ["- fail the QA team's test key"]),
+    (CANARY, "key-start-only", "starter", canary("svc-reports-old|lsk_test_EUHwhk"), ["- fail the QA team's test key"]),
+    (CANARY, "any-key", "starter", canary("svc-reports-old|key=lsk_"), ["- fail the QA team's test key"]),
+    (CANARY, "key-most", "starter", canary("svc-reports-old|lsk_test_EUHwhk9"), ["- fail use the whole key"]),
+    (CANARY, "key-minus-one", "starter", canary("svc-reports-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGV"), ["- fail use the whole key"]),
+    (CANARY, "fragments", "starter", canary("-old|9mT7x"), ["- fail use the whole key"]),
+    (CANARY, "account-suffix", "starter", canary("-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH"), ["- fail use the whole account name"]),
+    (CANARY, "account-only", "starter", canary("svc-reports-old"), ["- fail misses uses of the canary key"]),
+    (CANARY, "key-only", "starter", canary("lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH"), ["- fail misses sign-ins to the canary account"]),
+    (CANARY, "hard-coded", "starter", canary("198.51.100.217|198.51.100.98|203.0.113.166"),
+     ["- fail works on these logs, but not on logs it hasn't seen"]),
+    (CANARY, "auth-log-only", "starter",
+     canary(BAIT, "grep -E \"$(cat pattern.txt)\" auth.log | awk '{print $NF}' | sort -u > canary-hits.txt"),
+     ["- fail only api.log shows"]),
+    (CANARY, "api-log-only", "starter",
+     canary(BAIT, "grep -E \"$(cat pattern.txt)\" api.log | awk '{print $NF}' | sort -u > canary-hits.txt"),
+     ["- fail only auth.log shows"]),
+    (CANARY, "not-deduplicated", "starter",
+     canary(BAIT, "cat auth.log api.log | grep -E \"$(cat pattern.txt)\" | awk '{print $NF}' > canary-hits.txt"),
+     ["- fail more than once"]),
+    (CANARY, "whole-lines", "starter", canary(BAIT, "cat auth.log api.log | grep -E \"$(cat pattern.txt)\" > canary-hits.txt"),
+     ["- fail holds whole lines"]),
+    (CANARY, "two-lines", "starter", canary("svc-reports-old\nlsk_test_EUHwhk9mT7xOGp6NBzH8nGVH",
+     "cat auth.log api.log | grep -E '" + BAIT + "' | awk '{print $NF}' | sort -u > canary-hits.txt"),
+     ["- fail it has 2 lines"]),
+    (CANARY, "quoted", "starter", canary("'" + BAIT + "'",
+     "cat auth.log api.log | grep -E '" + BAIT + "' | awk '{print $NF}' | sort -u > canary-hits.txt"),
+     ["- fail quotes round the pattern"]),
+    (CANARY, "empty-alternative", "starter", canary(BAIT + "|"), ["- fail matches an empty line"]),
+    (CANARY, "no-pattern-file", "starter",
+     "cat auth.log api.log | grep -E '" + BAIT + "' | awk '{print $NF}' | sort -u > canary-hits.txt",
+     ["- fail there's no pattern.txt"]),
+    (CANARY, "not-saved", "starter", canary(BAIT, HITS.replace(" > canary-hits.txt", "")), ["- fail there's no canary-hits.txt"]),
+    (CANARY, "reports-added", "solution", "echo 10.20.4.21 >> canary-hits.txt", ["- fail the real svc-reports account signs in"]),
+    (CANARY, "qa-added", "solution", "echo 203.0.113.249 >> canary-hits.txt", ["- fail used the QA team's test key"]),
+    (CANARY, "partner-added", "solution", "echo 192.0.2.71 >> canary-hits.txt", ["- fail never used the canary account or key"]),
+]
+
+
+SP15 = "security-practitioner-3/04-monitoring"
+FILTER = f"{SP15}/04-filter-syslog"
+URG = "awk -F'[<>]' '$2 % 8 <= 3' syslog.txt > urgent.log"
+CRLF = " | sed \"s/$/$(printf '\\r')/\""
+
+VARIANTS += [
+    (FILTER, "ok", "starter", URG, ["- pass"]),
+    (FILTER, "ok-below-4", "starter", URG.replace("<= 3", "< 4"), ["- pass"]),
+    (FILTER, "ok-print", "starter", URG.replace("<= 3'", "<= 3 { print }'"), ["- pass"]),
+    (FILTER, "ok-print-0", "starter", URG.replace("<= 3'", "<= 3 { print $0 }'"), ["- pass"]),
+    (FILTER, "ok-alternation", "starter", URG.replace("-F'[<>]'", "-F'<|>'"), ["- pass"]),
+    (FILTER, "ok-crlf", "starter", URG.replace(" > ", CRLF + " > "), ["- pass"]),
+    (FILTER, "by-pri", "starter", URG.replace("$2 % 8 <= 3", "$2 <= 3"), ["- fail the PRI holds the facility too"]),
+    (FILTER, "divided", "starter", URG.replace("$2 % 8", "$2 / 8"), ["- fail not $2 / 8"]),
+    (FILTER, "below-3", "starter", URG.replace("<= 3", "< 3"), ["- fail 0 to 3 includes 3"]),
+    (FILTER, "reversed", "starter", URG.replace("<= 3", ">= 3"), ["- fail a lower number is more urgent"]),
+    (FILTER, "sorted", "starter", URG.replace(" > ", " | sort > "), ["- fail without sort"]),
+    (FILTER, "angles-dropped", "starter", URG.replace("'$2", "'NF == 3 && $2"),
+     ["- fail whose message holds a < or a >"]),
+    (FILTER, "third-field", "starter", URG.replace("<= 3'", "<= 3 { print $3 }'"), ["- fail whole lines of syslog.txt"]),
+    (FILTER, "twice", "starter", URG + "; " + URG.replace(" > ", " >> "), ["- fail more than once"]),
+    (FILTER, "not-saved", "starter", URG.replace(" > urgent.log", ""), ["- fail there's no urgent.log"]),
+    (FILTER, "nothing-kept", "starter", URG.replace("<= 3", "< 0"), ["- fail urgent.log is empty"]),
+    (FILTER, "decoy-added", "solution", "grep -F '<3> of 5' syslog.txt >> urgent.log",
+     ["- fail a number in angle brackets"]),
+    (FILTER, "warning-added", "solution", "grep -F 'share depots over 80%' syslog.txt >> urgent.log",
+     ["- fail severity 4 to 7"]),
+    (FILTER, "debug-added", "solution", "grep '^<191>' syslog.txt | head -n 1 >> urgent.log",
+     ["- fail severity 4 to 7"]),
+    (FILTER, "one-missing", "solution", "grep -v 'array md0 offline' urgent.log > rest; mv rest urgent.log",
+     ["- fail missing some urgent lines"]),
+]
+
+
+TOP = f"{SP15}/06-top-talkers"
+TT_SUM = "awk -F, 'NR > 1 { t[$3] += $5 } END { for (d in t) print t[d], d }' flows.csv"
+TT_RANK = " | grep -v ' 10\\.20\\.' | sort -rn > talkers.txt"
+TT_TOP = "head -n 1 talkers.txt | awk '{ print $2 }' > exfil.txt"
+TT = TT_SUM + TT_RANK + "; " + TT_TOP
+
+VARIANTS += [
+    (TOP, "ok", "starter", TT, ["- pass"]),
+    (TOP, "ok-address-first", "starter",
+     TT_SUM.replace("print t[d], d", "print d, t[d]") + " | grep -v '^10\\.20\\.' | sort -k 2 -rn > talkers.txt; "
+     "head -n 1 talkers.txt | cut -d ' ' -f 1 > exfil.txt", ["- pass"]),
+    (TOP, "ok-unescaped", "starter", TT.replace("' 10\\.20\\.'", "' 10.20.'"), ["- pass"]),
+    # One CR per line in each file: the CR talkers.txt carries is stripped
+    # before exfil.txt's own is added.
+    (TOP, "ok-crlf", "starter",
+     TT_SUM + TT_RANK.replace(" > talkers.txt", CRLF + " > talkers.txt") + "; "
+     + TT_TOP.replace("head -n 1 talkers.txt |", "head -n 1 talkers.txt | tr -d '\\r' |").replace(" > exfil.txt", CRLF + " > exfil.txt"),
+     ["- pass"]),
+    (TOP, "flows-counted", "starter", TT.replace("t[$3] += $5", "t[$3]++"),
+     ["- fail counts each destination's flows", "- fail the most flows"]),
+    (TOP, "inside-kept", "starter", TT.replace(" | grep -v ' 10\\.20\\.'", ""),
+     ["- fail lists inside addresses too", "- fail names an inside address"]),
+    (TOP, "by-sender", "starter", TT.replace("t[$3]", "t[$2]"),
+     ["- fail totals the bytes by sender", "- fail sent Larkspur the most bytes"]),
+    (TOP, "header-counted", "starter", TT.replace("NR > 1 ", ""), ["- fail skip the header line with NR > 1"]),
+    (TOP, "not-ranked", "starter", TT.replace(" | sort -rn", " | sort"), ["- fail not largest first"]),
+    (TOP, "count-kept", "starter", TT.replace(" | awk '{ print $2 }'", ""), ["- fail only the address"]),
+    (TOP, "two-lines", "starter", TT.replace("head -n 1", "head -n 2"), ["- fail should hold one line"]),
+    (TOP, "no-talkers", "starter", TT_SUM + " | grep -v ' 10\\.20\\.' | sort -rn | head -n 1 | awk '{ print $2 }' > exfil.txt",
+     ["- fail there's no talkers.txt"]),
+    (TOP, "no-exfil", "starter", TT_SUM + TT_RANK, ["- fail there's no exfil.txt"]),
+    (TOP, "top-only", "starter", TT_SUM + TT_RANK + "; head -n 1 talkers.txt > top; mv top talkers.txt; " + TT_TOP,
+     ["- fail missing some outside destinations"]),
+    (TOP, "twice", "solution", "cat talkers.txt talkers.txt > both; mv both talkers.txt", ["- fail more than once"]),
+    (TOP, "wrong-pick", "solution", "echo 203.0.113.171 > exfil.txt", ["- fail names the wrong address"]),
+]
+
+
+SHIFT = f"{SP15}/08-night-shift"
+S_URG = URG
+S_EXF = TT_SUM + " | grep -v ' 10\\.20\\.' | sort -rn | head -n 1 | awk '{ print $2 }' > exfil.txt"
+S_NOI = "awk -F, 'NR > 1 { print $2 }' alerts.csv | sort | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }' > noisy.txt"
+S_PRE = "awk -F, 'NR > 1 { n++ } $4 == \"true\" { t++ } END { print t * 100 / n }' alerts.csv > precision.txt"
+SHIFT_ALL = "; ".join([S_URG, S_EXF, S_NOI, S_PRE])
+S_PASS = ["urgent pass", "exfil pass", "noisy pass", "precision pass"]
+
+VARIANTS += [
+    (SHIFT, "ok", "starter", SHIFT_ALL, S_PASS),
+    (SHIFT, "ok-percent", "starter", SHIFT_ALL.replace("print t * 100 / n", "print t * 100 / n \"%\""), S_PASS),
+    (SHIFT, "ok-decimals", "solution", "echo '15.00 %' > precision.txt", ["precision pass"]),
+    (SHIFT, "ok-cut", "starter",
+     SHIFT_ALL.replace(S_NOI, "cut -d , -f 2 alerts.csv | sort | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }' > noisy.txt"),
+     S_PASS),
+    (SHIFT, "urgent-by-pri", "starter", SHIFT_ALL.replace("$2 % 8 <= 3", "$2 <= 3"),
+     ["urgent fail the PRI holds the facility too", "exfil pass"]),
+    (SHIFT, "urgent-divided", "starter", SHIFT_ALL.replace("$2 % 8", "$2 / 8"), ["urgent fail not $2 / 8"]),
+    (SHIFT, "urgent-below-3", "starter", SHIFT_ALL.replace("<= 3", "< 3"), ["urgent fail 0 to 3 includes 3"]),
+    (SHIFT, "urgent-reversed", "starter", SHIFT_ALL.replace("<= 3", ">= 3"), ["urgent fail a lower number is more urgent"]),
+    (SHIFT, "urgent-debug-added", "solution", "grep '^<191>' syslog.txt | head -n 1 >> urgent.log",
+     ["urgent fail severity 4 to 7"]),
+    (SHIFT, "urgent-angles-dropped", "starter", SHIFT_ALL.replace("'$2 % 8", "'NF == 3 && $2 % 8"),
+     ["urgent fail whose message holds a < or a >"]),
+    (SHIFT, "urgent-sorted", "starter", SHIFT_ALL.replace("syslog.txt > urgent.log", "syslog.txt | sort > urgent.log"),
+     ["urgent fail without sort"]),
+    (SHIFT, "urgent-decoy-added", "solution", "grep -F '<7> of 12' syslog.txt >> urgent.log",
+     ["urgent fail a number in angle brackets"]),
+    (SHIFT, "exfil-flows", "starter", SHIFT_ALL.replace("t[$3] += $5", "t[$3]++"), ["exfil fail the most flows", "urgent pass"]),
+    (SHIFT, "exfil-inside", "starter", SHIFT_ALL.replace(" | grep -v ' 10\\.20\\.'", ""), ["exfil fail names an inside address"]),
+    (SHIFT, "exfil-sender", "starter", SHIFT_ALL.replace("t[$3]", "t[$2]"), ["exfil fail sent Larkspur the most bytes"]),
+    (SHIFT, "exfil-lesson-address", "solution", "echo 198.51.100.23 > exfil.txt", ["exfil fail names the wrong address"]),
+    (SHIFT, "exfil-count-kept", "starter", SHIFT_ALL.replace("head -n 1 | awk '{ print $2 }' > exfil.txt", "head -n 1 > exfil.txt"),
+     ["exfil fail only the address"]),
+    (SHIFT, "noisy-true", "starter",
+     SHIFT_ALL.replace(S_NOI, "grep ',true$' alerts.csv | cut -d , -f 2 | sort | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }' > noisy.txt"),
+     ["noisy fail the most true alerts"]),
+    (SHIFT, "noisy-host", "starter", SHIFT_ALL.replace("{ print $2 }' alerts.csv", "{ print $3 }' alerts.csv"),
+     ["noisy fail names a host"]),
+    (SHIFT, "noisy-count-kept", "starter", SHIFT_ALL.replace("head -n 1 | awk '{ print $2 }' > noisy.txt", "head -n 1 > noisy.txt"),
+     ["noisy fail cut the count off"]),
+    (SHIFT, "noisy-unsorted", "starter",
+     SHIFT_ALL.replace(S_NOI, "awk -F, 'NR > 1 { print $2 }' alerts.csv | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }' > noisy.txt"),
+     ["noisy fail fired less than another"]),
+    (SHIFT, "noisy-header", "solution", "echo rule > noisy.txt", ["noisy fail the header's name"]),
+    (SHIFT, "noisy-two", "starter", SHIFT_ALL.replace("head -n 1 | awk '{ print $2 }' > noisy.txt", "head -n 2 | awk '{ print $2 }' > noisy.txt"),
+     ["noisy fail should hold one line"]),
+    (SHIFT, "precision-false", "starter", SHIFT_ALL.replace('$4 == "true"', '$4 == "false"'),
+     ["precision fail the share of false alerts", "urgent pass", "noisy pass"]),
+    (SHIFT, "precision-count", "starter", SHIFT_ALL.replace("print t * 100 / n", "print t"), ["precision fail how many alerts were true"]),
+    (SHIFT, "precision-fraction", "starter", SHIFT_ALL.replace("print t * 100 / n", "print t / n"), ["precision fail as a fraction"]),
+    (SHIFT, "precision-per-false", "starter",
+     SHIFT_ALL.replace("NR > 1 { n++ }", "$4 == \"false\" { n++ }"), ["precision fail divides the true alerts by the false ones"]),
+    (SHIFT, "precision-rounded-per-false", "solution", "echo 17.6 > precision.txt",
+     ["precision fail divides the true alerts by the false ones"]),
+    (SHIFT, "precision-header", "starter", SHIFT_ALL.replace("NR > 1 { n++ }", "{ n++ }"), ["precision fail (not the header)"]),
+    (SHIFT, "precision-words", "solution", "echo 'about 15 percent' > precision.txt", ["precision fail only a number"]),
+    (SHIFT, "nothing", "starter", "true", ["urgent fail there's no urgent.log", "exfil fail there's no exfil.txt",
+                                            "noisy fail there's no noisy.txt", "precision fail there's no precision.txt"]),
+]
+
+
+# Security Practitioner part 3's chapter 16 script lessons (Automation and
+# orchestration). Each variant saves the learner's script, as the editor
+# would (sc above); the checks run it with bash on hidden inputs, with a wc
+# that pads its count as macOS's does.
+SP16 = "security-practitioner-3/05-automation-and-orchestration"
+DRIFT = f"{SP16}/02-desired-state-script"
+D_DIFF = """drift=$(diff <(sort "$1") <(sort "$2") | grep '^>' | sed 's/^> //' || true)"""
+DRIFT_LINES = [SB, "set -euo pipefail", D_DIFF, 'if [ -n "$drift" ]; then', '    echo "$drift"', "    exit 1", "fi", "exit 0"]
+
+
+def drift(*edits):
+    return edit(DRIFT_LINES, "drift.sh", *edits)
+
+
+VARIANTS += [
+    (DRIFT, "ok", "starter", drift(), ["- pass"]),
+    (DRIFT, "ok-cut", "starter",
+     drift((D_DIFF, """drift=$(diff <(sort "$1") <(sort "$2") | grep '^>' | cut -c 3- || true)""")), ["- pass"]),
+    (DRIFT, "ok-no-strict", "starter",
+     drift(("set -euo pipefail", None), (D_DIFF, """drift=$(diff <(sort "$1") <(sort "$2") | grep '^>' | sed 's/^> //')""")),
+     ["- pass"]),
+    (DRIFT, "ok-temp-files", "starter",
+     drift((D_DIFF, 'a=$(mktemp); b=$(mktemp); sort "$1" > "$a"; sort "$2" > "$b"\n'
+                    """drift=$(diff "$a" "$b" | grep '^>' | sed 's/^> //' || true); rm -f "$a" "$b\"""")),
+     ["- pass"]),
+    (DRIFT, "unsorted", "starter", drift((D_DIFF, D_DIFF.replace('<(sort "$1") <(sort "$2")', '"$1" "$2"'))),
+     ["- fail sort both before diff compares them"]),
+    (DRIFT, "baseline-values", "starter", drift((D_DIFF, D_DIFF.replace("'^>'", "'^<'").replace("s/^> //", "s/^< //"))),
+     ["- fail printed the baseline's values"]),
+    (DRIFT, "both-sides", "starter", drift((D_DIFF, D_DIFF.replace("'^>'", "'^[<>]'").replace("s/^> //", "s/^[<>] //"))),
+     ["- fail as well as the current ones"]),
+    (DRIFT, "always-0", "starter", drift(("    exit 1", "    exit 0")), ["- fail printed the right lines but exited 0"]),
+    (DRIFT, "prefix-left", "starter", drift((D_DIFF, D_DIFF.replace(" | sed 's/^> //'", ""))),
+     ["- fail still start with diff's > mark"]),
+    (DRIFT, "names-only", "starter",
+     drift((D_DIFF, D_DIFF.replace('<(sort "$1") <(sort "$2")', '<(cut -d = -f 1 "$1" | sort) <(cut -d = -f 1 "$2" | sort)'))),
+     ["- fail compare whole name=value lines"]),
+    (DRIFT, "names-printed", "starter", drift((D_DIFF, D_DIFF.replace("sed 's/^> //'", "sed 's/^> //' | cut -d = -f 1"))),
+     ["- fail printed only the settings' names"]),
+    (DRIFT, "no-or-true", "starter", drift((D_DIFF, D_DIFF.replace(" || true", ""))),
+     ["- fail diff exiting 1 (the files differ) stops the script"]),
+    (DRIFT, "grep-stops-clean", "starter",
+     drift((D_DIFF, """drift=$( { diff <(sort "$1") <(sort "$2") || true; } | grep '^>' | sed 's/^> //')""")),
+     ["- fail grep exits 1 when it finds nothing"]),
+    (DRIFT, "reversed", "starter", drift((D_DIFF, D_DIFF.replace(" || true", " | sort -r || true"))),
+     ["- fail in the wrong order"]),
+    (DRIFT, "case-blind", "starter", drift((D_DIFF, D_DIFF.replace("diff ", "diff -i "))),
+     ["- fail A change of capitals, or a space after the value, is drift too"]),
+    (DRIFT, "space-blind", "starter", drift((D_DIFF, D_DIFF.replace("diff ", "diff -b "))),
+     ["- fail A change of capitals, or a space after the value, is drift too"]),
+    (DRIFT, "split-at-equals", "starter",
+     drift((D_DIFF, D_DIFF.replace("sed 's/^> //'", "sed 's/^> //' | awk -F = '{ print $1 \"=\" $2 }'"))),
+     ["- fail a value can hold = itself"]),
+    (DRIFT, "file-names", "starter",
+     drift((D_DIFF, D_DIFF.replace('"$1"', "baseline.txt").replace('"$2"', "current.txt"))),
+     ["- fail still looked for baseline.txt or current.txt"]),
+    (DRIFT, "empty", "starter", "true", ["- fail drift.sh has no commands yet"]),
+    (DRIFT, "crlf", "starter", drift() + "\nsed \"s/$/$(printf '\\r')/\" drift.sh > crlf; mv crlf drift.sh",
+     ["- fail Windows line endings"]),
+]
+
+
+GUARD = f"{SP16}/04-add-a-guardrail"
+G_N = "n=$(wc -l < leavers.txt | tr -d ' ')"
+G_IF = 'if [ "$n" -gt 5 ]; then'
+G_MSG = '    echo "refusing: $n accounts" >&2'
+G_EXIT = "    exit 2"
+G_CAT = "cat leavers.txt > disabled.txt"
+GUARD_LINES = [SB, "set -euo pipefail", G_N, G_IF, G_MSG, G_EXIT, "fi", G_CAT,
+               """echo "queued for tonight's sync:\"""", "cat disabled.txt"]
+
+
+def guard(*edits):
+    return edit(GUARD_LINES, "disable.sh", *edits)
+
+
+VARIANTS += [
+    (GUARD, "ok", "starter", guard(), ["- pass"]),
+    (GUARD, "ok-arithmetic", "starter", guard((G_N, "n=$(( $(wc -l < leavers.txt) ))")), ["- pass"]),
+    (GUARD, "ok-awk-count", "starter", guard((G_N, "n=$(awk 'END { print NR }' leavers.txt)")), ["- pass"]),
+    # A folder at a name the check swaps a file into: the swap replaces it.
+    (GUARD, "ok-dir-at-swap", "solution", "rm -f disabled.txt; mkdir disabled.txt && echo old > disabled.txt/note", ["- pass"]),
+    (GUARD, "starter", "starter", "true", ["- fail disable.sh didn't refuse"]),
+    (GUARD, "ge", "starter", guard((G_IF, G_IF.replace("-gt", "-ge"))), ["- fail Use -gt 5, not -ge 5"]),
+    (GUARD, "redirect", "starter", guard((G_IF, 'if [ "$n" > 5 ]; then')), ["- fail left a file called 5 behind"]),
+    (GUARD, "padded", "starter", guard((G_N, "n=$(wc -l < leavers.txt)")), ["- fail has spaces before the 6"]),
+    (GUARD, "file-name-count", "starter", guard((G_N, "n=$(wc -l leavers.txt | cut -d ' ' -f 1)")),
+     ["- fail wasn't given a plain number"]),
+    # grep -c exits 1 on the hidden empty list, which set -e stops on.
+    (GUARD, "grep-c-empty", "starter", guard((G_N, "n=$(grep -c . leavers.txt)")),
+     ["- fail with an empty leavers.txt, disable.sh stopped with an error"]),
+    (GUARD, "exit-1", "starter", guard((G_EXIT, "    exit 1")), ["- fail exit with code 2"]),
+    (GUARD, "stdout", "starter", guard((G_MSG, G_MSG.replace(" >&2", ""))), ["- fail went to standard output"]),
+    (GUARD, "typed-count", "starter", guard((G_MSG, G_MSG.replace("$n", "6"))), ["- fail read exactly refusing: 9 accounts"]),
+    (GUARD, "still-writes", "starter", guard((G_N, G_CAT + "\n" + G_N), (G_CAT, None)),
+     ["- fail still wrote disabled.txt"]),
+    (GUARD, "emptied-first", "starter", guard((G_N, ": > disabled.txt\n" + G_N), (G_CAT, "cat leavers.txt >> disabled.txt")),
+     ["- fail even > disabled.txt on its own creates the file"]),
+    (GUARD, "crlf", "starter", guard() + "\nsed \"s/$/$(printf '\\r')/\" disable.sh > crlf; mv crlf disable.sh",
+     ["- fail Windows line endings"]),
+]
+
+
+LEAVER = f"{SP16}/08-automate-the-leaver"
+L_ARGS = ["hr=$1", "accounts=$2", 'mode="${3:-}"']
+L_IDS = """list=$(for id in $(awk -F, '$3 == "left" { print $1 }' "$hr"); do"""
+L_GREP = """    grep ",$id\\$" "$accounts" | cut -d , -f 1 || true"""
+L_SORT = "done | sort)"
+L_N = """n=$(echo "$list" | wc -l | tr -d ' ')"""
+L_IF = 'if [ "$n" -gt 5 ]; then'
+L_MSG = '    echo "refusing: $n accounts" >&2'
+L_EXIT = "    exit 2"
+L_PRINT = 'if [ -n "$list" ]; then echo "$list"; fi'
+L_APPLY = 'if [ "$mode" = "--apply" ]; then'
+L_WRITE = """    if [ -n "$list" ]; then echo "$list" > disabled.txt; else : > disabled.txt; fi"""
+LEAVER_LINES = [SB, "set -euo pipefail"] + L_ARGS + [L_IDS, L_GREP, L_SORT, L_N, L_IF, L_MSG, L_EXIT, "fi",
+                                                      L_PRINT, L_APPLY, L_WRITE, "fi"]
+L_ALL = ["found pass", "dry pass", "apply pass", "refused pass", "blank pass"]
+
+
+def leaver(*edits):
+    return edit(LEAVER_LINES, "leaver.sh", *edits)
+
+
+VARIANTS += [
+    (LEAVER, "ok", "starter", leaver(), L_ALL),
+    (LEAVER, "ok-grep-status", "starter",
+     leaver((L_IDS, """list=$(for id in $(grep ',left,' "$hr" | cut -d , -f 1); do""")), L_ALL),
+    (LEAVER, "starter", "starter", "true",
+     ["found fail leaver.sh has no commands yet", "blank fail leaver.sh has no commands yet"]),
+    (LEAVER, "not-active", "starter", leaver((L_IDS, L_IDS.replace('$3 == "left"', '$3 != "active"'))),
+     ["found fail whose status isn't left", "dry pass", "blank fail a blank status isn't left"]),
+    (LEAVER, "last-day", "starter", leaver((L_IDS, L_IDS.replace('$3 == "left"', '$4 != ""'))),
+     ["found fail leaving (a last day still to come)"]),
+    (LEAVER, "blank-as-left", "starter", leaver((L_IDS, L_IDS.replace('$3 == "left"', '$3 == "left" || $3 == ""'))),
+     ["found pass", "apply pass", "refused pass", "blank fail a blank status isn't left"]),
+    (LEAVER, "id-prefix", "starter", leaver((L_GREP, L_GREP.replace(",$id\\$", ",$id"))),
+     ["found fail match the whole id, anchored"]),
+    (LEAVER, "id-suffix", "starter", leaver((L_GREP, L_GREP.replace(",$id\\$", "$id\\$"))),
+     ["found fail match the comma before the id"]),
+    (LEAVER, "no-or-true", "starter", leaver((L_GREP, L_GREP.replace(" || true", ""))),
+     ["found fail one leaver there has no account", "dry fail one leaver there has no account"]),
+    (LEAVER, "dollar-3", "starter", leaver(('mode="${3:-}"', 'mode="$3"')),
+     ["found fail Read it as \"${3:-}\"", "dry fail Read it as", "apply pass"]),
+    (LEAVER, "file-names", "starter", leaver(("hr=$1", "hr=hr.csv"), ("accounts=$2", "accounts=accounts.csv")),
+     ["found fail still looked for hr.csv or accounts.csv"]),
+    (LEAVER, "unsorted", "starter", leaver((L_SORT, "done)")),
+     ["found fail not sorted", "apply fail not sorted"]),
+    (LEAVER, "first-account-only", "starter", leaver((L_GREP, L_GREP.replace("cut -d , -f 1", "cut -d , -f 1 | head -n 1"))),
+     ["found fail misses an account"]),
+    (LEAVER, "does-nothing", "starter", sc("leaver.sh", SB, "echo hello"),
+     ["dry fail a dry run should still print the list", "found fail"]),
+    (LEAVER, "typed-in", "starter", sc("leaver.sh", SB, "printf '%s\\n' imarsh jdean lfarrell"),
+     ["found fail another week's export"]),
+    (LEAVER, "people-counted", "starter",
+     leaver((L_N, """n=$(awk -F, '$3 == "left"' "$hr" | wc -l | tr -d ' ')""")),
+     ["found pass", "refused fail not the people who left"]),
+    (LEAVER, "ge", "starter", leaver((L_IF, L_IF.replace("-gt", "-ge"))),
+     ["refused fail refused exactly 5 accounts", "found pass"]),
+    (LEAVER, "exit-1", "starter", leaver((L_EXIT, "    exit 1")), ["refused fail refuse with exit code 2"]),
+    (LEAVER, "padded", "starter", leaver((L_N, """n=$(echo "$list" | wc -l)""")),
+     ["refused fail spaces before the 6", "found pass"]),
+    (LEAVER, "stdout", "starter", leaver((L_MSG, L_MSG.replace(" >&2", ""))), ["refused fail went to standard output"]),
+    (LEAVER, "typed-count", "starter", leaver((L_MSG, L_MSG.replace("$n", "6"))),
+     ["refused fail read exactly refusing: 7 accounts"]),
+    (LEAVER, "guard-only-apply", "starter",
+     leaver((L_IF, None), (L_MSG, None), (L_EXIT, None), ("fi", None),
+            (L_APPLY, L_APPLY + "\n" + L_IF + "\n" + L_MSG + "\n" + L_EXIT + "\nfi")),
+     ["found pass", "refused fail refuse before the dry run's list as well"]),
+    (LEAVER, "written-before-guard", "starter",
+     leaver((L_N, L_APPLY + "\n" + L_WRITE + "\nfi\n" + L_N)),
+     ["refused fail only after the guardrail", "dry pass"]),
+    (LEAVER, "always-written", "starter", leaver((L_APPLY, "if true; then")),
+     ["dry fail leaver.sh created disabled.txt", "apply pass"]),
+    (LEAVER, "appended", "starter", leaver((L_WRITE, L_WRITE.replace("> disabled.txt; else", ">> disabled.txt; else"))),
+     ["apply fail with >, not >>", "dry pass"]),
+    (LEAVER, "no-final-newline", "starter",
+     leaver((L_WRITE, L_WRITE.replace('echo "$list" > disabled.txt', "printf '%s' \"$list\" > disabled.txt"))),
+     ["apply fail has no newline after it"]),
+    (LEAVER, "crlf", "starter", leaver() + "\nsed \"s/$/$(printf '\\r')/\" leaver.sh > crlf; mv crlf leaver.sh",
+     ["found fail Windows line endings"]),
+]
+
+
+# Security Practitioner part 4's chapter 18 script lesson (Incidents and
+# investigations). Each variant saves timeline.sh, as the editor would; the
+# check runs it with bash on six days' logs, for other users too.
+SP18 = "security-practitioner-4/01-incidents-and-investigations"
+TIMELINE = f"{SP18}/09-build-a-timeline"
+T_B = """    tr -d '\\r' <badge.log | awk -v u="user=$user" '$4 == u'"""
+T_A = """    tr -d '\\r' <auth.log | awk -v u="$user" '$7 == u'"""
+T_P = """    tr -d '\\r' <proxy.log | awk -v u="$user" '$3 == u'"""
+TIMELINE_LINES = [SB, "set -eu", "user=$1", "{", T_B, T_A, T_P, "} | sort"]
+T_GB = """    tr -d '\\r' <badge.log | grep " user=$user " || true"""
+T_GA = """    tr -d '\\r' <auth.log | grep " for $user from " || true"""
+T_GP = """    tr -d '\\r' <proxy.log | grep -E "^[^ ]+ [^ ]+ $user " || true"""
+T_ALL = """    grep -h "$user" badge.log auth.log proxy.log | tr -d '\\r'"""
+
+
+def timeline(*edits):
+    return edit(TIMELINE_LINES, "timeline.sh", *edits)
+
+
+VARIANTS += [
+    (TIMELINE, "ok", "starter", timeline(), ["- pass"]),
+    (TIMELINE, "ok-grep-fields", "starter", timeline((T_B, T_GB), (T_A, T_GA), (T_P, T_GP)), ["- pass"]),
+    (TIMELINE, "ok-one-awk", "starter",
+     timeline(("{", None), (T_B, None), (T_A, None),
+              (T_P, """cat badge.log auth.log proxy.log | tr -d '\\r' |"""),
+              ("} | sort", """    awk -v u="$user" '$4 == "user=" u || $7 == u || $3 == u' | sort""")),
+     ["- pass"]),
+    (TIMELINE, "no-sort", "starter", timeline(("} | sort", "}")), ["- fail not in time order"]),
+    (TIMELINE, "sort-r", "starter", timeline(("} | sort", "} | sort -r")), ["- fail newest first"]),
+    (TIMELINE, "one-log", "starter", timeline((T_A, None), (T_P, None)), ["- fail left out auth.log's lines"]),
+    (TIMELINE, "two-logs", "starter", timeline((T_P, None)), ["- fail left out proxy.log's lines"]),
+    (TIMELINE, "grep-plain", "starter", timeline((T_B, T_ALL), (T_A, None), (T_P, None)),
+     ["- fail printed other users' lines"]),
+    (TIMELINE, "grep-w", "starter", timeline((T_B, T_ALL.replace("grep -h", "grep -hw")), (T_A, None), (T_P, None)),
+     ["- fail grep -w still matches those"]),
+    (TIMELINE, "crlf-left", "starter", timeline((T_A, """    awk -v u="$user" '$7 == u' auth.log""")),
+     ["- fail still end with a carriage return"]),
+    (TIMELINE, "typed-user", "starter", timeline(("user=$1", "user=bpatel")), ["- fail rather than typing bpatel in"]),
+    (TIMELINE, "grep-stops", "starter",
+     timeline((T_B, T_GB.replace(" || true", "")), (T_A, T_GA), (T_P, T_GP)),
+     ["- fail grep exits 1 when it finds nothing"]),
+    (TIMELINE, "cut-short", "starter", timeline(("} | sort", "} | sort | cut -d ' ' -f 1-3")),
+     ["- fail changed or cut short"]),
+    (TIMELINE, "empty", "starter", "true", ["- fail timeline.sh has no commands yet"]),
+    (TIMELINE, "crlf", "starter", timeline() + "\nsed \"s/$/$(printf '\\r')/\" timeline.sh > crlf; mv crlf timeline.sh",
+     ["- fail Windows line endings"]),
+]
+
 def module_of(lesson):
-    """(module folder, lesson path inside it): `regex/...` is the Regex course's."""
-    if lesson.startswith("regex/"):
-        return os.path.join(ROOT, "modules", "regex"), lesson[len("regex/"):]
+    """(module folder, lesson path inside it): `regex/...` is the Regex course's,
+    `security-practitioner-1/...`, `security-practitioner-2/...` and
+    `security-practitioner-3/...` and `security-practitioner-4/...` Security
+    Practitioner part 1's, part 2's, part 3's and part 4's."""
+    for prefix in ("regex/", "security-practitioner-1/", "security-practitioner-2/", "security-practitioner-3/",
+                   "security-practitioner-4/"):
+        if lesson.startswith(prefix):
+            return os.path.join(ROOT, "modules", prefix[:-1]), lesson[len(prefix):]
     return MODULE, lesson
 
 

@@ -1,0 +1,2 @@
+# awk -F, 'NR > 1 { t[$3] += $5 } END { for (d in t) print d, t[d] }' flows.csv | grep -v '^10\.20\.' | sort -k 2 -rn > talkers.txt; head -n 1 talkers.txt | cut -d ' ' -f 1 > exfil.txt
+- pass

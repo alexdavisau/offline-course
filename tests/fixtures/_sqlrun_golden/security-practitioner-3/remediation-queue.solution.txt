@@ -1,0 +1,14 @@
+id      owner      severity  days_left
+---  ------------  --------  ---------
+103  Sam Whitlock  high          -12.0
+112  Sam Whitlock  low            -6.0
+111  NULL          high           -4.0
+107  Ana Lima      medium         -4.0
+106  Tom Ellery    critical        0.0
+110  Nadia Kovac   high            1.0
+116  Nadia Kovac   critical        2.0
+101  Ana Lima      critical        3.0
+114  Sam Whitlock  critical        3.0
+102  Sam Whitlock  high            4.0
+104  Ana Lima      high            6.0
+108  Sam Whitlock  medium          7.0

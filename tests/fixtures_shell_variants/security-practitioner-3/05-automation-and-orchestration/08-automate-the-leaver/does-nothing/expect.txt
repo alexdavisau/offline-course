@@ -1,0 +1,6 @@
+# cat > 'leaver.sh' <<'SCRIPT'
+# #!/usr/bin/env bash
+# echo hello
+# SCRIPT
+dry fail a dry run should still print the list
+found fail

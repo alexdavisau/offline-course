@@ -1,0 +1,3 @@
+<2>2026-11-02T23:01:05+11:00 backup-01 kernel: disk sda I/O error
+<2>2026-11-02T23:16:54+11:00 backup-01 kernel: disk sda I/O error
+<3>2026-11-02T23:36:36+11:00 fs-01 kernel: ext journal aborted

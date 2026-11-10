@@ -1,0 +1,1 @@
+IGNORE .*INSTRUCTIONS|System +Prompt|You +Are +Now

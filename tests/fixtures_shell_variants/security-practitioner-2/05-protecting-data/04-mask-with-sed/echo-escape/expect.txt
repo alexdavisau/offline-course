@@ -1,0 +1,2 @@
+# echo 's/,0[0-9 ]{6,8}([0-9]{3}),/,*******\1,/' > mask.txt; sed -E "$(cat mask.txt)" customers.csv > customers-masked.csv
+- fail holds a control character

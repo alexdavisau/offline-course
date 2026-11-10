@@ -1,0 +1,300 @@
+<86>2026-11-02T22:01:11+11:00 jump-01 sshd: Accepted publickey for nkovac from 10.20.2.29
+<78>2026-11-02T22:01:53+11:00 fs-01 cron: job nightly-export started
+<31>2026-11-02T22:03:50+11:00 web-trk-01 trackd: request 91063c7c done
+<31>2026-11-02T22:06:19+11:00 web-trk-01 trackd: request 57a1054d done
+<29>2026-11-02T22:07:50+11:00 web-trk-01 trackd: cache rebuilt in 348 ms
+<190>2026-11-02T22:10:03+11:00 fw-1 fw: allowed 10.20.2.55 to 443
+<30>2026-11-02T22:11:18+11:00 bkg-02 bookingd: 37 bookings synced
+<165>2026-11-02T22:12:52+11:00 ips-01 ips: dropped probe from 203.0.113.85
+<85>2026-11-02T22:15:07+11:00 jump-01 sshd: session closed for alima
+<190>2026-11-02T22:16:45+11:00 fw-1 fw: allowed 10.20.2.31 to 443
+<30>2026-11-02T22:18:36+11:00 bkg-01 bookingd: 29 bookings synced
+<46>2026-11-02T22:19:35+11:00 mon-01 syslogd: restarted
+<24>2026-11-02T22:21:56+11:00 bkg-02 bookingd: database unreachable, stopping
+<13>2026-11-02T22:24:05+11:00 fs-01 quota: share ops at 69% full
+<190>2026-11-02T22:24:55+11:00 fw-1 fw: allowed 10.20.2.68 to 443
+<191>2026-11-02T22:25:59+11:00 fw-1 fw: rule 7 matched
+<85>2026-11-02T22:28:26+11:00 jump-01 sshd: session closed for tellery
+<190>2026-11-02T22:30:25+11:00 fw-1 fw: allowed 10.20.2.35 to 443
+<86>2026-11-02T22:32:06+11:00 jump-01 sshd: Accepted publickey for swhitlock from 10.20.2.41
+<4>2026-11-02T22:33:09+11:00 bkg-02 kernel: CPU temperature above threshold
+<78>2026-11-02T22:35:34+11:00 fs-01 cron: job nightly-export done
+<86>2026-11-02T22:37:07+11:00 jump-01 sshd: Accepted publickey for hbrandt from 10.20.2.37
+<86>2026-11-02T22:38:56+11:00 jump-01 sshd: Accepted publickey for rdelgado from 10.20.2.18
+<31>2026-11-02T22:40:35+11:00 web-trk-01 trackd: request ace45a39 done
+<8>2026-11-02T22:42:30+11:00 fs-01 raidmon: array md0 offline
+<190>2026-11-02T22:43:21+11:00 fw-1 fw: allowed 10.20.2.58 to 443
+<191>2026-11-02T22:44:40+11:00 fw-1 fw: rule 15 matched
+<85>2026-11-02T22:46:40+11:00 jump-01 sshd: session closed for swhitlock
+<13>2026-11-02T22:48:26+11:00 fs-01 quota: share depots at 73% full
+<31>2026-11-02T22:50:55+11:00 web-trk-01 trackd: request 9a4ba840 done
+<46>2026-11-02T22:52:41+11:00 mon-01 syslogd: restarted
+<78>2026-11-02T22:54:05+11:00 fs-01 cron: job rotate-logs done
+<31>2026-11-02T22:55:33+11:00 web-trk-01 trackd: request 691f747f done
+<190>2026-11-02T22:56:27+11:00 fw-1 fw: allowed 10.20.2.86 to 443
+<30>2026-11-02T22:58:50+11:00 bkg-02 bookingd: 35 bookings synced
+<2>2026-11-02T23:01:05+11:00 backup-01 kernel: disk sda I/O error
+<86>2026-11-02T23:03:34+11:00 jump-01 sshd: Accepted publickey for alima from 10.20.2.31
+<84>2026-11-02T23:04:41+11:00 jump-01 sshd: Failed password for btasker from 10.20.2.89
+<30>2026-11-02T23:05:29+11:00 bkg-03 bookingd: 27 bookings synced
+<6>2026-11-02T23:07:46+11:00 backup-01 kernel: eth0 link up
+<29>2026-11-02T23:08:26+11:00 web-trk-01 trackd: cache rebuilt in 198 ms
+<4>2026-11-02T23:10:28+11:00 bkg-02 kernel: CPU temperature above threshold
+<30>2026-11-02T23:11:51+11:00 bkg-03 bookingd: 23 bookings synced
+<86>2026-11-02T23:13:21+11:00 jump-01 sshd: Accepted publickey for btasker from 10.20.2.45
+<84>2026-11-02T23:14:33+11:00 jump-01 sshd: Failed password for nkovac from 10.20.2.61
+<2>2026-11-02T23:16:54+11:00 backup-01 kernel: disk sda I/O error
+<78>2026-11-02T23:18:19+11:00 fs-01 cron: job nightly-export started
+<31>2026-11-02T23:19:50+11:00 web-trk-01 trackd: request 204948d7 done
+<84>2026-11-02T23:21:41+11:00 jump-01 sshd: Failed password for tellery from 10.20.2.82
+<6>2026-11-02T23:23:42+11:00 backup-01 kernel: eth0 link up
+<29>2026-11-02T23:24:25+11:00 web-trk-01 trackd: cache rebuilt in 73 ms
+<190>2026-11-02T23:25:25+11:00 fw-1 fw: allowed 10.20.2.46 to 443
+<84>2026-11-02T23:27:03+11:00 jump-01 sshd: Failed password for btasker from 10.20.2.37
+<191>2026-11-02T23:29:10+11:00 fw-1 fw: rule 38 matched
+<86>2026-11-02T23:31:29+11:00 jump-01 sshd: Accepted publickey for alima from 10.20.2.86
+<30>2026-11-02T23:32:55+11:00 bkg-01 bookingd: 16 bookings synced
+<6>2026-11-02T23:35:02+11:00 backup-01 kernel: eth0 link up
+<86>2026-11-02T23:35:43+11:00 jump-01 sshd: Accepted publickey for mosei from 10.20.2.46
+<3>2026-11-02T23:36:36+11:00 fs-01 kernel: ext journal aborted
+<165>2026-11-02T23:38:11+11:00 ips-01 ips: dropped probe from 203.0.113.164
+<86>2026-11-02T23:39:59+11:00 jump-01 sshd: Accepted publickey for btasker from 10.20.2.31
+<29>2026-11-02T23:41:48+11:00 web-trk-01 trackd: cache rebuilt in 242 ms
+<30>2026-11-02T23:42:28+11:00 bkg-03 bookingd: 52 bookings synced
+<6>2026-11-02T23:43:55+11:00 backup-01 kernel: eth0 link up
+<29>2026-11-02T23:45:40+11:00 web-trk-01 trackd: cache rebuilt in 231 ms
+<6>2026-11-02T23:47:34+11:00 backup-01 kernel: eth0 link up
+<86>2026-11-02T23:49:00+11:00 jump-01 sshd: Accepted publickey for jadeyemi from 10.20.2.35
+<86>2026-11-02T23:51:18+11:00 jump-01 sshd: Accepted publickey for lferraro from 10.20.2.88
+<165>2026-11-02T23:52:52+11:00 ips-01 ips: dropped probe from 203.0.113.165
+<165>2026-11-02T23:55:17+11:00 ips-01 ips: dropped probe from 203.0.113.53
+<27>2026-11-02T23:56:51+11:00 web-trk-01 trackd: queue depth > 900, dropping
+<190>2026-11-02T23:58:47+11:00 fw-1 fw: allowed 10.20.2.49 to 443
+<165>2026-11-02T23:59:46+11:00 ips-01 ips: dropped probe from 203.0.113.225
+<165>2026-11-03T00:00:32+11:00 ips-01 ips: dropped probe from 203.0.113.174
+<4>2026-11-03T00:02:37+11:00 bkg-02 kernel: CPU temperature above threshold
+<85>2026-11-03T00:04:00+11:00 jump-01 sshd: session closed for jadeyemi
+<31>2026-11-03T00:06:29+11:00 web-trk-01 trackd: request 8814cfe1 done
+<46>2026-11-03T00:08:38+11:00 mon-01 syslogd: restarted
+<191>2026-11-03T00:09:43+11:00 fw-1 fw: rule 5 matched
+<191>2026-11-03T00:11:53+11:00 fw-1 fw: rule 6 matched
+<27>2026-11-03T00:12:59+11:00 web-trk-01 trackd: upstream timeout
+<190>2026-11-03T00:15:06+11:00 fw-1 fw: allowed 10.20.2.58 to 443
+<6>2026-11-03T00:17:10+11:00 backup-01 kernel: eth0 link up
+<31>2026-11-03T00:18:41+11:00 web-trk-01 trackd: request 8babf512 done
+<46>2026-11-03T00:21:05+11:00 mon-01 syslogd: restarted
+<85>2026-11-03T00:23:32+11:00 jump-01 sshd: session closed for alima
+<85>2026-11-03T00:25:11+11:00 jump-01 sshd: session closed for rdelgado
+<190>2026-11-03T00:26:02+11:00 fw-1 fw: allowed 10.20.2.77 to 443
+<13>2026-11-03T00:27:54+11:00 fs-01 quota: share finance at 48% full
+<4>2026-11-03T00:29:23+11:00 bkg-02 kernel: CPU temperature above threshold
+<46>2026-11-03T00:31:14+11:00 mon-01 syslogd: restarted
+<31>2026-11-03T00:32:07+11:00 web-trk-01 trackd: request 04a383ac done
+<27>2026-11-03T00:34:32+11:00 web-trk-01 trackd: upstream timeout
+<31>2026-11-03T00:36:18+11:00 web-trk-01 trackd: request 723c34cf done
+<31>2026-11-03T00:37:52+11:00 web-trk-01 trackd: request 6c43b6f0 done
+<30>2026-11-03T00:39:07+11:00 bkg-01 bookingd: 63 bookings synced
+<190>2026-11-03T00:41:34+11:00 fw-1 fw: allowed 10.20.2.16 to 443
+<84>2026-11-03T00:43:52+11:00 jump-01 sshd: Failed password for mosei from 10.20.2.78
+<31>2026-11-03T00:45:40+11:00 web-trk-01 trackd: request 6a5705cd done
+<191>2026-11-03T00:47:11+11:00 fw-1 fw: rule 31 matched
+<30>2026-11-03T00:49:30+11:00 bkg-02 bookingd: 44 bookings synced
+<85>2026-11-03T00:50:25+11:00 jump-01 sshd: session closed for jadeyemi
+<85>2026-11-03T00:52:49+11:00 jump-01 sshd: session closed for mosei
+<34>2026-11-03T00:55:18+11:00 jump-01 su: FAILED su for root by svc-backup
+<85>2026-11-03T00:57:17+11:00 jump-01 sshd: session closed for btasker
+<30>2026-11-03T00:59:41+11:00 bkg-03 bookingd: 48 bookings synced
+<84>2026-11-03T01:01:21+11:00 jump-01 sshd: Failed password for lferraro from 10.20.2.40
+<78>2026-11-03T01:03:23+11:00 fs-01 cron: job rotate-logs done
+<6>2026-11-03T01:05:16+11:00 backup-01 kernel: eth0 link up
+<30>2026-11-03T01:06:50+11:00 bkg-01 bookingd: 26 bookings synced
+<30>2026-11-03T01:07:36+11:00 bkg-01 bookingd: 19 bookings synced
+<30>2026-11-03T01:08:27+11:00 bkg-01 bookingd: 33 bookings synced
+<6>2026-11-03T01:10:07+11:00 backup-01 kernel: eth0 link up
+<84>2026-11-03T01:12:14+11:00 jump-01 sshd: Failed password for mosei from 10.20.2.38
+<86>2026-11-03T01:13:36+11:00 jump-01 sshd: Accepted publickey for tellery from 10.20.2.46
+<191>2026-11-03T01:14:40+11:00 fw-1 fw: rule 2 matched
+<83>2026-11-03T01:16:35+11:00 web-trk-01 sshd: maximum auth attempts for root from 203.0.113.48
+<46>2026-11-03T01:18:20+11:00 mon-01 syslogd: restarted
+<46>2026-11-03T01:19:48+11:00 mon-01 syslogd: restarted
+<46>2026-11-03T01:21:02+11:00 mon-01 syslogd: restarted
+<165>2026-11-03T01:22:05+11:00 ips-01 ips: dropped probe from 203.0.113.202
+<84>2026-11-03T01:23:20+11:00 jump-01 sshd: Failed password for nkovac from 10.20.2.40
+<29>2026-11-03T01:24:34+11:00 web-trk-01 trackd: cache rebuilt in 166 ms
+<84>2026-11-03T01:26:34+11:00 jump-01 sshd: Failed password for alima from 10.20.2.51
+<190>2026-11-03T01:27:56+11:00 fw-1 fw: allowed 10.20.2.39 to 443
+<165>2026-11-03T01:28:56+11:00 ips-01 ips: dropped probe from 203.0.113.136
+<84>2026-11-03T01:30:39+11:00 jump-01 sshd: Failed password for alima from 10.20.2.13
+<31>2026-11-03T01:32:37+11:00 web-trk-01 trackd: request 8ad8efb7 done
+<83>2026-11-03T01:33:39+11:00 web-trk-01 sshd: maximum auth attempts for root from 203.0.113.48
+<46>2026-11-03T01:35:53+11:00 mon-01 syslogd: restarted
+<86>2026-11-03T01:38:13+11:00 jump-01 sshd: Accepted publickey for kmori from 10.20.2.15
+<31>2026-11-03T01:39:59+11:00 web-trk-01 trackd: request b14f9192 done
+<6>2026-11-03T01:41:22+11:00 backup-01 kernel: eth0 link up
+<30>2026-11-03T01:42:31+11:00 bkg-02 bookingd: 30 bookings synced
+<191>2026-11-03T01:43:34+11:00 fw-1 fw: rule 19 matched
+<4>2026-11-03T01:45:13+11:00 bkg-02 kernel: CPU temperature above threshold
+<13>2026-11-03T01:46:23+11:00 fs-01 quota: share depots at 31% full
+<29>2026-11-03T01:47:15+11:00 web-trk-01 trackd: cache rebuilt in 304 ms
+<30>2026-11-03T01:48:03+11:00 bkg-03 bookingd: 5 bookings synced
+<83>2026-11-03T01:49:46+11:00 web-trk-01 sshd: maximum auth attempts for admin from 198.51.100.126
+<84>2026-11-03T01:51:46+11:00 jump-01 sshd: Failed password for nkovac from 10.20.2.86
+<165>2026-11-03T01:53:02+11:00 ips-01 ips: dropped probe from 203.0.113.68
+<13>2026-11-03T01:53:48+11:00 fs-01 quota: share finance at 37% full
+<78>2026-11-03T01:54:46+11:00 fs-01 cron: job nightly-export started
+<31>2026-11-03T01:56:33+11:00 web-trk-01 trackd: request 3b1a3597 done
+<30>2026-11-03T01:58:06+11:00 bkg-02 bookingd: 23 bookings synced
+<84>2026-11-03T02:00:01+11:00 jump-01 sshd: Failed password for alima from 10.20.2.35
+<4>2026-11-03T02:02:13+11:00 bkg-02 kernel: CPU temperature above threshold
+<84>2026-11-03T02:04:27+11:00 jump-01 sshd: Failed password for hbrandt from 10.20.2.48
+<13>2026-11-03T02:06:36+11:00 fs-01 quota: share finance at 26% full
+<29>2026-11-03T02:08:26+11:00 web-trk-01 trackd: cache rebuilt in 44 ms
+<187>2026-11-03T02:09:09+11:00 fw-1 fw: rule table reload failed
+<86>2026-11-03T02:10:00+11:00 jump-01 sshd: Accepted publickey for swhitlock from 10.20.2.67
+<29>2026-11-03T02:12:17+11:00 web-trk-01 trackd: cache rebuilt in 129 ms
+<31>2026-11-03T02:13:53+11:00 web-trk-01 trackd: request 50afb4e5 done
+<30>2026-11-03T02:14:40+11:00 bkg-03 bookingd: 25 bookings synced
+<78>2026-11-03T02:16:36+11:00 fs-01 cron: job nightly-export done
+<13>2026-11-03T02:17:54+11:00 fs-01 quota: share ops at 49% full
+<4>2026-11-03T02:19:49+11:00 bkg-02 kernel: CPU temperature above threshold
+<85>2026-11-03T02:22:06+11:00 jump-01 sshd: session closed for mosei
+<29>2026-11-03T02:24:26+11:00 web-trk-01 trackd: cache rebuilt in 69 ms
+<30>2026-11-03T02:25:44+11:00 bkg-03 bookingd: 36 bookings synced
+<163>2026-11-03T02:27:31+11:00 ips-01 ips: signature update failed
+<46>2026-11-03T02:29:42+11:00 mon-01 syslogd: restarted
+<29>2026-11-03T02:30:36+11:00 web-trk-01 trackd: cache rebuilt in 184 ms
+<86>2026-11-03T02:32:31+11:00 jump-01 sshd: Accepted publickey for jadeyemi from 10.20.2.63
+<29>2026-11-03T02:33:18+11:00 web-trk-01 trackd: cache rebuilt in 340 ms
+<86>2026-11-03T02:34:48+11:00 jump-01 sshd: Accepted publickey for alima from 10.20.2.22
+<30>2026-11-03T02:35:45+11:00 bkg-03 bookingd: 27 bookings synced
+<31>2026-11-03T02:36:57+11:00 web-trk-01 trackd: request 3ebf7c70 done
+<78>2026-11-03T02:38:07+11:00 fs-01 cron: job rotate-logs done
+<30>2026-11-03T02:39:41+11:00 bkg-03 bookingd: 39 bookings synced
+<29>2026-11-03T02:41:58+11:00 web-trk-01 trackd: cache rebuilt in 45 ms
+<191>2026-11-03T02:43:18+11:00 fw-1 fw: rule 23 matched
+<163>2026-11-03T02:44:58+11:00 ips-01 ips: signature update failed
+<86>2026-11-03T02:46:15+11:00 jump-01 sshd: Accepted publickey for lferraro from 10.20.2.35
+<86>2026-11-03T02:47:03+11:00 jump-01 sshd: Accepted publickey for hbrandt from 10.20.2.87
+<29>2026-11-03T02:47:47+11:00 web-trk-01 trackd: cache rebuilt in 329 ms
+<31>2026-11-03T02:49:16+11:00 web-trk-01 trackd: request 2b42f10b done
+<30>2026-11-03T02:51:19+11:00 bkg-02 bookingd: 53 bookings synced
+<29>2026-11-03T02:52:27+11:00 web-trk-01 trackd: cache rebuilt in 138 ms
+<84>2026-11-03T02:53:48+11:00 jump-01 sshd: Failed password for jadeyemi from 10.20.2.32
+<13>2026-11-03T02:56:16+11:00 fs-01 quota: share ops at 55% full
+<165>2026-11-03T02:57:50+11:00 ips-01 ips: dropped probe from 203.0.113.198
+<30>2026-11-03T02:58:44+11:00 bkg-03 bookingd: 29 bookings synced
+<4>2026-11-03T03:00:30+11:00 bkg-02 kernel: CPU temperature above threshold
+<11>2026-11-03T03:02:03+11:00 fs-01 backup: share copy to backup-01 failed
+<31>2026-11-03T03:02:59+11:00 web-trk-01 trackd: request ad557cd4 done
+<6>2026-11-03T03:05:16+11:00 backup-01 kernel: eth0 link up
+<165>2026-11-03T03:07:30+11:00 ips-01 ips: dropped probe from 203.0.113.189
+<78>2026-11-03T03:09:27+11:00 fs-01 cron: job nightly-export done
+<31>2026-11-03T03:11:41+11:00 web-trk-01 trackd: request 14154c35 done
+<6>2026-11-03T03:13:54+11:00 backup-01 kernel: eth0 link up
+<78>2026-11-03T03:15:35+11:00 fs-01 cron: job nightly-export started
+<30>2026-11-03T03:17:50+11:00 bkg-01 bookingd: 61 bookings synced
+<30>2026-11-03T03:19:52+11:00 bkg-03 bookingd: 53 bookings synced
+<11>2026-11-03T03:21:40+11:00 fs-01 backup: share copy to backup-01 failed
+<46>2026-11-03T03:22:25+11:00 mon-01 syslogd: restarted
+<31>2026-11-03T03:23:29+11:00 web-trk-01 trackd: request 6c28733a done
+<29>2026-11-03T03:24:10+11:00 web-trk-01 trackd: cache rebuilt in 357 ms
+<13>2026-11-03T03:25:17+11:00 fs-01 quota: share finance at 28% full
+<78>2026-11-03T03:26:30+11:00 fs-01 cron: job nightly-export done
+<30>2026-11-03T03:28:21+11:00 bkg-01 bookingd: 49 bookings synced
+<191>2026-11-03T03:30:19+11:00 fw-1 fw: rule 35 matched
+<191>2026-11-03T03:32:18+11:00 fw-1 fw: rule 15 matched
+<165>2026-11-03T03:33:00+11:00 ips-01 ips: dropped probe from 203.0.113.199
+<4>2026-11-03T03:34:01+11:00 bkg-02 kernel: CPU temperature above threshold
+<190>2026-11-03T03:35:58+11:00 fw-1 fw: allowed 10.20.2.65 to 443
+<85>2026-11-03T03:37:02+11:00 jump-01 sshd: session closed for nkovac
+<25>2026-11-03T03:38:14+11:00 bkg-01 bookingd: disk 96% full
+<86>2026-11-03T03:40:05+11:00 jump-01 sshd: Accepted publickey for rdelgado from 10.20.2.53
+<85>2026-11-03T03:42:13+11:00 jump-01 sshd: session closed for mosei
+<4>2026-11-03T03:43:34+11:00 bkg-02 kernel: CPU temperature above threshold
+<86>2026-11-03T03:45:24+11:00 jump-01 sshd: Accepted publickey for btasker from 10.20.2.84
+<29>2026-11-03T03:47:39+11:00 web-trk-01 trackd: cache rebuilt in 162 ms
+<13>2026-11-03T03:49:58+11:00 fs-01 quota: share finance at 63% full
+<31>2026-11-03T03:51:16+11:00 web-trk-01 trackd: request 84e22440 done
+<86>2026-11-03T03:52:54+11:00 jump-01 sshd: Accepted publickey for nkovac from 10.20.2.85
+<30>2026-11-03T03:54:15+11:00 bkg-01 bookingd: 20 bookings synced
+<26>2026-11-03T03:55:10+11:00 bkg-03 bookingd: replica 2 behind by 900 s
+<190>2026-11-03T03:57:33+11:00 fw-1 fw: allowed 10.20.2.30 to 443
+<86>2026-11-03T03:59:15+11:00 jump-01 sshd: Accepted publickey for alima from 10.20.2.24
+<4>2026-11-03T04:00:41+11:00 bkg-02 kernel: CPU temperature above threshold
+<13>2026-11-03T04:02:52+11:00 fs-01 quota: share ops at 46% full
+<30>2026-11-03T04:03:56+11:00 bkg-03 bookingd: 21 bookings synced
+<30>2026-11-03T04:05:31+11:00 bkg-01 bookingd: 32 bookings synced
+<31>2026-11-03T04:06:11+11:00 web-trk-01 trackd: request 13080eae done
+<31>2026-11-03T04:06:54+11:00 web-trk-01 trackd: request 3ced4ae2 done
+<165>2026-11-03T04:07:59+11:00 ips-01 ips: dropped probe from 203.0.113.75
+<84>2026-11-03T04:08:43+11:00 jump-01 sshd: Failed password for rdelgado from 10.20.2.43
+<131>2026-11-03T04:10:55+11:00 mon-01 checkd: bkg-03 sent <html>, expected json
+<191>2026-11-03T04:12:21+11:00 fw-1 fw: rule 28 matched
+<191>2026-11-03T04:13:19+11:00 fw-1 fw: rule 10 matched
+<31>2026-11-03T04:15:46+11:00 web-trk-01 trackd: request 110d6804 done
+<78>2026-11-03T04:17:31+11:00 fs-01 cron: job nightly-export done
+<165>2026-11-03T04:19:12+11:00 ips-01 ips: dropped probe from 203.0.113.99
+<191>2026-11-03T04:20:42+11:00 fw-1 fw: rule 1 matched
+<30>2026-11-03T04:22:34+11:00 bkg-03 bookingd: 45 bookings synced
+<86>2026-11-03T04:24:17+11:00 jump-01 sshd: Accepted publickey for swhitlock from 10.20.2.90
+<13>2026-11-03T04:25:51+11:00 fs-01 quota: share finance at 27% full
+<78>2026-11-03T04:27:02+11:00 fs-01 cron: job rotate-logs done
+<30>2026-11-03T04:29:12+11:00 bkg-01 bookingd: 25 bookings synced
+<12>2026-11-03T04:30:46+11:00 fs-01 quota: share depots over 80% full
+<190>2026-11-03T04:32:29+11:00 fw-1 fw: allowed 10.20.2.52 to 443
+<46>2026-11-03T04:33:46+11:00 mon-01 syslogd: restarted
+<29>2026-11-03T04:35:54+11:00 web-trk-01 trackd: cache rebuilt in 98 ms
+<30>2026-11-03T04:37:33+11:00 bkg-02 bookingd: 40 bookings synced
+<29>2026-11-03T04:39:15+11:00 web-trk-01 trackd: cache rebuilt in 186 ms
+<6>2026-11-03T04:41:42+11:00 backup-01 kernel: eth0 link up
+<31>2026-11-03T04:43:20+11:00 web-trk-01 trackd: request fc932b6d done
+<6>2026-11-03T04:44:49+11:00 backup-01 kernel: eth0 link up
+<190>2026-11-03T04:46:07+11:00 fw-1 fw: allowed 10.20.2.23 to 443
+<30>2026-11-03T04:47:09+11:00 bkg-03 bookingd: 20 bookings synced
+<85>2026-11-03T04:48:51+11:00 jump-01 sshd: session closed for swhitlock
+<46>2026-11-03T04:51:19+11:00 mon-01 syslogd: restarted
+<12>2026-11-03T04:52:35+11:00 fs-01 quota: share ops over 80% full
+<84>2026-11-03T04:54:19+11:00 jump-01 sshd: Failed password for nkovac from 10.20.2.28
+<190>2026-11-03T04:56:40+11:00 fw-1 fw: allowed 10.20.2.16 to 443
+<191>2026-11-03T04:57:56+11:00 fw-1 fw: rule 8 matched
+<30>2026-11-03T04:59:22+11:00 bkg-01 bookingd: 60 bookings synced
+<85>2026-11-03T05:01:16+11:00 jump-01 sshd: session closed for btasker
+<31>2026-11-03T05:02:48+11:00 web-trk-01 trackd: request c51d69d9 done
+<31>2026-11-03T05:03:30+11:00 web-trk-01 trackd: request 2ccf54b4 done
+<78>2026-11-03T05:04:27+11:00 fs-01 cron: job nightly-export done
+<30>2026-11-03T05:05:13+11:00 bkg-03 bookingd: 21 bookings synced
+<86>2026-11-03T05:06:50+11:00 jump-01 sshd: Accepted publickey for lferraro from 10.20.2.69
+<85>2026-11-03T05:08:54+11:00 jump-01 sshd: session closed for swhitlock
+<191>2026-11-03T05:10:00+11:00 fw-1 fw: rule 7 matched
+<46>2026-11-03T05:12:00+11:00 mon-01 syslogd: restarted
+<29>2026-11-03T05:12:58+11:00 web-trk-01 trackd: cache rebuilt in 290 ms
+<6>2026-11-03T05:14:27+11:00 backup-01 kernel: eth0 link up
+<4>2026-11-03T05:15:40+11:00 bkg-02 kernel: CPU temperature above threshold
+<4>2026-11-03T05:17:50+11:00 bkg-02 kernel: CPU temperature above threshold
+<86>2026-11-03T05:20:06+11:00 jump-01 sshd: Accepted publickey for rdelgado from 10.20.2.46
+<191>2026-11-03T05:21:18+11:00 fw-1 fw: rule 30 matched
+<190>2026-11-03T05:23:20+11:00 fw-1 fw: allowed 10.20.2.76 to 443
+<30>2026-11-03T05:25:16+11:00 bkg-01 bookingd: 33 bookings synced
+<30>2026-11-03T05:26:24+11:00 backup-01 backupd: step <3> of 5 done
+<30>2026-11-03T05:27:40+11:00 bkg-01 bookingd: 44 bookings synced
+<30>2026-11-03T05:28:42+11:00 bkg-02 bookingd: 51 bookings synced
+<6>2026-11-03T05:29:44+11:00 backup-01 kernel: eth0 link up
+<30>2026-11-03T05:30:32+11:00 bkg-02 bookingd: 62 bookings synced
+<46>2026-11-03T05:33:00+11:00 mon-01 syslogd: restarted
+<46>2026-11-03T05:33:49+11:00 mon-01 syslogd: restarted
+<30>2026-11-03T05:34:30+11:00 bkg-01 bookingd: 41 bookings synced
+<165>2026-11-03T05:36:48+11:00 ips-01 ips: dropped probe from 203.0.113.13
+<31>2026-11-03T05:37:41+11:00 web-trk-01 trackd: request 87a4ad36 done
+<84>2026-11-03T05:40:02+11:00 jump-01 sshd: Failed password for nkovac from 10.20.2.21
+<78>2026-11-03T05:41:47+11:00 fs-01 cron: job nightly-export started
+<28>2026-11-03T05:43:40+11:00 web-trk-01 trackd: slow reply from bkg-01
+<165>2026-11-03T05:45:30+11:00 ips-01 ips: dropped probe from 203.0.113.69
+<30>2026-11-03T05:47:48+11:00 bkg-03 bookingd: 49 bookings synced
+<30>2026-11-03T05:49:38+11:00 bkg-02 bookingd: 48 bookings synced
+<30>2026-11-03T05:50:58+11:00 bkg-01 bookingd: 49 bookings synced
+<30>2026-11-03T05:53:27+11:00 bkg-01 bookingd: 23 bookings synced
+<84>2026-11-03T05:55:35+11:00 jump-01 sshd: Failed password for jadeyemi from 10.20.2.89
+<165>2026-11-03T05:57:44+11:00 ips-01 ips: dropped probe from 203.0.113.96
+<29>2026-11-03T05:58:45+11:00 web-trk-01 trackd: cache rebuilt in 102 ms
+<31>2026-11-03T06:00:29+11:00 web-trk-01 trackd: request 5589210c done
+<30>2026-11-03T06:01:20+11:00 bkg-03 bookingd: 54 bookings synced

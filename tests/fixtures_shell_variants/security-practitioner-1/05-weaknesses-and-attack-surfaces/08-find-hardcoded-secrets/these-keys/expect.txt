@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# lsk_live_0i563iKxZUFmXmHsS4aYEtwO|lsk_test_ec0t8vsgke1tiuosc2aqoi45|lsk_test_TUtBr1wym2lkZ92jN4Gymkyf|password[[:space:]]*=[[:space:]]*"
+# PAT
+# grep -rlE "$(cat pattern.txt)" repo > leaks.txt
+- fail your pattern misses a Larkspur key

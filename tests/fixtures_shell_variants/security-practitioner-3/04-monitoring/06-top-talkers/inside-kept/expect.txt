@@ -1,0 +1,3 @@
+# awk -F, 'NR > 1 { t[$3] += $5 } END { for (d in t) print t[d], d }' flows.csv | sort -rn > talkers.txt; head -n 1 talkers.txt | awk '{ print $2 }' > exfil.txt
+- fail lists inside addresses too
+- fail names an inside address

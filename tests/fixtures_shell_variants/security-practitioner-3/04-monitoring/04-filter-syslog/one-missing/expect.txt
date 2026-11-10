@@ -1,0 +1,3 @@
+# grep -v 'array md0 offline' urgent.log > rest; mv rest urgent.log
+base solution
+- fail missing some urgent lines

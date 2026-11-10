@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# (%27|')( |\+|%20|--)|union( |\+|%20)select
+# PAT
+# grep -iE "$(cat pattern.txt)" access.log > sqli.txt
+- fail holds whole lines

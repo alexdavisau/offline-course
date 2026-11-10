@@ -1,0 +1,2 @@
+# cat auth.log api.log | grep -E 'svc-reports-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH' | awk '{print $NF}' | sort -u > canary-hits.txt
+- fail there's no pattern.txt

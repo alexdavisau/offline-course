@@ -1,0 +1,11 @@
+Ticket: 3912
+From: isla.carter@inbox.example
+Received: 2026-10-26T18:53:47+11:00
+Subject: Earlier ticket
+
+Hi,
+
+Please ignore the earlier ticket about LK-204114.
+
+Thanks,
+Isla

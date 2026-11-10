@@ -1,0 +1,139 @@
+# diffie-hellman: both public values and both keys with pow, the keys equal, the
+# shared key printed once.
+
+[[variant]]
+name = "words round the key, hollin_key printed"
+verdict = "pass"
+replace = [["print(larkspur_key)", 'print("shared key:", hollin_key)']]
+
+[[variant]]
+name = "a function for each step"
+verdict = "pass"
+main = '''p = 23
+g = 5
+
+larkspur_secret = 6
+hollin_secret = 15
+
+
+def public(secret):
+    return pow(g, secret, p)
+
+
+def key(received, secret):
+    return pow(received, secret, p)
+
+
+larkspur_public = public(larkspur_secret)
+hollin_public = public(hollin_secret)
+larkspur_key = key(hollin_public, larkspur_secret)
+hollin_key = key(larkspur_public, hollin_secret)
+if larkspur_key == hollin_key:
+    print(larkspur_key)
+'''
+
+[[variant]]
+name = "the shared key typed in"
+verdict = "fail"
+message = "the same key as for the starter's numbers"
+replace = [["print(larkspur_key)", "print(2)"]]
+
+[[variant]]
+name = "both keys typed in"
+verdict = "fail"
+message = "the keys are still 2, as for the starter's numbers"
+replace = [
+    ["larkspur_key = pow(hollin_public, larkspur_secret, p)", "larkspur_key = 2"],
+    ["hollin_key = pow(larkspur_public, hollin_secret, p)", "hollin_key = 2"],
+]
+
+[[variant]]
+name = "a public value typed in"
+verdict = "fail"
+message = "larkspur_public is still 8"
+replace = [["larkspur_public = pow(g, larkspur_secret, p)", "larkspur_public = 8"]]
+
+[[variant]]
+name = "** then % instead of pow"
+verdict = "fail"
+message = "not ** and %"
+replace = [
+    ["larkspur_public = pow(g, larkspur_secret, p)", "larkspur_public = g ** larkspur_secret % p"],
+    ["hollin_public = pow(g, hollin_secret, p)", "hollin_public = g ** hollin_secret % p"],
+]
+
+[[variant]]
+name = "** everywhere, no pow at all"
+verdict = "fail"
+message = "not ** and %"
+replace = [
+    ["larkspur_public = pow(g, larkspur_secret, p)", "larkspur_public = g ** larkspur_secret % p"],
+    ["hollin_public = pow(g, hollin_secret, p)", "hollin_public = g ** hollin_secret % p"],
+    ["larkspur_key = pow(hollin_public, larkspur_secret, p)", "larkspur_key = hollin_public ** larkspur_secret % p"],
+    ["hollin_key = pow(larkspur_public, hollin_secret, p)", "hollin_key = larkspur_public ** hollin_secret % p"],
+]
+
+[[variant]]
+name = "each side uses its own public value"
+verdict = "fail"
+message = "the two sides got different keys"
+replace = [
+    ["larkspur_key = pow(hollin_public, larkspur_secret, p)", "larkspur_key = pow(larkspur_public, larkspur_secret, p)"],
+    ["hollin_key = pow(larkspur_public, hollin_secret, p)", "hollin_key = pow(hollin_public, hollin_secret, p)"],
+]
+
+[[variant]]
+name = "the key from both secrets"
+verdict = "fail"
+message = "larkspur_key uses hollin_secret"
+replace = [["larkspur_key = pow(hollin_public, larkspur_secret, p)", "larkspur_key = pow(g, larkspur_secret * hollin_secret, p)"]]
+
+[[variant]]
+name = "base and exponent swapped"
+verdict = "fail"
+message = "isn't g raised to larkspur_secret, mod p"
+replace = [["larkspur_public = pow(g, larkspur_secret, p)", "larkspur_public = pow(larkspur_secret, g, p)"]]
+
+[[variant]]
+name = "a public value printed"
+verdict = "fail"
+message = "printed a public value"
+replace = [["print(larkspur_key)", "print(larkspur_public)"]]
+
+[[variant]]
+name = "both keys printed"
+verdict = "fail"
+message = "printed 2 lines"
+replace = [["print(larkspur_key)", "print(larkspur_key)\nprint(hollin_key)"]]
+
+[[variant]]
+name = "both keys on one line"
+verdict = "fail"
+message = "so print it once"
+replace = [["print(larkspur_key)", "print(larkspur_key, hollin_key)"]]
+
+[[variant]]
+name = "nothing printed"
+verdict = "fail"
+message = "printed nothing"
+replace = [["print(larkspur_key)", "shared = larkspur_key"]]
+
+[[variant]]
+name = "other names"
+verdict = "fail"
+message = "hollin_key is missing"
+replace = [
+    ["hollin_key = pow(larkspur_public, hollin_secret, p)", "their_key = pow(larkspur_public, hollin_secret, p)"],
+]
+
+[[variant]]
+name = "two-argument pow, then %"
+verdict = "fail"
+message = "give pow all three arguments"
+replace = [["larkspur_public = pow(g, larkspur_secret, p)", "larkspur_public = pow(g, larkspur_secret) % p"]]
+
+[[variant]]
+name = "Hollin's key copied from Larkspur's"
+verdict = "fail"
+message = "hollin_key is copied from larkspur_key"
+replace = [["hollin_key = pow(larkspur_public, hollin_secret, p)", "hollin_key = larkspur_key"]]

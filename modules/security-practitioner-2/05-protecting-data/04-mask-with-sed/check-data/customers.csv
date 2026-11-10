@@ -1,0 +1,15 @@
+id,old_account,phone,name,suburb,postcode,email,last_order
+C4101,01454714,0491570159,Liam Gomez,Footscray,3011,liam.gomez81@post.example,LK-387090
+C4102,05950422,07 7010 1581,Chloe Lin,Sebastopol,3356,chloe.lin@inbox.example,LK-391175
+C4103,05553472,0491 578 888,"Price, Sofia",Ballarat,3350,sofia.price@post.example,LK-394337
+C4104,04562764,0870109698,Sofia Okoro,Ballarat,3350,sofia.okoro@inbox.example,LK-316287
+C4105,06153018,0491 579 760,Noah Haddad,Footscray,3011,noah.haddad@mail.example,LK-324515
+C4106,04299096,0755503255,Dana Walsh,Darwin,0810,dana.walsh@inbox.example,LK-340883
+C4107,08708830,0755507739,Ruby Fischer,Paddington,4064,ruby.fischer@post.example,LK-337814
+C4108,08833606,02 5550 1036,Mei Carter,Belmont,3216,mei.carter98@mail.example,LK-384381
+C4109,09201971,0491 573 770,Hannah Doyle,Geelong,3220,hannah.doyle@mail.example,LK-366034
+C4110,08895877,0491576398,"Ruiz, Noah",Geelong,3220,noah.ruiz@post.example,LK-381428
+C4111,03477739,03 5550 8426,Mei Shaw,Belmont,3216,mei.shaw@mail.example,LK-385324
+C4112,08655831,08 7010 3110,Grace Obi,Sebastopol,3356,grace.obi@mail.example,LK-364322
+C4113,05871062,0491 574 118,Tomás Doyle,Marrickville,2204,tomas.doyle@inbox.example,LK-355509
+C4114,03679029,,Mei Obi,Alice Springs,0870,mei.obi@post.example,LK-335648

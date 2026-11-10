@@ -1,0 +1,110 @@
+# decode-a-token: print the payload of the token in `token`, the middle part,
+# decoded from Base64url, exactly. The check runs main.py with the starter's
+# token and a second one. Likely mistakes (controller ruling 3): the standard
+# b64decode on a payload holding _, no padding (the check's urlsafe_b64decode is
+# strict about padding, as before Python 3.15), the
+# header or the signature decoded instead, json.dumps reformatting, plus bytes
+# printed, a dict printed and the starter's payload typed in.
+
+[[variant]]
+name = "two = always, which a non-strict decode accepts"
+verdict = "pass"
+replace = [['''pad = "=" * (-len(payload) % 4)
+print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''print(base64.urlsafe_b64decode(payload + "==").decode("utf-8"))''']]
+
+[[variant]]
+name = "standard alphabet after swapping - and _ back, padding by a loop"
+verdict = "pass"
+replace = [['''pad = "=" * (-len(payload) % 4)
+print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''payload = payload.replace("-", "+").replace("_", "/")
+while len(payload) % 4 != 0:
+    payload = payload + "="
+print(base64.b64decode(payload).decode())''']]
+
+[[variant]]
+name = "no padding with urlsafe_b64decode (lenient on 3.15, but the check decodes strictly)"
+verdict = "fail"
+message = "Incorrect padding: a token's parts are Base64url"
+replace = [['''pad = "=" * (-len(payload) % 4)
+print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''print(base64.urlsafe_b64decode(payload).decode("utf-8"))''']]
+
+[[variant]]
+name = "the starter"
+verdict = "fail"
+message = "printed nothing"
+replace = [['''payload = token.split(".")[1]
+pad = "=" * (-len(payload) % 4)
+print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))
+''', ""]]
+
+[[variant]]
+name = "standard b64decode on the URL-safe payload"
+verdict = "fail"
+message = "decode the part with base64.urlsafe_b64decode"
+replace = [["base64.urlsafe_b64decode(payload + pad)", "base64.b64decode(payload + pad)"]]
+
+[[variant]]
+name = "no padding, with a decoder that needs it"
+verdict = "fail"
+message = "Incorrect padding: a token's parts are Base64url"
+replace = [['''pad = "=" * (-len(payload) % 4)
+print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''print(base64.b64decode(payload, altchars=b"-_").decode("utf-8"))''']]
+
+[[variant]]
+name = "one = typed in (right for the starter only), with a decoder that needs padding"
+verdict = "fail"
+message = "with the check's second token, for another person, main.py stopped with an error"
+replace = [['''pad = "=" * (-len(payload) % 4)
+print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''print(base64.b64decode(payload + "=", altchars=b"-_").decode("utf-8"))''']]
+
+[[variant]]
+name = "one = typed in with urlsafe_b64decode (the second token needs two)"
+verdict = "fail"
+message = "with the check's second token, for another person, main.py stopped with an error: Error: Incorrect padding"
+replace = [['''pad = "=" * (-len(payload) % 4)
+print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''print(base64.urlsafe_b64decode(payload + "=").decode("utf-8"))''']]
+
+[[variant]]
+name = "the header decoded"
+verdict = "fail"
+message = "printed the header, the first part"
+replace = [['token.split(".")[1]', 'token.split(".")[0]']]
+
+[[variant]]
+name = "the signature decoded"
+verdict = "fail"
+message = "printed the signature, the third part"
+replace = [['token.split(".")[1]', 'token.split(".")[2]']]
+
+[[variant]]
+name = "json.dumps reformatting"
+verdict = "fail"
+message = "not json.dumps of it"
+replace = [['''print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''import json
+print(json.dumps(json.loads(base64.urlsafe_b64decode(payload + pad))))''']]
+
+[[variant]]
+name = "the dict from json.loads"
+verdict = "fail"
+message = "printed a Python dict"
+replace = [['''print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''import json
+print(json.loads(base64.urlsafe_b64decode(payload + pad)))''']]
+
+[[variant]]
+name = "bytes printed"
+verdict = "fail"
+message = "printed bytes"
+replace = [['''print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''print(base64.urlsafe_b64decode(payload + pad))''']]
+
+[[variant]]
+name = "the starter's payload typed in"
+verdict = "fail"
+message = "printed the starter token's payload"
+replace = [['''print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''print('{"sub":"kmori","name":"Kenji Mori","role":"finance-ops","iss":"https://login.larkspur-freight.example","aud":"tracking-app","picture":"https://larkspur-freight.example/staff?id=4","iat":1793750400,"exp":1793754000,"jti":"a3f9"}')''']]
+
+[[variant]]
+name = "header and payload both printed"
+verdict = "fail"
+message = "printed the payload with something else"
+replace = [['''print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''', '''print(base64.urlsafe_b64decode(token.split(".")[0] + "==").decode("utf-8"))
+print(base64.urlsafe_b64decode(payload + pad).decode("utf-8"))''']]

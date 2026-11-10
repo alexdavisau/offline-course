@@ -305,7 +305,7 @@ Import the same versions the image bundled: an event records its course's versio
 
 ### Package format and caps
 
-The package layout, what is skipped and refused, the caps and the version rules are in [AUTHORING section 14.2](docs/AUTHORING.md#142-importing-a-course). In short: one `.zip` of up to 25 MB holding one course or several (at the top or under `modules/`, one wrapper folder stripped); the courses in it together at most 2,000 files and 20 MB (a library zip or a GitHub repository counts as one package, so split a bigger library into separate uploads or sources), 5 MB a file; plain ASCII file paths; no symbolic links; versions exactly `MAJOR.MINOR.PATCH`. An upload's body must arrive within two minutes (408 otherwise).
+The package layout, what is skipped and refused, the caps and the version rules are in [AUTHORING section 14.2](docs/AUTHORING.md#142-importing-a-course). In short: one `.zip` of up to 25 MB holding one course or several (at the top or under `modules/`, one wrapper folder stripped); each course at most 2,000 files and 20 MB (so it can sync), and the package's courses together at most 8,000 files and 80 MB (a library zip or a GitHub repository counts as one package, so split a bigger library into separate uploads or sources), 5 MB a file; plain ASCII file paths; no symbolic links; versions exactly `MAJOR.MINOR.PATCH`. An upload's body must arrive within two minutes (408 otherwise).
 
 ### GitHub sources and tokens
 

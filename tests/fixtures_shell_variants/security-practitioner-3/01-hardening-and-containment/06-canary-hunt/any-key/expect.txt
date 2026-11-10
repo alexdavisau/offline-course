@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# svc-reports-old|key=lsk_
+# PAT
+# cat auth.log api.log | grep -E "$(cat pattern.txt)" | awk '{print $NF}' | sort -u > canary-hits.txt
+- fail the QA team's test key

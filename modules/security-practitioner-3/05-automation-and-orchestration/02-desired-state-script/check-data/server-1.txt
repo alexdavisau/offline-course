@@ -1,0 +1,12 @@
+update_channel=stable
+backup_hour=02
+mfa_required=yes
+admin_port=8443
+session_timeout=3600
+ntp_server=10.20.1.5
+audit_log=on
+tls_min_version=1.2
+root_login=no
+ldap_filter=(memberOf=cn=booking-admins)
+password_min_length=15
+max_failed_logins=5

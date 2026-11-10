@@ -1,0 +1,5 @@
+./web/static/track.js
+./scripts/seed_data.py
+./scripts/deploy.sh
+./config/settings.py
+./app/notify.py

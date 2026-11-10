@@ -1,0 +1,12 @@
+Ticket: 4106
+From: hannah.ali@inbox.example
+Received: 2026-11-02T11:45:38+11:00
+Subject: Tracking number
+
+Hi,
+
+The tracking number I was given, LK-204184, says it can't
+be found. Is it the right one?
+
+Thanks,
+Hannah

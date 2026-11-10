@@ -1,0 +1,1 @@
+ignore .*instructions|system[[:space:]]+prompt|you[[:space:]]+are[[:space:]]+now

@@ -1,0 +1,152 @@
+# luhn-check: looks_like_card(text) is True when the text, less its spaces,
+# is 16 digits 0 to 9 passing Luhn. The likely mistakes (controller ruling
+# 3): doubling from the wrong end, not subtracting 9, length alone, keeping
+# the spaces, removing hyphens too, .isdigit() letting other scripts' digits
+# through, and typing in the shown answers.
+
+[[variant]]
+name = "digit sum of the doubled value, from the left (16 is even)"
+verdict = "pass"
+replace = [['''    rev = digits[::-1]
+    total = 0
+    for i in range(len(rev)):
+        d = int(rev[i])
+        if i % 2 == 1:
+            d = d * 2
+            if d > 9:
+                d = d - 9
+        total = total + d
+    return total % 10 == 0''', '''    total = 0
+    for i in range(16):
+        d = int(digits[i])
+        if i % 2 == 0:
+            d = d * 2
+            d = d // 10 + d % 10
+        total = total + d
+    return total % 10 == 0''']]
+
+[[variant]]
+name = "split and join for the spaces, a lookup table"
+verdict = "pass"
+replace = [
+  ['digits = text.replace(" ", "")', 'digits = "".join(text.split(" "))'],
+  ['''            d = d * 2
+            if d > 9:
+                d = d - 9''', '''            d = [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][d]'''],
+]
+
+[[variant]]
+name = "the starter"
+verdict = "fail"
+message = "returned False, but it's a published test number"
+main = '''import re
+
+
+def looks_like_card(text):
+    return False
+'''
+
+[[variant]]
+name = "length alone"
+verdict = "fail"
+message = "double every second digit from the right and add"
+replace = [['''    rev = digits[::-1]''', '''    return True
+    rev = digits[::-1]''']]
+
+[[variant]]
+name = "no doubling at all"
+verdict = "fail"
+message = "double every second digit from the right and add"
+replace = [['if i % 2 == 1:', 'if False:']]
+
+[[variant]]
+name = "doubling from the wrong end"
+verdict = "fail"
+message = "it passes only if the doubling starts at the last digit"
+replace = [['if i % 2 == 1:', 'if i % 2 == 0:']]
+
+[[variant]]
+name = "9 not subtracted"
+verdict = "fail"
+message = "it passes only if 9 isn't subtracted"
+replace = [['''            if d > 9:
+                d = d - 9
+''', '']]
+
+[[variant]]
+name = "10 subtracted instead of 9"
+verdict = "fail"
+message = "it passes only if 9 isn't subtracted"
+replace = [['d = d - 9', 'd = d - 10']]
+
+[[variant]]
+name = "spaces kept"
+verdict = "fail"
+message = "remove the spaces first"
+replace = [['digits = text.replace(" ", "")', 'digits = text']]
+
+[[variant]]
+name = "only the first space removed"
+verdict = "fail"
+message = "remove the spaces first"
+replace = [['digits = text.replace(" ", "")', 'digits = text.replace(" ", "", 1)']]
+
+[[variant]]
+name = "strip only"
+verdict = "fail"
+message = "remove the spaces first"
+replace = [['digits = text.replace(" ", "")', 'digits = text.strip()']]
+
+[[variant]]
+name = "hyphens removed too"
+verdict = "fail"
+message = "only spaces are removed here"
+replace = [['digits = text.replace(" ", "")', 'digits = text.replace(" ", "").replace("-", "")']]
+
+[[variant]]
+name = "isdigit and length"
+verdict = "fail"
+message = "Arabic-Indic digits, which .isdigit() and int() accept"
+replace = [['if re.fullmatch(r"[0-9]{16}", digits) is None:', 'if not (len(digits) == 16 and digits.isdigit()):']]
+
+[[variant]]
+name = "\\d in the pattern"
+verdict = "fail"
+message = "Arabic-Indic digits"
+replace = [['r"[0-9]{16}"', 'r"\d{16}"']]
+
+[[variant]]
+name = "any length"
+verdict = "fail"
+message = "it has 15 digits"
+replace = [['r"[0-9]{16}"', 'r"[0-9]+"']]
+
+[[variant]]
+name = "re.match, no end"
+verdict = "fail"
+message = "it has 17 digits"
+replace = [['re.fullmatch(r"[0-9]{16}", digits)', 're.match(r"[0-9]{16}", digits)']]
+
+[[variant]]
+name = "re.search finds the number inside text"
+verdict = "fail"
+message = "there's other text with the number"
+replace = [['''    if re.fullmatch(r"[0-9]{16}", digits) is None:
+        return False''', '''    found = re.search(r"[0-9]{16}", digits)
+    if found is None:
+        return False
+    digits = found.group()''']]
+
+[[variant]]
+name = "returns the total, not True or False"
+verdict = "fail"
+message = "returned int, not True or False"
+replace = [['return total % 10 == 0', 'return total % 10']]
+
+[[variant]]
+name = "the shown answers typed in"
+verdict = "fail"
+message = "returned False, but it's a published test number"
+main = '''def looks_like_card(text):
+    return text == "4111 1111 1111 1111"
+'''

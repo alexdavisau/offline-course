@@ -1,0 +1,2 @@
+# awk -F'[<>]' 'NF == 3 && $2 % 8 <= 3' syslog.txt > urgent.log
+- fail whose message holds a < or a >

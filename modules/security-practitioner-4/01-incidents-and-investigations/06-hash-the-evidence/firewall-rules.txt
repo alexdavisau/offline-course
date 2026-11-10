@@ -1,0 +1,9 @@
+# bkg-02 cloud firewall, exported 2026-10-28T10:41:07+11:00
+# priority action proto port source
+100 allow tcp 443 lb-01
+110 allow tcp 22 jump-01
+120 allow tcp 5432 bkg-01
+130 allow tcp 5432 bkg-03
+140 allow tcp 9100 mon-01
+150 deny tcp any any
+# outbound: any to any (default)

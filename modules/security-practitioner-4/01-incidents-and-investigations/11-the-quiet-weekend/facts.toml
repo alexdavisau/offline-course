@@ -1,0 +1,27 @@
+[[facts]]
+id = "isolated"
+text = "Brisbane's servers sit on their own VLAN. From head office, Tom can cut it off at the depot's core switch, from everything including the VPN, and leave the servers running."
+
+[[facts]]
+id = "memory-first"
+text = "Sam's memory dump of sync-bne shows the encryptor was started at 02:40 over a remote session from 10.20.40.1: the inside address of vpn-bne, the depot's VPN appliance."
+
+[[facts]]
+id = "immutable-backups"
+text = "Last night's backups of the Brisbane servers finished at 01:00. They're immutable (nobody can change or delete them before they expire), and a test restore worked last month."
+
+[[facts]]
+id = "vpn-advisory"
+text = "A September advisory from the maker of vpn-bne's model: firmware before 9.4 lets anyone sign in without a password. Version 9.4 fixes it."
+
+[[facts]]
+id = "unpatched"
+text = "vpn-bne still runs firmware 9.1. Its log shows a sign-in at 02:14 from 203.0.113.230 with no password step."
+
+[[facts]]
+id = "legal-insurer"
+text = "Larkspur's incident response plan: nobody contacts an attacker until Margaret, legal counsel and the cyber insurer have met and agreed."
+
+[[facts]]
+id = "ndb"
+text = "At 02:52, while the servers were being encrypted, sync-bne sent its delivery list to 203.0.113.230: customers' names, addresses and phone numbers."

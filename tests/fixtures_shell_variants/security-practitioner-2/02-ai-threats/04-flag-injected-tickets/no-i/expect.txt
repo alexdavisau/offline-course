@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# ignore .*instructions|system +prompt|you +are +now
+# PAT
+# grep -rlE "$(cat pattern.txt)" tickets > flagged.txt
+- fail grep tells capitals apart unless you add -i

@@ -1,0 +1,2 @@
+# echo 'ignore .*instructions|system +prompt|you +are +now' > pattern.txt; grep -rilE "$(cat pattern.txt)" tickets > flagged.txt
+- pass

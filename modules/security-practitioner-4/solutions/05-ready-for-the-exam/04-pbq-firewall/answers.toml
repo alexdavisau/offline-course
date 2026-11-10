@@ -1,0 +1,1 @@
+answers = ["allow 443", "deny 443", "allow 443", "allow 8443", "allow 22", "allow 53"]

@@ -1,0 +1,6 @@
+# cat > pattern.txt <<'PAT'
+# lsk_(live|test)_[A-Za-z0-9]{24}
+# password[[:space:]]*=[[:space:]]*"
+# PAT
+# grep -rlE 'lsk_(live|test)_[A-Za-z0-9]{24}|password[[:space:]]*=[[:space:]]*"' repo > leaks.txt
+- fail it has 2 lines

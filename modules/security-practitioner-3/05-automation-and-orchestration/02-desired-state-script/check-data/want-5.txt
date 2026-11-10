@@ -1,0 +1,4 @@
+admin_port=8080
+audit_log=off
+backup_hour=14
+ntp_server=203.0.113.9

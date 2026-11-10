@@ -1,0 +1,3 @@
+repo/scripts/seed_data.py
+repo/config/settings.py
+repo/app/notify.py

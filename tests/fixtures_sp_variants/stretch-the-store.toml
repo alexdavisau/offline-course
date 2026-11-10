@@ -1,0 +1,122 @@
+# stretch-the-store: pbkdf2$10000$salt$hash records, the count read back in check.
+
+[[variant]]
+name = "f-strings, compare_digest in check"
+verdict = "pass"
+main = '''
+import hmac
+import secrets
+
+import kdf
+
+ITERATIONS = 10000
+
+
+def make_record(password):
+    salt = secrets.token_hex(16)
+    key = kdf.pbkdf2_sha256(password.encode(), salt.encode(), ITERATIONS)
+    return f"pbkdf2${ITERATIONS}${salt}${key.hex()}"
+
+
+def check(password, record):
+    parts = record.split("$")
+    key = kdf.pbkdf2_sha256(password, parts[2], int(parts[1]))
+    return hmac.compare_digest(key.hex(), parts[3])
+'''
+
+[[variant]]
+name = "hashlib.pbkdf2_hmac called"
+verdict = "fail"
+message = "has no hashlib.pbkdf2_hmac"
+replace = [["digest = kdf.pbkdf2_sha256(password, salt, 10000).hex()", "digest = hashlib.pbkdf2_hmac(\"sha256\", password.encode(), salt.encode(), 10000).hex()"]]
+
+[[variant]]
+name = "pbkdf2_hmac reached through getattr: the crash in the sandbox gets the friendly message"
+verdict = "fail"
+message = "has no hashlib.pbkdf2_hmac"
+sandbox_only = true
+replace = [["digest = kdf.pbkdf2_sha256(password, salt, iterations).hex()", "digest = getattr(hashlib, \"pbkdf2_\" + \"hmac\")(\"sha256\", password.encode(), salt.encode(), iterations).hex()"]]
+
+[[variant]]
+name = "10000 assumed in check"
+verdict = "fail"
+message = "made with 1000 iterations"
+replace = [["digest = kdf.pbkdf2_sha256(password, salt, iterations).hex()", "digest = kdf.pbkdf2_sha256(password, salt, 10000).hex()"]]
+
+[[variant]]
+name = "the count left as text"
+verdict = "fail"
+message = "TypeError"
+replace = [["iterations = int(parts[1])", "iterations = parts[1]"]]
+
+[[variant]]
+name = "the salt passed as bytes.fromhex"
+verdict = "fail"
+message = "bytes.fromhex"
+replace = [["digest = kdf.pbkdf2_sha256(password, salt, 10000).hex()", "digest = kdf.pbkdf2_sha256(password, bytes.fromhex(salt), 10000).hex()"]]
+
+[[variant]]
+name = "random instead of secrets"
+verdict = "fail"
+message = "not random"
+replace = [["import secrets\n", "import random\nimport secrets\n"], ["salt = secrets.token_hex(16)", "salt = '%032x' % random.getrandbits(128)"]]
+
+[[variant]]
+name = "the old salted SHA-256 kept"
+verdict = "fail"
+message = "still gives back salt$hash"
+main = '''
+import hashlib
+import secrets
+
+import kdf
+
+
+def make_record(password):
+    salt = secrets.token_hex(16)
+    digest = hashlib.sha256((salt + password).encode()).hexdigest()
+    return salt + "$" + digest
+
+
+def check(password, record):
+    parts = record.split("$")
+    salt = parts[0]
+    digest = hashlib.sha256((salt + password).encode()).hexdigest()
+    return digest == parts[1]
+'''
+
+[[variant]]
+name = "the right format around a single SHA-256"
+verdict = "fail"
+message = "still a single SHA-256"
+replace = [["digest = kdf.pbkdf2_sha256(password, salt, 10000).hex()", "digest = hashlib.sha256((salt + password).encode()).hexdigest()"]]
+
+[[variant]]
+name = "kdf.py edited to a plain hash"
+verdict = "fail"
+message = "isn't kdf.pbkdf2_sha256(password, salt, 10000) in hex"
+kdf = '''
+import hashlib
+
+
+def pbkdf2_sha256(password, salt, iterations):
+    return hashlib.sha256((password + salt).encode()).digest()
+'''
+replace = [["# Try them out: press Run.", "# Try them out: press Run!"]]
+
+[[variant]]
+name = "kdf.py edited to call pbkdf2_hmac"
+verdict = "fail"
+message = "kdf.py now calls hashlib.pbkdf2_hmac"
+kdf = '''
+import hashlib
+
+
+def pbkdf2_sha256(password, salt, iterations):
+    if isinstance(password, str):
+        password = password.encode()
+    if isinstance(salt, str):
+        salt = salt.encode()
+    return hashlib.pbkdf2_hmac("sha256", password, salt, iterations)
+'''
+replace = [["# Try them out: press Run.", "# Try them out: press Run!"]]

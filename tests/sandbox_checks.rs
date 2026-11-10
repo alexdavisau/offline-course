@@ -775,6 +775,33 @@ fn missing_modules_in_sandbox() {
     );
 }
 
+/// What Security practitioner's cryptography lessons depend on (its plan's
+/// capability check C2): `hashlib` offers exactly the 14 algorithms Python
+/// guarantees, with no OpenSSL-only ones; `pbkdf2_hmac` and `scrypt` are
+/// absent (so those lessons ship `kdf.py`), as are `ssl` and `_hashlib`; and
+/// `hmac.compare_digest` and `secrets` work. A runtime rebuild that changes
+/// any of this fails here, before a lesson does.
+#[test]
+fn crypto_in_sandbox() {
+    let code = "import hashlib, hmac, importlib, secrets\n\
+        print(' '.join(sorted(hashlib.algorithms_available)))\n\
+        print(hashlib.algorithms_available == hashlib.algorithms_guaranteed)\n\
+        print(hasattr(hashlib, 'pbkdf2_hmac'), hasattr(hashlib, 'scrypt'))\n\
+        for m in ('ssl', '_ssl', '_hashlib'):\n    \
+            try:\n        importlib.import_module(m)\n        print(m, 'present')\n    \
+            except ModuleNotFoundError:\n        print(m, 'missing')\n\
+        print(hmac.compare_digest('ab', 'ab'), len(secrets.token_hex(16)))\n";
+    let o = run_python(&["python", "-c", code], Vec::new());
+    assert_eq!(o.exit_code, Some(0), "{o:?}");
+    assert_eq!(
+        o.stdout,
+        "blake2b blake2s md5 sha1 sha224 sha256 sha384 sha3_224 sha3_256 sha3_384 sha3_512 \
+         sha512 shake_128 shake_256\nTrue\nFalse False\nssl missing\n_ssl missing\n\
+         _hashlib missing\nTrue 32\n",
+        "{o:?}"
+    );
+}
+
 /// A one-lesson module in a temporary folder: `front` is the lesson's front
 /// matter, `files` its starters.
 fn temp_lesson(front: &str, files: &[(&str, &str)]) -> (tempfile::TempDir, Module) {

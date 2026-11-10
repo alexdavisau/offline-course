@@ -1,0 +1,4 @@
+admin_port=8443
+audit_log=on
+backup_hour=02
+ntp_server=10.20.1.5

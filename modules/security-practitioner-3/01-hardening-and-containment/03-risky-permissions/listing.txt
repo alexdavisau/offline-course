@@ -1,0 +1,30 @@
+total 312
+-rw-r--r--  1 booking  booking    612 Oct 14 09:20 README.txt
+-rw-r--r--  1 booking  booking      8 Nov  1 08:02 VERSION
+-rw-r--r--  1 booking  booking   1840 Sep 30 16:41 app.py
+-rw-r--r--+ 1 booking  ops       1022 Oct 12 13:58 audit.cfg
+-rw-rw-r--  1 booking  ops       2215 Nov  1 08:02 booking.conf
+-rw-r--r--  1 booking  booking    744 Oct  2 11:05 crontab.txt
+lrwxrwxrwx  1 booking  booking     19 Nov  1 08:02 current -> releases/2026-11-01
+-rwxrwxr-x  1 booking  ops       1290 Oct 28 17:33 deploy.sh
+-rw-r--r--  1 booking  booking   3310 Oct 21 14:12 depots.csv
+-rw-r--r--  1 www-data www-data  5430 Oct  9 10:47 favicon.ico
+-rw-r--r--  1 booking  booking    512 Sep 30 16:41 gunicorn.conf.py
+-rwxr-xr-x  1 booking  booking    388 Oct  2 11:05 healthcheck.sh
+-rw-r--r--  1 booking  booking   1964 Jul 15 09:30 holidays.csv
+-rw-r--r--  1 www-data www-data  2874 Oct 30 12:18 index.html
+drwxr-x---  2 booking  ops       4096 Aug 19 10:02 keys
+lrwxrwxrwx  1 booking  booking     16 Sep 30 16:40 logs -> /var/log/booking
+-rwxrwxrwx  1 booking  booking   1517 Oct 27 22:10 nightly-export.sh
+-rw-rw-rw-  1 booking  booking    932 Oct 31 15:26 rates.conf
+drwxr-xr-x  7 booking  booking   4096 Nov  1 08:02 releases
+-rw-r--r--  1 booking  booking    341 Sep 30 16:41 requirements.txt
+-rw-r--r--  1 www-data www-data    66 Oct  9 10:47 robots.txt
+-rw-rw----  1 booking  ops      45056 Nov  3 06:00 slots.db
+drwxr-xr-x  4 www-data www-data  4096 Oct 30 12:18 static
+drwxrwxrwt  3 root     root      4096 Nov  3 06:40 tmp
+-rw-r---w-  1 booking  booking   2381 Nov  2 19:44 upload-notes.txt
+drwxrwxrwx  2 booking  booking   4096 Nov  3 05:12 uploads
+-rw-r--r--  1 booking  booking   1203 Oct 21 14:12 vehicles.csv
+-rw-rw-r--  1 booking  ops        677 Oct 28 17:33 workers.conf
+-rw-r--r--  1 www-data www-data  1488 Oct 30 12:18 wrap.css

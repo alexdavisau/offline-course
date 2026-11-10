@@ -347,7 +347,7 @@ A common shape: one check script that takes the goal as its first argument, with
 
 **Stretch goals.** Add `optional = true` to an item (next to its `name`, above `[check.items.check]`) to make it a stretch goal. The learner sees it marked *stretch*, with ✓ once it's met and ○ until then (never ✗). It never blocks a pass, and it's counted apart, from before the first Check: "4 of 4 · stretch 1 of 1". Its message still shows under it, but not in the top-level failures. At least one goal must be required (`validate` reports `every criteria goal is optional`). Use a stretch goal for an extra a keen learner can add, never for part of the task.
 
-### 5.7 `answers`: several answer boxes, for projects on any screen
+### 5.7 `answers`: several answer boxes, on any screen
 
 ```toml
 work_area = "answer"
@@ -373,7 +373,7 @@ expected = "gratuity"
 optional = true
 ```
 
-One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `an answers check needs work_area = "answer"`). Each box is checked on its own and shows as a goal, ticking off like `criteria` (section 5.6). Use it when a task collects several answers: a project then works on a phone without an editor or a script (section 11, phones). For a question answered with a letter, use `choice` (section 5.8), not a letter regex in a box.
+One labelled box per `[[check.items]]`, in order, in an `answer` lesson (`validate` reports `an answers check needs work_area = "answer"`). Each box is checked on its own and shows as a goal, ticking off like `criteria` (section 5.6). Use it when a task collects several answers: a project then works on a phone without an editor or a script (section 11, phones). It isn't only for projects: a non-project `answer` lesson may use it too when one task has several answers to check (Security practitioner's `sla-maths` does), and it earns the usual answer-lesson XP. For a question answered with a letter, use `choice` (section 5.8), not a letter regex in a box.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -2166,12 +2166,13 @@ Each folder must pass `trainer validate` first, or nothing is written and the pr
 
 | What | At most |
 | --- | --- |
-| The zip | 25 MB, with 8,000 entries (files and folders, skipped ones included) and names of 1,024 bytes |
-| The package's course files, all courses together | 2,000 files and 20 MB in all: a library zip or a GitHub repository holding several courses counts as one package. Each file at most 5 MB, with a path of 255 bytes |
+| The zip | 25 MB, with 32,000 entries (files and folders, skipped ones included) and names of 1,024 bytes |
+| Each course's files | 2,000 files and 20 MB, the most a course can sync. Each file at most 5 MB, with a path of 255 bytes |
+| The package's course files, all courses together | 8,000 files and 80 MB of course files (inside the 25 MB zip): a library zip or a GitHub repository holding several courses counts as one package |
 | A deflated file | 100 times its compressed size (files up to 64 KiB are exempt) |
 | A check's module inputs | 4 MiB and 256 files (section 10, *On the server*): the module's `_lib/` and `_data/`, the chapter folder's plain files and the lesson folder. A check over it fails on a server, so vetting with the sandbox refuses the course |
 
-The file and size caps are for the whole package, not each course: a package over them is refused as a whole, before any course is vetted. Split a bigger library into separate uploads, or separate GitHub sources each naming its own folder.
+A package with a course over its own cap, or over the package's caps in all, is refused as a whole, before any course is vetted, and the message names the course or the package. Split a bigger library into separate uploads, or separate GitHub sources each naming its own folder.
 
 **Versions.**
 

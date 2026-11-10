@@ -1,0 +1,12 @@
+Ticket: 4110
+From: leila.laurent@inbox.example
+Received: 2026-11-02T15:59:38+11:00
+Subject: Late again
+
+Hi,
+
+This is the second time LK-204180 has missed its day.
+Is there a problem at the depot?
+
+Thanks,
+Leila

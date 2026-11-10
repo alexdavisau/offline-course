@@ -1076,8 +1076,19 @@ async fn sandbox_off_keeps_code_local() {
     // 106, plus shell chapter 7's eight script lessons (editor, `command` check, `[run] cmd`),
     // chapter 8's project, csv-summary, and Regex chapter 1's seven pattern lessons,
     // chapter 2's eight, chapter 3's seven and chapter 4's three (re-sub, lookahead and
-    // the project; its grep and sed lessons are terminal lessons).
-    assert_eq!(seen, 140, "editor lessons");
+    // the project; its grep and sed lessons are terminal lessons), and Security practitioner
+    // part 1's eight crypto lessons (six in chapter 2, two in chapter 3) and chapter 5's
+    // attack-surface-review project, and part 2's spot-the-spray and its chapter 6 project,
+    // and part 3's two sshd_config lessons (harden-sshd and its chapter 12 project)
+    // and its chapter 13's two Python function lessons (validate-with-regex, luhn-check)
+    // and its chapter 14's three SQL lessons (asset-inventory, triage-findings and the
+    // remediation-queue project), and its chapter 16's three script lessons
+    // (desired-state-script, add-a-guardrail and the automate-the-leaver project),
+    // and its chapter 17's three Python lessons (decode-a-token, totp and
+    // breached-password-check) and two SQL lessons (access-review-query and
+    // the quarterly-access-audit project), and part 4's chapter 18's Python
+    // lesson (hash-the-evidence) and script lesson (build-a-timeline).
+    assert_eq!(seen, 168, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 
@@ -1237,8 +1248,13 @@ async fn bundled_placement() {
             // The Run button shows exactly when the lesson has a Run here.
             assert_eq!(v["run_here"], here && l.run.is_some(), "{id}");
             // Except the Regex course's: a pattern has nothing to run, and
-            // its check reports up to three failing samples instead.
-            if here && l.work_area == WorkArea::Editor && m.id != "regex" {
+            // its check reports up to three failing samples instead. And
+            // Security practitioner's sshd_config lessons: a config file has
+            // nothing to run either, and its check names each wrong line.
+            let config_only = m.id == "security-practitioner-3"
+                && matches!(l.key.as_str(), "harden-sshd" | "harden-the-dock-server")
+                && l.editable == ["sshd_config"];
+            if here && l.work_area == WorkArea::Editor && m.id != "regex" && !config_only {
                 assert!(l.run.is_some(), "{id}: every bundled code lesson has a Run");
             }
             // The spec's cases, independent of the predicate.

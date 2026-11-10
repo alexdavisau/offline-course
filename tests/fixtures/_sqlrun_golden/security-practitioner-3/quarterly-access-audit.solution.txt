@@ -1,0 +1,15 @@
+    name            reason
+------------  ------------------
+admmtang      leaver
+imarsh        leaver
+jdean         leaver
+lquill        leaver
+svc-scan-old  leaver
+pmoreau       no owner
+svc-chatbot   no owner
+vendor-scan   no owner
+admalima      admin not reviewed
+admhbrandt    admin not reviewed
+admkmori      admin not reviewed
+admnkovac     standing admin
+svc-backup    standing admin

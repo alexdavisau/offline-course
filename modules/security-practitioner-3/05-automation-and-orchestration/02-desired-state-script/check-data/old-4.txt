@@ -1,0 +1,2 @@
+mfa_required=yes
+update_channel=stable

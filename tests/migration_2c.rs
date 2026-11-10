@@ -359,8 +359,19 @@ fn migration_keeps_local_verdicts() {
     // Lessons written after the migration have no "before" to keep. Each
     // later chapter is let in by name, so any other new entry still fails.
     // Phase 16: shell 0.3.0 (chapters 3 to 5), then 0.4.0 (chapters 6 to 8),
-    // then the Regex course.
-    const AFTER_2C: [(&str, &str); 10] = [
+    // then the Regex course, then Security practitioner's first two Python chapters,
+    // then its chapter 5 (two terminal lessons and a shell project), then part
+    // 2's chapter 6 (choice and answer lessons, a terminal lesson, a script
+    // lesson and a script project), then its chapter 7 (a terminal lesson),
+    // then its chapter 10 (a terminal lesson), then part 3's chapter 12
+    // (two terminal lessons and two sshd_config editor lessons), then its
+    // chapter 13 (two Python editor lessons), then its chapter 14 (two SQL
+    // editor lessons and a SQL project), then its chapter 15 (two terminal
+    // lessons and a terminal project), then its chapter 16 (two script
+    // lessons and a script project), then its chapter 17 (three Python
+    // editor lessons, a SQL editor lesson and a SQL project), then part 4's
+    // chapter 18 (a Python editor lesson and a script lesson).
+    const AFTER_2C: [(&str, &str); 23] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
@@ -371,6 +382,22 @@ fn migration_keeps_local_verdicts() {
         ("regex", "02-repetition-and-anchors"),
         ("regex", "03-groups"),
         ("regex", "04-regex-in-real-tools"),
+        ("security-practitioner-1", "02-hashes-salts-and-macs"),
+        ("security-practitioner-1", "03-keys-and-certificates"),
+        (
+            "security-practitioner-1",
+            "05-weaknesses-and-attack-surfaces",
+        ),
+        ("security-practitioner-2", "01-reading-the-signs"),
+        ("security-practitioner-2", "02-ai-threats"),
+        ("security-practitioner-2", "05-protecting-data"),
+        ("security-practitioner-3", "01-hardening-and-containment"),
+        ("security-practitioner-3", "02-protecting-apps-and-email"),
+        ("security-practitioner-3", "03-assets-and-vulnerabilities"),
+        ("security-practitioner-3", "04-monitoring"),
+        ("security-practitioner-3", "05-automation-and-orchestration"),
+        ("security-practitioner-3", "06-identity-and-access"),
+        ("security-practitioner-4", "01-incidents-and-investigations"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()

@@ -1,0 +1,2 @@
+# echo 'svc-reports-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH' > pattern.txt; cat auth.log api.log | grep -E "$(cat pattern.txt)" | awk '{print $NF}' | sort -u > canary-hits.txt
+- pass

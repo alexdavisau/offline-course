@@ -1,0 +1,41 @@
+id,name,email,phone,suburb,postcode,last_order
+C3001,Mateo Fischer,mateo.fischer@inbox.example,02 5550 8753,Geelong,3220,LK-343057
+C3002,Declan Raman,declan.raman96@mail.example,08 7010 3254,Newtown,2042,LK-362440
+C3003,Callum Patel,callum.patel@mail.example,*******255,Parramatta,2150,LK-348224
+C3004,"Patel, Oliver",oliver.patel@mail.example,02 7010 9587,Marrickville,2204,LK-360750
+C3005,Finn Patel,finn.patel@post.example,*******313,Ballarat,3350,LK-324586
+C3006,Leila Gomez,leila.gomez@inbox.example,0491 571 491,Ballarat,3350,LK-382126
+C3007,Ruby Price,ruby.price76@mail.example,07 7010 9192,Marrickville,2204,LK-330034
+C3008,Leila Lin,leila.lin@post.example,*******957,Fortitude Valley,4006,LK-318984
+C3009,Elena Shaw,elena.shaw@post.example,0491 571 266,Geelong,3220,LK-339968
+C3010,Hannah Reid,hannah.reid@mail.example,*******479,Newtown,2042,LK-316285
+C3011,Hannah Price,hannah.price@mail.example,*******158,Fortitude Valley,4006,LK-346712
+C3012,Dana Mensah,dana.mensah@post.example,,Darwin,0800,LK-393532
+C3013,"Byrne, Isla",isla.byrne@mail.example,,Marrickville,2204,LK-378143
+C3014,Aisha Byrne,aisha.byrne94@post.example,0491 572 665,Geelong,3220,LK-357572
+C3015,Chloe Lin,chloe.lin@mail.example,08 7010 7165,Fortitude Valley,4006,LK-319741
+C3016,Oliver Silva,oliver.silva@post.example,*******254,Newtown,2042,LK-317877
+C3017,Finn Obi,finn.obi@post.example,*******964,Marrickville,2204,LK-341360
+C3018,Marco Ruiz,marco.ruiz@post.example,08 5550 4138,Parramatta,2150,LK-392992
+C3019,Mateo Obi,mateo.obi@inbox.example,0491 577 426,Paddington,4064,LK-399643
+C3020,"Reid, Mateo",mateo.reid@post.example,08 5550 7385,Belmont,3216,LK-336408
+C3021,Tomás Shaw,tomas.shaw@mail.example,03 7010 4909,Parramatta,2150,LK-342161
+C3022,Arjun Okoro,arjun.okoro@mail.example,*******368,Ballarat,3350,LK-368717
+C3023,Priya Fraser,priya.fraser99@inbox.example,0491 572 983,Geelong,3220,LK-338088
+C3024,Fatima Fischer,fatima.fischer@mail.example,0491 570 110,Footscray,3011,LK-382677
+C3025,Jack Carter,jack.carter@post.example,07 7010 1489,Geelong,3220,LK-329735
+C3026,Jack Whitfield,jack.whitfield@mail.example,08 7010 4537,Geelong,3220,LK-372651
+C3027,Ruby Bellini,ruby.bellini@mail.example,*******176,Brunswick,3056,LK-337595
+C3028,Wei Kowalski,wei.kowalski@inbox.example,0491 579 212,Alice Springs,0870,LK-359523
+C3029,Amara Okoro,amara.okoro@mail.example,*******379,Fortitude Valley,4006,LK-318610
+C3030,Leila Karimi,leila.karimi@post.example,*******157,Sebastopol,3356,LK-326337
+C3031,Liam Byrne,liam.byrne@post.example,,Brunswick,3056,LK-327020
+C3032,Aisha Walsh,aisha.walsh@mail.example,02 7010 2110,Parramatta,2150,LK-341528
+C3033,Noah Fischer,noah.fischer@inbox.example,02 5550 0728,Carlton,3053,LK-340438
+C3034,Yuki Nguyen,yuki.nguyen@post.example,0491 570 006,Marrickville,2204,LK-333444
+C3035,Aisha Kowalski,aisha.kowalski@mail.example,03 7010 6573,Carlton,3053,LK-344595
+C3036,Yuki Raman,yuki.raman@post.example,08 7010 4396,Paddington,4064,LK-386487
+C3037,Kofi Shaw,kofi.shaw@mail.example,0491 570 737,Parramatta,2150,LK-335223
+C3038,Kofi Lin,kofi.lin@post.example,*******709,Paddington,4064,LK-375492
+C3039,Hamish Bellini,hamish.bellini@mail.example,07 7010 2531,Sebastopol,3356,LK-376424
+C3040,Zara Ruiz,zara.ruiz@post.example,0491 571 804,Ballarat,3350,LK-374529

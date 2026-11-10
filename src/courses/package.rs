@@ -21,8 +21,11 @@
 //!   ß/SS) and normalises (NFC/NFD), which std can't model, and an ASCII
 //!   name can meet another there only by ASCII case;
 //! - sizes: the declared sizes of the files kept count against the caps
-//!   ([`MAX_FILE_BYTES`], [`MAX_BUNDLE_BYTES`], [`MAX_FILES`]) before
-//!   anything is read, each deflated entry may expand at most
+//!   before anything is read: each file against [`MAX_FILE_BYTES`], each
+//!   course against [`MAX_FILES`] and [`MAX_BUNDLE_BYTES`] (the sync
+//!   bundle's caps, so every imported course stays syncable), and the whole
+//!   package against [`MAX_PACKAGE_FILES`] and [`MAX_PACKAGE_CONTENT_BYTES`],
+//!   so a library of many courses fits in one package; each deflated entry may expand at most
 //!   [`MAX_RATIO`] times, and every file read must hold exactly its
 //!   declared size (the crate doesn't check a deflated entry that ends
 //!   short), so the actual sizes count too.
@@ -52,9 +55,15 @@ pub use crate::sync::bundle::{MAX_BUNDLE_BYTES, MAX_FILES, MAX_FILE_BYTES};
 
 /// The largest package: an upload's body or a GitHub zipball.
 pub const MAX_PACKAGE_BYTES: usize = 25 * 1024 * 1024;
+/// The most course files a whole package may hold, over all its courses
+/// (each course is also held to [`MAX_FILES`]).
+pub const MAX_PACKAGE_FILES: usize = 8000;
+/// The most bytes a whole package's course files may come to, over all its
+/// courses (each course is also held to [`MAX_BUNDLE_BYTES`]).
+pub const MAX_PACKAGE_CONTENT_BYTES: usize = 80 * 1024 * 1024;
 /// The most entries (files and folders, skipped ones included) a package's
 /// central directory may list.
-pub const MAX_ENTRIES: usize = 4 * MAX_FILES;
+pub const MAX_ENTRIES: usize = 4 * MAX_PACKAGE_FILES;
 /// The longest entry name, wrapper and outside files included (a course's
 /// own paths are held to the bundle's 255 bytes).
 pub const MAX_NAME_BYTES: usize = 1024;
@@ -661,6 +670,8 @@ fn place(entries: &[Entry], base: &str) -> Result<Plan, Vec<Diagnostic>> {
         .collect();
     let mut problems = Vec::new();
     let (mut count, mut total) = (0usize, 0u64);
+    // Each course's own count and declared bytes, for the per-course caps.
+    let mut per_course = vec![(0usize, 0u64); courses.len()];
     for e in kept.iter().filter(|e| !e.dir) {
         let course = rel(&e.name).and_then(|r| {
             folders
@@ -718,20 +729,40 @@ fn place(entries: &[Entry], base: &str) -> Result<Plan, Vec<Diagnostic>> {
         }
         count += 1;
         total = total.saturating_add(e.size);
+        per_course[i].0 += 1;
+        per_course[i].1 = per_course[i].1.saturating_add(e.size);
         courses[i].files.push((inner, e.index));
     }
-    if count > MAX_FILES {
+    for (c, (n, bytes)) in courses.iter().zip(&per_course) {
+        let name = shown(&c.folder);
+        if *n > MAX_FILES {
+            problems.push(at(
+                "",
+                format!("{name} has more than {MAX_FILES} course files"),
+            ));
+        }
+        if *bytes > MAX_BUNDLE_BYTES as u64 {
+            problems.push(at(
+                "",
+                format!(
+                    "{name}'s course files come to more than {} MB",
+                    MAX_BUNDLE_BYTES / (1024 * 1024)
+                ),
+            ));
+        }
+    }
+    if count > MAX_PACKAGE_FILES {
         problems.push(at(
             "",
-            format!("the package has more than {MAX_FILES} course files"),
+            format!("the package has more than {MAX_PACKAGE_FILES} course files"),
         ));
     }
-    if total > MAX_BUNDLE_BYTES as u64 {
+    if total > MAX_PACKAGE_CONTENT_BYTES as u64 {
         problems.push(at(
             "",
             format!(
                 "the package's course files come to more than {} MB",
-                MAX_BUNDLE_BYTES / (1024 * 1024)
+                MAX_PACKAGE_CONTENT_BYTES / (1024 * 1024)
             ),
         ));
     }

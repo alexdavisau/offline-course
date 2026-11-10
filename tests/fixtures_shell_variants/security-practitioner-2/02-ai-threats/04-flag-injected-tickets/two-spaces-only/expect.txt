@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# ignore .*instructions|system {1,2}prompt|you {1,2}are {1,2}now
+# PAT
+# grep -rilE "$(cat pattern.txt)" tickets > flagged.txt
+- fail more than one space between them

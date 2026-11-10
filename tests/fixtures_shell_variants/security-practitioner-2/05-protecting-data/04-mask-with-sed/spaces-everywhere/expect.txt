@@ -1,0 +1,5 @@
+# cat > mask.txt <<'CMD'
+# s/ //g; s/,0[0-9]{6}([0-9]{3}),/,*******\1,/
+# CMD
+# sed -E "$(cat mask.txt)" customers.csv > customers-masked.csv
+- fail changes the name (Ivy Lane becomes IvyLane)

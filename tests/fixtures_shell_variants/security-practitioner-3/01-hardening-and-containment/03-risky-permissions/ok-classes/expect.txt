@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# ^-[-r][-w][-xsS][-r][-w][-xsS][-r]w
+# PAT
+# grep -E "$(cat pattern.txt)" listing.txt | awk '{print $NF}' > world-writable.txt
+- pass

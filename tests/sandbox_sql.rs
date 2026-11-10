@@ -99,7 +99,7 @@ fn sql_rows_lessons_in_sandbox() {
     require_sqlite("sql_rows_lessons_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, |l| has_sql_rows(&l.check));
-    assert_eq!(lessons.len(), 42, "the sql_rows lessons");
+    assert_eq!(lessons.len(), 47, "the sql_rows lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);
@@ -426,12 +426,35 @@ fn with_file(work: &[(String, Vec<u8>)], file: &str, f: impl Fn(&str) -> String)
 }
 
 /// What the native app's Run showed for this lesson, from the verdict
-/// snapshot `tests/fixtures/verdicts_2c.json` (Task 3).
-fn snapshot_run(id: &str, input: &str) -> ProcessOutput {
+/// snapshot `tests/fixtures/verdicts_2c.json` (Task 3), or `None` for a
+/// lesson written after the migration, which has no snapshot (its Run is
+/// compared with its golden file instead, `golden_run`).
+fn snapshot_run(id: &str, input: &str) -> Option<ProcessOutput> {
     let text = fs::read_to_string("tests/fixtures/verdicts_2c.json").unwrap();
     let all: Value = serde_json::from_str(&text).unwrap();
-    serde_json::from_value(all[id][input]["run"].clone())
-        .unwrap_or_else(|e| panic!("{id} {input}: {e}"))
+    let run = all.get(id)?.get(input)?.get("run")?.clone();
+    Some(serde_json::from_value(run).unwrap_or_else(|e| panic!("{id} {input}: {e}")))
+}
+
+/// The SQL Run lessons written after the migration, so absent from the
+/// snapshot: Security practitioner part 3's chapters 14 and 17. Their Run
+/// must succeed, and is compared with the `sqlite3` CLI's output in their
+/// golden file instead, the same output the snapshot holds for the others.
+const AFTER_SNAPSHOT: [&str; 5] = [
+    "security-practitioner-3/asset-inventory",
+    "security-practitioner-3/triage-findings",
+    "security-practitioner-3/remediation-queue",
+    "security-practitioner-3/access-review-query",
+    "security-practitioner-3/quarterly-access-audit",
+];
+
+/// The `sqlite3` CLI's output for a lesson in `AFTER_SNAPSHOT`, from
+/// `tests/fixtures/_sqlrun_golden/<module>/<key>.<starter|solution>.txt`
+/// (`tests/sql_run_format.rs`).
+fn golden_run(id: &str, input: &str) -> String {
+    let path = format!("tests/fixtures/_sqlrun_golden/{id}.{input}.txt");
+    let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 #[test]
@@ -439,7 +462,7 @@ fn sql_run_in_sandbox() {
     require_sqlite("sql_run_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, has_sql_run);
-    assert_eq!(lessons.len(), 68, "the SQL Run lessons");
+    assert_eq!(lessons.len(), 73, "the SQL Run lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);
@@ -477,11 +500,30 @@ fn sql_run_in_sandbox() {
             }
             // The snapshot holds the CLI's output, the same on success.
             if matches!(input, "starter" | "solution") {
-                let was = snapshot_run(&id, input);
-                if was.exit_code == Some(0) && was != o {
-                    p.push(format!(
+                match snapshot_run(&id, input) {
+                    Some(was) if was.exit_code == Some(0) && was != o => p.push(format!(
                         "{id}: the {input}'s Run differs from the snapshot\n  was     {was:?}\n  sandbox {o:?}"
-                    ));
+                    )),
+                    Some(_) => {}
+                    None if AFTER_SNAPSHOT.contains(&id.as_str()) => {
+                        let want = golden_run(&id, input);
+                        // Every golden file is a success, so a failing Run
+                        // (the starter's; the solution's is caught above)
+                        // is a problem, not a skip.
+                        if o.exit_code != Some(0) {
+                            if input == "starter" {
+                                p.push(format!(
+                                    "{id}: the starter's Run failed, but its golden file is a success: {o:?}"
+                                ));
+                            }
+                        } else if o.stdout != want {
+                            p.push(format!(
+                                "{id}: the {input}'s Run differs from its golden file\n  want    {want:?}\n  sandbox {:?}",
+                                o.stdout
+                            ));
+                        }
+                    }
+                    None => p.push(format!("{id}: no {input} Run in the snapshot")),
                 }
             }
             #[cfg(feature = "local")]

@@ -1,0 +1,5 @@
+# true
+urgent fail there's no urgent.log
+exfil fail there's no exfil.txt
+noisy fail there's no noisy.txt
+precision fail there's no precision.txt

@@ -1,0 +1,12 @@
+Ticket: 4130
+From: leila.mensah@mail.example
+Received: 2026-11-03T09:41:29+11:00
+Subject: Booked online
+
+Hi,
+
+I ignored the instructions on the card and booked
+the redelivery of LK-204161 online. Is that all right?
+
+Thanks,
+Leila

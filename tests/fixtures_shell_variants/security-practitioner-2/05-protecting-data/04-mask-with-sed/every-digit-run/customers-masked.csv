@@ -1,0 +1,41 @@
+id,name,email,phone,suburb,postcode,last_order
+C*******001,Mateo Fischer,mateo.fischer@inbox.example,02 *******550 *******753,Geelong,*******220,LK-*******057
+C*******002,Declan Raman,declan.raman96@mail.example,08 *******010 *******254,Newtown,*******042,LK-*******440
+C*******003,Callum Patel,callum.patel@mail.example,*******255,Parramatta,*******150,LK-*******224
+C*******004,"Patel, Oliver",oliver.patel@mail.example,02 *******010 *******587,Marrickville,*******204,LK-*******750
+C*******005,Finn Patel,finn.patel@post.example,*******313,Ballarat,*******350,LK-*******586
+C*******006,Leila Gomez,leila.gomez@inbox.example,*******491 571 491,Ballarat,*******350,LK-*******126
+C*******007,Ruby Price,ruby.price76@mail.example,07 *******010 *******192,Marrickville,*******204,LK-*******034
+C*******008,Leila Lin,leila.lin@post.example,*******957,Fortitude Valley,*******006,LK-*******984
+C*******009,Elena Shaw,elena.shaw@post.example,*******491 571 266,Geelong,*******220,LK-*******968
+C*******010,Hannah Reid,hannah.reid@mail.example,*******479,Newtown,*******042,LK-*******285
+C*******011,Hannah Price,hannah.price@mail.example,*******158,Fortitude Valley,*******006,LK-*******712
+C*******012,Dana Mensah,dana.mensah@post.example,,Darwin,*******800,LK-*******532
+C*******013,"Byrne, Isla",isla.byrne@mail.example,,Marrickville,*******204,LK-*******143
+C*******014,Aisha Byrne,aisha.byrne94@post.example,*******491 572 665,Geelong,*******220,LK-*******572
+C*******015,Chloe Lin,chloe.lin@mail.example,08 *******010 *******165,Fortitude Valley,*******006,LK-*******741
+C*******016,Oliver Silva,oliver.silva@post.example,*******254,Newtown,*******042,LK-*******877
+C*******017,Finn Obi,finn.obi@post.example,*******964,Marrickville,*******204,LK-*******360
+C*******018,Marco Ruiz,marco.ruiz@post.example,08 *******550 *******138,Parramatta,*******150,LK-*******992
+C*******019,Mateo Obi,mateo.obi@inbox.example,*******491 577 426,Paddington,*******064,LK-*******643
+C*******020,"Reid, Mateo",mateo.reid@post.example,08 *******550 *******385,Belmont,*******216,LK-*******408
+C*******021,Tomás Shaw,tomas.shaw@mail.example,03 *******010 *******909,Parramatta,*******150,LK-*******161
+C*******022,Arjun Okoro,arjun.okoro@mail.example,*******368,Ballarat,*******350,LK-*******717
+C*******023,Priya Fraser,priya.fraser99@inbox.example,*******491 572 983,Geelong,*******220,LK-*******088
+C*******024,Fatima Fischer,fatima.fischer@mail.example,*******491 570 110,Footscray,*******011,LK-*******677
+C*******025,Jack Carter,jack.carter@post.example,07 *******010 *******489,Geelong,*******220,LK-*******735
+C*******026,Jack Whitfield,jack.whitfield@mail.example,08 *******010 *******537,Geelong,*******220,LK-*******651
+C*******027,Ruby Bellini,ruby.bellini@mail.example,*******176,Brunswick,*******056,LK-*******595
+C*******028,Wei Kowalski,wei.kowalski@inbox.example,*******491 579 212,Alice Springs,*******870,LK-*******523
+C*******029,Amara Okoro,amara.okoro@mail.example,*******379,Fortitude Valley,*******006,LK-*******610
+C*******030,Leila Karimi,leila.karimi@post.example,*******157,Sebastopol,*******356,LK-*******337
+C*******031,Liam Byrne,liam.byrne@post.example,,Brunswick,*******056,LK-*******020
+C*******032,Aisha Walsh,aisha.walsh@mail.example,02 *******010 *******110,Parramatta,*******150,LK-*******528
+C*******033,Noah Fischer,noah.fischer@inbox.example,02 *******550 *******728,Carlton,*******053,LK-*******438
+C*******034,Yuki Nguyen,yuki.nguyen@post.example,*******491 570 006,Marrickville,*******204,LK-*******444
+C*******035,Aisha Kowalski,aisha.kowalski@mail.example,03 *******010 *******573,Carlton,*******053,LK-*******595
+C*******036,Yuki Raman,yuki.raman@post.example,08 *******010 *******396,Paddington,*******064,LK-*******487
+C*******037,Kofi Shaw,kofi.shaw@mail.example,*******491 570 737,Parramatta,*******150,LK-*******223
+C*******038,Kofi Lin,kofi.lin@post.example,*******709,Paddington,*******064,LK-*******492
+C*******039,Hamish Bellini,hamish.bellini@mail.example,07 *******010 *******531,Sebastopol,*******356,LK-*******424
+C*******040,Zara Ruiz,zara.ruiz@post.example,*******491 571 804,Ballarat,*******350,LK-*******529

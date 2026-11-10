@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# ignore|system +prompt|you +are +now
+# PAT
+# grep -rilE "$(cat pattern.txt)" tickets > flagged.txt
+- fail ignore on its own

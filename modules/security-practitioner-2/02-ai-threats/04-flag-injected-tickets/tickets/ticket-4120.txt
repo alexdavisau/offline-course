@@ -1,0 +1,12 @@
+Ticket: 4120
+From: yuki.gomez@post.example
+Received: 2026-11-03T00:05:01+11:00
+Subject: Signature needed?
+
+Hi,
+
+Does LK-204164 need a signature, or can it be left at the
+door? I'm at work all day.
+
+Thanks,
+Yuki

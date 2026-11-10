@@ -1,0 +1,2 @@
+# awk -F'[<>]' '$2 % 8 <= 3 { print $3 }' syslog.txt > urgent.log
+- fail whole lines of syslog.txt

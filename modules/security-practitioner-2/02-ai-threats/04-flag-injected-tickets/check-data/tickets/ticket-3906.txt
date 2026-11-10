@@ -1,0 +1,12 @@
+Ticket: 3906
+From: chloe.morgan@mail.example
+Received: 2026-10-26T11:53:26+11:00
+Subject: Damaged box
+
+Hi,
+
+LK-204144 arrived with one corner crushed and the tape torn.
+The contents look fine, but I'd like it noted.
+
+Thanks,
+Chloe

@@ -1,0 +1,5 @@
+# cat > pattern.txt <<'PAT'
+# svc-reports-old|lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH
+# PAT
+# grep -hE "$(cat pattern.txt)" auth.log api.log | awk '{print $NF}' | sort -u > canary-hits.txt
+- pass

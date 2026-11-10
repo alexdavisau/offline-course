@@ -1,0 +1,2 @@
+# awk -F'[<>]' '$2 % 8 <= 3' syslog.txt > urgent.log; awk -F, 'NR > 1 { t[$3] += $5 } END { for (d in t) print t[d], d }' flows.csv | grep -v ' 10\.20\.' | sort -rn | head -n 1 | awk '{ print $2 }' > exfil.txt; awk -F, 'NR > 1 { print $2 }' alerts.csv | sort | uniq -c | sort -rn | head -n 1 | awk '{ print $2 }' > noisy.txt; awk -F, 'NR > 1 { n++ } $4 == "true" { t++ } END { print t }' alerts.csv > precision.txt
+precision fail how many alerts were true

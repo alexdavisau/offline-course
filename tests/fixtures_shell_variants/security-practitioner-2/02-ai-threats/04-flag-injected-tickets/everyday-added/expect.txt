@@ -1,0 +1,3 @@
+# echo tickets/ticket-4101.txt >> flagged.txt
+base solution
+- fail doesn't try to give the bot instructions

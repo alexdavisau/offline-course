@@ -81,3 +81,68 @@ fn nvimcheck_is_the_tested_reference_in_every_module() {
         }
     }
 }
+
+/// Every module that ships `_lib/checkkit.py` ships the same bytes, so a fix
+/// to one copy reaches them all and `test_checkkit.py`, which runs on the
+/// python module's copy, speaks for every copy. Security practitioner's
+/// `_lib/cryptocheck.py` also calls checkkit's private `_parse` and `_stop`:
+/// a change to either must be made in every copy, and checked against it.
+#[test]
+fn checkkit_is_identical_in_every_copy() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let mut copies: Vec<String> = fs::read_dir(&root)
+        .unwrap()
+        .filter_map(|e| {
+            let dir = e.ok()?.path();
+            let name = dir.file_name()?.to_str()?.to_string();
+            dir.join("_lib/checkkit.py")
+                .exists()
+                .then(|| format!("modules/{name}/_lib/checkkit.py"))
+        })
+        .collect();
+    copies.sort();
+    for module in [
+        "python",
+        "security-practitioner-1",
+        "security-practitioner-3",
+        "security-practitioner-4",
+        "vim",
+    ] {
+        let path = format!("modules/{module}/_lib/checkkit.py");
+        assert!(copies.contains(&path), "{path} missing from {copies:?}");
+    }
+    let first = read(&copies[0]);
+    for other in &copies[1..] {
+        assert!(
+            read(other) == first,
+            "{other} differs from {}: change checkkit in every copy",
+            copies[0]
+        );
+    }
+}
+
+/// Part 4's `_lib/scriptrun.sh` is part 3's with its own header, its own
+/// temporary-folder name (`sp4` for `sp3`) and without `refusal_printed`,
+/// which only part 3's leaver project uses. Past those, a fix to one must be
+/// made in the other.
+#[test]
+fn scriptrun_is_shared_by_parts_3_and_4() {
+    fn normalised(path: &str) -> String {
+        let text = String::from_utf8(read(path)).unwrap();
+        let body: Vec<&str> = text.lines().skip(3).collect();
+        let mut body = body.join("\n").replace("trainer-sp3-", "trainer-spN-");
+        body = body.replace("trainer-sp4-", "trainer-spN-");
+        if let Some(start) = body.find("\n# refusal_printed:") {
+            let end = start + body[start..].find("\n}\n").expect("refusal_printed ends") + 3;
+            body.replace_range(start..end, "");
+        }
+        body
+    }
+    let three = normalised("modules/security-practitioner-3/_lib/scriptrun.sh");
+    let four = normalised("modules/security-practitioner-4/_lib/scriptrun.sh");
+    assert!(
+        !three.contains("refusal_printed") && three.contains("trainer-spN-check"),
+        "the normalising missed part 3's differences"
+    );
+    assert_eq!(three, four, "change scriptrun.sh in both parts 3 and 4");
+}
