@@ -14,7 +14,7 @@ hint = "find the largest weight, take that share of 90, then round to a whole qu
 [[check.items]]
 label = "The two domains that together make just over half the exam"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((domains?\s+)?(2(\.0)?(\s+threats(,?\s+vulnerabilities,?\s+and\s+attacks)?)?|two|threats(,?\s+vulnerabilities,?\s+and\s+attacks)?)(\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*|\s*\+\s*|\s+plus\s+)(domain\s+)?(4(\.0)?(\s+(security\s+)?operations)?|four|(security\s+)?operations)|(domains?\s+)?(4(\.0)?(\s+(security\s+)?operations)?|four|(security\s+)?operations)(\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*|\s*\+\s*|\s+plus\s+)(domain\s+)?(2(\.0)?(\s+threats(,?\s+vulnerabilities,?\s+and\s+attacks)?)?|two|threats(,?\s+vulnerabilities,?\s+and\s+attacks)?))(\s*\(\s*51\s*%?\s*\)|\s*[,:=—–-]\s*51\s*%?|\s+(at|making|for|with|is|are|=)\s+51\s*%?|\s+together(\s+(at|making|for|with|is|are|=)\s+51\s*%?)?)?((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((domains?\s+)?(2(\.0)?(\s+threats(,?\s+vulnerabilities,?\s+and\s+attacks)?)?|two|threats(,?\s+vulnerabilities,?\s+and\s+attacks)?)(\s*\(\s*24\s*%\s*\))?(\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*|\s*\+\s*|\s+plus\s+)(domain\s+)?(4(\.0)?(\s+(security\s+)?operations)?|four|(security\s+)?operations)(\s*\(\s*27\s*%\s*\))?|(domains?\s+)?(4(\.0)?(\s+(security\s+)?operations)?|four|(security\s+)?operations)(\s*\(\s*27\s*%\s*\))?(\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*|\s*\+\s*|\s+plus\s+)(domain\s+)?(2(\.0)?(\s+threats(,?\s+vulnerabilities,?\s+and\s+attacks)?)?|two|threats(,?\s+vulnerabilities,?\s+and\s+attacks)?)(\s*\(\s*24\s*%\s*\))?)(\s*\(\s*51\s*%?\s*\)|\s*\(\s*24\s*%?\s*\+\s*27\s*%?\s*=\s*51\s*%?\s*\)|\s*[,:=—–-]\s*51\s*%?|(\s*,)?\s+(at|making|for|with|is|are|=)\s+51\s*%?|(\s*,)?\s+together((\s+(at|making|for|with|is|are|=))?\s+51\s*%?)?)?((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "add the weights two at a time. Only one pair passes 50%."
 +++
 # Domains and weights
@@ -60,7 +60,7 @@ For box 2, try the pairs with the biggest weights first.
 | Box | Passes |
 |---|---|
 | Heaviest domain | 24, about 24, 24 questions |
-| Two domains | 2 and 4, 2.0 and 4.0, 4 and 2, 2 & 4, 2 + 4, domains 2 and 4, threats and operations, 2.0 Threats, Vulnerabilities, and Attacks and 4.0 Security Operations, 2 and 4 (51%), and a reason after because |
+| Two domains | 2 and 4, 2.0 and 4.0, 4 and 2, 2 & 4, 2 + 4, domains 2 and 4, threats and operations, 2.0 Threats, Vulnerabilities, and Attacks and 4.0 Security Operations, 2 and 4 (51%), 2.0 (24%) and 4.0 (27%), 2 and 4 (24% + 27% = 51%), 2 and 4, together 51%, and a reason after because |
 
 Heaviest domain: 4.0 Security Operations, 27%. 27% × 90 = 24.3, so about **24** questions.
 

@@ -252,7 +252,7 @@ why = "It would help, but these sites don't offer it."
 
 [[check.items]]
 label = "Item 11"
-question = """Every night a hospital's automation compares each server's settings with its approved baseline, puts back any that changed, and logs what it reset. Before this, drift was found only at the yearly audit.
+question = """A hospital's automation runs at 2 am daily. It compares every host's configuration with the signed-off build, reverts anything that differs, and logs each revert. Before this, drift was found only at the yearly audit.
 
 Which intended outcome does it show MOST directly?"""
 hint = "what does the job make true every morning? (See Automation and orchestration.)"

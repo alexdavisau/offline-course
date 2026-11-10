@@ -79,7 +79,7 @@ why = "A SOW describes one job under existing terms; there's no job yet."
 
 [[check.items]]
 label = "Item 4"
-question = """An insurer hires a firm to see whether its testers can get past reception, the badge doors and the night guard to reach the server room. The insurer gives them the building's floor plans.
+question = """An insurer hires a firm to see whether its testers can get past reception, the badge doors and the night guard to reach the server room. The insurer briefs them fully first: floor plans, door and alarm layouts, and the guards' rota.
 
 Which test is it?"""
 hint = "two questions: what are they testing, and what do they start with? (See Audits, testing and awareness.)"
@@ -87,11 +87,11 @@ hint = "two questions: what are they testing, and what do they start with? (See 
 [[check.items.options]]
 text = "a physical penetration test, in a known environment"
 correct = true
-why = "Getting past doors, badges and guards is physical testing, and floor plans from the client make it a known environment. Taught in Pen test environments (Audits, testing and awareness)."
+why = "Getting past doors, badges and guards is physical testing, and a full briefing from the client makes it a known environment. Taught in Pen test environments (Audits, testing and awareness)."
 
 [[check.items.options]]
 text = "a physical penetration test, in an unknown environment"
-why = "The insurer handed over its floor plans, so the testers start with inside details."
+why = "The insurer briefed them fully, so they start with every inside detail."
 
 [[check.items.options]]
 text = "a behavioural test of the reception staff"
@@ -200,27 +200,27 @@ why = "Nothing points to a flaw in the service; the data was put somewhere nobod
 
 [[check.items]]
 label = "Item 9"
-question = """A charity's donation form has a box, already ticked, saying the charity may share donors' details with partner charities. A privacy adviser says that isn't valid consent.
+question = """A hotel's booking server keeps card numbers encrypted on its disk, and sends them to the bank over TLS. Attackers install malware that copies each card number out of the running booking software while a payment is processed.
 
-What should the form do instead?"""
-hint = "who made the choice, as the form stands? (See Third parties and compliance.)"
-
-[[check.items.options]]
-text = "keep it ticked, with an unsubscribe link later on"
-why = "That's opting out after the details are shared; the sharing needs a choice first."
+Which state of the data did the hotel's controls leave unprotected?"""
+hint = "where was each card number at the moment it was copied? (See Protecting data.)"
 
 [[check.items.options]]
-text = "leave the box empty, so each donor must opt in"
+text = "at rest, as the disk encryption has failed"
+why = "The disk encryption held; the numbers were copied from the running software, not the disk."
+
+[[check.items.options]]
+text = "in use, decrypted while being worked on"
 correct = true
-why = "Consent must be the person's own choice: an empty box each donor ticks is opt-in. Taught in Privacy rights (Third parties and compliance)."
+why = "While software works on data it holds it decrypted in memory: the data is in use, and disk encryption and TLS don't cover that state. Taught in Data types and states (Protecting data)."
 
 [[check.items.options]]
-text = "remove the box and share with every partner"
-why = "That drops the choice altogether."
+text = "in transit, as TLS doesn't protect card payments"
+why = "TLS protects the numbers on their way to the bank; they were taken before they were sent."
 
 [[check.items.options]]
-text = "keep it ticked, but explain it in the terms"
-why = "Explaining it in the terms still leaves the choice made for them."
+text = "structured, as card numbers have fixed fields"
+why = "Structured is a type of data, not a state; the question asks where the data was."
 
 [[check.items]]
 label = "Item 10"
@@ -239,7 +239,7 @@ why = "SPF lists the servers that may send mail; it says nothing about logos."
 
 [[check.items.options]]
 text = "a DMARC change from reject to quarantine"
-why = "Weakening DMARC wouldn't add a logo, and BIMI needs DMARC enforced."
+why = "Moving to quarantine wouldn't add a logo; DMARC is already enforced, and BIMI is what shows one."
 
 [[check.items.options]]
 text = "a BIMI record, which names where its logo is"
@@ -250,7 +250,7 @@ why = "BIMI shows a brand's logo in the inbox, and only for a domain whose DMARC
 
 ## Concept
 
-Ten practice items in the exam's style: four on **Security Program Management and Oversight** (domain 5.0), then six mixed, from all the domains, as the real exam mixes them.
+Ten practice items in the exam's style: four on **Security Program Management and Oversight** (domain 5.0), then six mixed, from across the other four domains, as the real exam mixes them.
 
 Written fresh for this course, they aren't real exam questions, and this isn't a timed mock exam. Each option's line names the lesson that taught it.
 
@@ -284,5 +284,5 @@ Practice in the exam's style, not a mock exam. Ten items, checked on their own; 
 | 6 | 1.2 | Impact analysis (Controls and change) |
 | 7 | 2.5 | Credential attacks (Reading the signs) |
 | 8 | 2.4 | Old, unmanaged and unapproved (Weaknesses and attack surfaces) |
-| 9 | 5.4 | Privacy rights (Third parties and compliance) |
+| 9 | 3.3 | Data types and states (Protecting data) |
 | 10 | 4.1 | Email authentication (Protecting apps and email) |

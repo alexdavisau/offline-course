@@ -20,19 +20,19 @@ hint = "one VPN sign-in doesn't look like Kelvin Bay's usual ones. Which?"
 [[check.items]]
 label = "The account the attacker used"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?((user|account|vpn\s+account|kelvin\s+bay(['’]s)?\s+account)\s+)?kb[-_\s]?mreid(\s+account)?(\s*\(\s*kelvin\s+bay\s*\))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?((user|account|vpn\s+account|kelvin\s+bay(['’]s)?\s+account)(\s*,\s*|\s+))?kb[-_\s]?mreid(['’]s(\s+vpn)?\s+account|\s+account)?(\s*\(\s*kelvin\s+bay\s*\))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "the same name runs through all three logs."
 
 [[check.items]]
 label = "When the account gained admin rights, Larkspur time"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((at\s+)?((2026-11-03|3\s+nov(ember)?(\s+2026)?|nov(ember)?\s+3(rd)?(,?\s+2026)?|tuesday(\s+3\s+nov(ember)?)?|tue)(\s*t\s*|\s+at\s+|,\s*|\s+))?0?1[:.]16([:.]45)?(\s*a\.?m\.?)?(\s*\(?\s*\+11(:?00)?\s*\)?|\s+aedt)?(\s+(on\s+)?(2026-11-03|3\s+nov(ember)?(\s+2026)?|nov(ember)?\s+3(rd)?(,?\s+2026)?|tuesday(\s+3\s+nov(ember)?)?|tue))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((at\s+)?((2026-10-13|13\s+oct(ober)?(\s+2026)?|oct(ober)?\s+13(th)?(,?\s+2026)?|tuesday(\s+13\s+oct(ober)?)?|tue)(\s*t\s*|\s+at\s+|,\s*|\s+))?0?1[:.]16([:.]45)?(\s*a\.?m\.?)?(\s*\(?\s*\+11(:?00)?\s*\)?|\s+aedt|\s+larkspur\s+time)?(\s+(on\s+)?(2026-10-13|13\s+oct(ober)?(\s+2026)?|oct(ober)?\s+13(th)?(,?\s+2026)?|tuesday(\s+13\s+oct(ober)?)?|tue))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "the directory log, not the VPN or file server log."
 
 [[check.items]]
 label = "The FIRST containment step"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((((disabl(e|ing)|lock(ing)?(\s+out)?|suspend(ing)?|deactivat(e|ing)|block(ing)?)\s+((the\s+)?kb[-_\s]?mreid(\s+(vpn\s+)?account)?|(the\s+|its\s+|their\s+)?(kelvin\s+bay(['’]s)?\s+)?(vpn\s+)?account(\s+kb[-_\s]?mreid)?|it|them)(\s+out)?)|((end(ing)?|kill(ing)?|terminat(e|ing)|cut(ting)?(\s+off)?|drop(ping)?|clos(e|ing)|disconnect(ing)?|revok(e|ing))\s+(the\s+|its\s+|their\s+|kb[-_\s]?mreid(['’]s)?\s+)?((vpn|active|live|open|current|attacker['’]?s)\s+)*(sessions?|connections?|access)(\s+(of|for|from)\s+kb[-_\s]?mreid)?|disconnect(ing)?\s+(the\s+)?(kb[-_\s]?mreid|account|user|attacker)))((\s*,\s*|\s+)(and\s+|then\s+|and\s+then\s+)?(((disabl(e|ing)|lock(ing)?(\s+out)?|suspend(ing)?|deactivat(e|ing)|block(ing)?)\s+((the\s+)?kb[-_\s]?mreid(\s+(vpn\s+)?account)?|(the\s+|its\s+|their\s+)?(kelvin\s+bay(['’]s)?\s+)?(vpn\s+)?account(\s+kb[-_\s]?mreid)?|it|them)(\s+out)?)|((end(ing)?|kill(ing)?|terminat(e|ing)|cut(ting)?(\s+off)?|drop(ping)?|clos(e|ing)|disconnect(ing)?|revok(e|ing))\s+(the\s+|its\s+|their\s+|kb[-_\s]?mreid(['’]s)?\s+)?((vpn|active|live|open|current|attacker['’]?s)\s+)*(sessions?|connections?|access)(\s+(of|for|from)\s+kb[-_\s]?mreid)?|disconnect(ing)?\s+(the\s+)?(kb[-_\s]?mreid|account|user|attacker))))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((((disabl(e|ing)|lock(ing)?(\s+out)?|suspend(ing)?|deactivat(e|ing)|block(ing)?)\s+((the\s+)?kb[-_\s]?mreid(['’]s)?(\s+(vpn\s+)?account)?|(the\s+|its\s+|their\s+)?(kelvin\s+bay(['’]s)?\s+)?(vpn\s+)?account(\s+kb[-_\s]?mreid)?|(the\s+)?(vendor|user)(\s+account)?(\s+kb[-_\s]?mreid)?|it|them)(\s+out)?)|((end(ing)?|kill(ing)?|terminat(e|ing)|cut(ting)?(\s+off)?|drop(ping)?|clos(e|ing)|disconnect(ing)?|revok(e|ing))\s+(the\s+|its\s+|their\s+|kb[-_\s]?mreid(['’]s)?\s+)?((vpn|active|live|open|current|attacker['’]?s)\s+)*(sessions?|connections?|access)(\s+(of|for|from)\s+kb[-_\s]?mreid)?|disconnect(ing)?\s+(the\s+)?(kb[-_\s]?mreid|account|user|attacker)(\s+from\s+the\s+vpn)?|kick(ing)?\s+(them|it|kb[-_\s]?mreid|the\s+attacker)\s+(off|out)(\s+(of\s+)?the\s+vpn)?))((\s*,\s*|\s+)(and\s+|then\s+|and\s+then\s+)?((((disabl(e|ing)|lock(ing)?(\s+out)?|suspend(ing)?|deactivat(e|ing)|block(ing)?)\s+((the\s+)?kb[-_\s]?mreid(['’]s)?(\s+(vpn\s+)?account)?|(the\s+|its\s+|their\s+)?(kelvin\s+bay(['’]s)?\s+)?(vpn\s+)?account(\s+kb[-_\s]?mreid)?|(the\s+)?(vendor|user)(\s+account)?(\s+kb[-_\s]?mreid)?|it|them)(\s+out)?)|((end(ing)?|kill(ing)?|terminat(e|ing)|cut(ting)?(\s+off)?|drop(ping)?|clos(e|ing)|disconnect(ing)?|revok(e|ing))\s+(the\s+|its\s+|their\s+|kb[-_\s]?mreid(['’]s)?\s+)?((vpn|active|live|open|current|attacker['’]?s)\s+)*(sessions?|connections?|access)(\s+(of|for|from)\s+kb[-_\s]?mreid)?|disconnect(ing)?\s+(the\s+)?(kb[-_\s]?mreid|account|user|attacker)(\s+from\s+the\s+vpn)?|kick(ing)?\s+(them|it|kb[-_\s]?mreid|the\s+attacker)\s+(off|out)(\s+(of\s+)?the\s+vpn)?))|((reset(ting)?|chang(e|ing))\s+(the\s+|its\s+|their\s+|kb[-_\s]?mreid['’]?s\s+)?(vpn\s+)?(password|credentials?)|remov(e|ing)\s+(it|them|kb[-_\s]?mreid)\s+from\s+(the\s+)?it-admins(\s+group)?)))?|((reset(ting)?|chang(e|ing))\s+(the\s+|its\s+|their\s+|kb[-_\s]?mreid['’]?s\s+)?(vpn\s+)?(password|credentials?)|remov(e|ing)\s+(it|them|kb[-_\s]?mreid)\s+from\s+(the\s+)?it-admins(\s+group)?)(\s*,\s*|\s+)(and\s+|then\s+|and\s+then\s+)?(((disabl(e|ing)|lock(ing)?(\s+out)?|suspend(ing)?|deactivat(e|ing)|block(ing)?)\s+((the\s+)?kb[-_\s]?mreid(['’]s)?(\s+(vpn\s+)?account)?|(the\s+|its\s+|their\s+)?(kelvin\s+bay(['’]s)?\s+)?(vpn\s+)?account(\s+kb[-_\s]?mreid)?|(the\s+)?(vendor|user)(\s+account)?(\s+kb[-_\s]?mreid)?|it|them)(\s+out)?)|((end(ing)?|kill(ing)?|terminat(e|ing)|cut(ting)?(\s+off)?|drop(ping)?|clos(e|ing)|disconnect(ing)?|revok(e|ing))\s+(the\s+|its\s+|their\s+|kb[-_\s]?mreid(['’]s)?\s+)?((vpn|active|live|open|current|attacker['’]?s)\s+)*(sessions?|connections?|access)(\s+(of|for|from)\s+kb[-_\s]?mreid)?|disconnect(ing)?\s+(the\s+)?(kb[-_\s]?mreid|account|user|attacker)(\s+from\s+the\s+vpn)?|kick(ing)?\s+(them|it|kb[-_\s]?mreid|the\s+attacker)\s+(off|out)(\s+(of\s+)?the\s+vpn)?)))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "the attacker is still connected. What stops them using the account at all, right now?"
 +++
 # A log PBQ
@@ -54,33 +54,33 @@ The odd line is the 02:00 sign-in. Containment first: **disable the account**, s
 
 ## Try it
 
-Tuesday 3 November, 07:40. Tom asks you to read three logs. Kelvin Bay, Larkspur's on-call vendor, has one VPN account, `kb-mreid`, for its monitoring server; it has never held admin rights. All times are Larkspur time (+11:00).
+Tom has built you a practice PBQ from last month's drill, run during Kelvin Bay's pilot, in which a hired tester played an attacker. Kelvin Bay, Larkspur's on-call vendor, has one VPN account, `kb-mreid`, for its monitoring server; it has never held admin rights. Read the logs as if it's 07:40 on the drill's Tuesday, 13 October. All times are Larkspur time (+11:00).
 
 ```
 vpn.log
-2026-11-02 13:05:11 login kb-mreid
+2026-10-12 13:05:11 login kb-mreid
   from 198.51.100.17
-2026-11-02 13:47:40 logout kb-mreid
-2026-11-03 01:12:09 login kb-mreid
+2026-10-12 13:47:40 logout kb-mreid
+2026-10-13 01:12:09 login kb-mreid
   from 203.0.113.91
-2026-11-03 07:40:02 kb-mreid
+2026-10-13 07:40:02 kb-mreid
   still connected
 ```
 
 ```
 dir.log
-2026-11-02 09:14:02 swhitlock
+2026-10-12 09:14:02 swhitlock
   add ltran to drivers
   ticket HD-5512
-2026-11-03 01:16:45 kb-mreid
+2026-10-13 01:16:45 kb-mreid
   add kb-mreid to it-admins
 ```
 
 ```
 fs.log
-2026-11-03 01:24:02 login kb-mreid
+2026-10-13 01:24:02 login kb-mreid
   groups: it-admins
-2026-11-03 01:25:13 task created
+2026-10-13 01:25:13 task created
   "sync7" by kb-mreid
 ```
 
@@ -96,9 +96,9 @@ Monday's lines are the decoys: a ticket, a working afternoon, an address Kelvin 
 |---|---|
 | Attack | privilege escalation, vertical privilege escalation, escalation of privilege, elevation of privilege, privesc, privilege escalation by adding itself to it-admins |
 | Address | 203.0.113.91, from 203.0.113.91, the address 203.0.113.91 |
-| Account | kb-mreid, the kb-mreid account, user kb-mreid |
-| Time | 01:16:45, 1:16:45, 01:16, 1:16 am, 2026-11-03T01:16:45, 01:16:45 on 3 November, 01:16:45 +11:00 |
-| Containment | disable the account, disable kb-mreid, lock kb-mreid out, end its VPN session, kill the session, disconnect kb-mreid, revoke its access, and both together |
+| Account | kb-mreid, the kb-mreid account, kb-mreid's account, user kb-mreid, Kelvin Bay's account, kb-mreid |
+| Time | 01:16:45, 1:16:45, 01:16, 1:16 am, 2026-10-13T01:16:45, 01:16:45 on 13 October, 01:16:45 +11:00, 01:16:45 Larkspur time |
+| Containment | disable the account, disable kb-mreid, disable kb-mreid's account, disable the vendor account, lock kb-mreid out, end its VPN session, kill the session, disconnect kb-mreid from the VPN, kick them off the VPN, revoke its access, both together, and either with a password reset or the removal from it-admins |
 
 Each box also passes a reason after because, since or as (the reason isn't marked).
 
@@ -110,4 +110,4 @@ Account: **kb-mreid**. `swhitlock` and `ltran` fail: Monday's change has a ticke
 
 Time: **01:16:45** on Tuesday, in `dir.log`. 01:12 fails (the sign-in), as do 01:24 and 01:25 (using the rights), 09:14 and 13:05 (Monday's decoys) and 1:16 pm.
 
-Containment: the attacker is still connected at 07:40, so **disable the account** or **end its VPN session** first. Removing `kb-mreid` from `it-admins` fails: the attacker keeps a live session with Kelvin Bay's access. Resetting the password fails too: the open session goes on. Blocking 203.0.113.91 fails: the attacker can come back from another address. Isolating the file server leaves the account free elsewhere. Deleting `sync7` is eradication, and restoring or rebuilding the file server is recovery: both come after containment.
+Containment: the attacker is still connected at 07:40, so **disable the account** or **end its VPN session** first. Removing `kb-mreid` from `it-admins` alone fails: the attacker keeps a live session with Kelvin Bay's access. Resetting the password alone fails: the open session goes on (alongside disabling the account or ending the session, it passes). Blocking 203.0.113.91 fails: the attacker can come back from another address. Isolating the file server leaves the account free elsewhere. Deleting `sync7` is eradication, and restoring or rebuilding the file server is recovery: both come after containment.

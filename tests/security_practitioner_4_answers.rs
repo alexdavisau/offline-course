@@ -104,10 +104,18 @@ fn part_4_correct_option_is_never_the_longest() {
 /// picking the shortest option doesn't pay either. Incidents and
 /// investigations: 1 of 24; Governance and risk: 2 of 15; Third parties
 /// and compliance: 1 of 21; Audits, testing and awareness: 1 of 21; Ready
-/// for the exam: 8 of 58.
+/// for the exam: 9 of 58.
 #[test]
 fn part_4_correct_option_is_rarely_the_shortest() {
     sp_choice::assert_rarely_shortest(&module(), 5);
+}
+
+/// Ready for the exam's practice sets are each built to the same limit:
+/// scenario-questions 1 of 4, round-one 2 of 10, round-two 2 of 12,
+/// round-three 2 of 10, after-you-pass 0 of 1, final-practice 2 of 21.
+#[test]
+fn ready_for_the_exam_correct_option_is_rarely_the_shortest_per_set() {
+    sp_choice::assert_rarely_shortest_per_lesson(&module(), "05-ready-for-the-exam", 6);
 }
 
 /// the-quiet-weekend's final question: the way in was vpn-bne, the depot's
@@ -1988,6 +1996,10 @@ fn domains_and_weights_pair() {
             "two and four",
             "It's 2 and 4.",
             "2 and 4 because 24 + 27 = 51",
+            "2.0 (24%) and 4.0 (27%)",
+            "2 and 4 (24% + 27% = 51%)",
+            "2 and 4, together 51%",
+            "2.0 and 4.0, at 51%",
         ],
         &[
             "1 and 4",
@@ -2002,6 +2014,8 @@ fn domains_and_weights_pair() {
             "security and threats",
             "24",
             "2 and 4 (50%)",
+            "2 and 4 (24% + 27% = 50%)",
+            "2 (24%)",
             "",
         ],
     );
@@ -2037,6 +2051,11 @@ fn pbq_firewall_web_pages() {
         "pass 443",
         "It's allow 443",
         "allow 443 because the pages are HTTPS",
+        "Allow HTTPS 443",
+        "allow 443 (https)",
+        "allow HTTPS (443)",
+        "permit 443/https",
+        "allow https/443",
     ];
     let fail = [
         "deny 443",
@@ -2051,6 +2070,13 @@ fn pbq_firewall_web_pages() {
         "allow 443, deny 22",
         "block 443",
         "any allow",
+        "allow ssh 443",
+        "allow https 8443",
+        "allow dns 443",
+        "allow https (22)",
+        "allow any 443",
+        "allow 4430",
+        "allow 1443",
         "",
     ];
     firewall_box(0, &pass, &fail);
@@ -2072,6 +2098,10 @@ fn pbq_firewall_dispatch_pages() {
             "reject port 443",
             "blocked 443",
             "deny 443 because dispatch is in office",
+            "block https 443",
+            "deny HTTPS (443)",
+            "deny 443 from dispatch",
+            "deny 443 from the dispatch PC",
         ],
         &[
             "allow 443",
@@ -2081,6 +2111,8 @@ fn pbq_firewall_dispatch_pages() {
             "443",
             "deny 22",
             "deny all",
+            "deny ssh 443",
+            "deny 443 from office",
             "",
         ],
     );
@@ -2106,6 +2138,8 @@ fn pbq_firewall_dispatch_feed() {
             "allow 8080",
             "allow any",
             "allow 443 and 8443",
+            "allow https 8443",
+            "allow 8443 (https)",
             "",
         ],
     );
@@ -2123,6 +2157,9 @@ fn pbq_firewall_admin_ssh() {
             "permit tcp/22",
             "22 allow",
             "allow port 22",
+            "allow SSH 22",
+            "allow ssh (22)",
+            "permit 22/ssh",
         ],
         &[
             "allow 23",
@@ -2130,6 +2167,9 @@ fn pbq_firewall_admin_ssh() {
             "allow any",
             "allow 443",
             "allow 3389",
+            "allow ssh 443",
+            "allow ssh 23",
+            "allow https 22",
             "",
         ],
     );
@@ -2148,6 +2188,10 @@ fn pbq_firewall_dns() {
             "53 allow",
             "allow tcp/udp 53",
             "allow 53/udp",
+            "allow DNS (53)",
+            "allow dns 53",
+            "allow tcp and udp 53",
+            "allow 53 tcp and udp",
         ],
         &[
             "allow 5353",
@@ -2155,6 +2199,8 @@ fn pbq_firewall_dns() {
             "allow any",
             "allow 443",
             "allow 853",
+            "allow dns 853",
+            "allow https 53",
             "",
         ],
     );
@@ -2245,6 +2291,8 @@ fn pbq_logs_account() {
             "kb-mreid (Kelvin Bay)",
             "the Kelvin Bay account kb-mreid",
             "kb-mreid because it added itself",
+            "kb-mreid's account",
+            "Kelvin Bay's account, kb-mreid",
         ],
         &[
             "swhitlock",
@@ -2253,13 +2301,14 @@ fn pbq_logs_account() {
             "mreid",
             "kb-mreid and swhitlock",
             "Kelvin Bay",
+            "kb-mreid's",
             "",
         ],
     );
 }
 
-/// Box 4: 01:16:45 on Tuesday, in dir.log, with or without seconds, the
-/// date, am or the offset. The sign-in, the file server's lines, Monday's
+/// Box 4: 01:16:45 on Tuesday 13 October (the drill), in dir.log, with or
+/// without seconds, the date, am, the offset or "Larkspur time". The sign-in, the file server's lines, Monday's
 /// decoys, pm and the wrong day fail.
 #[test]
 fn pbq_logs_time() {
@@ -2275,15 +2324,17 @@ fn pbq_logs_time() {
             "1:16 am",
             "1.16am",
             "at 01:16:45",
-            "01:16:45 on 3 November",
-            "2026-11-03T01:16:45",
-            "2026-11-03 01:16:45",
+            "01:16:45 on 13 October",
+            "2026-10-13T01:16:45",
+            "2026-10-13 01:16:45",
             "01:16:45 +11:00",
             "01:16:45 (+11:00)",
             "Tuesday at 1:16 am",
-            "3 November at 01:16",
+            "13 October at 01:16",
             "01:16:45 AEDT",
             "01:16 because the dir log shows it",
+            "01:16:45 Larkspur time",
+            "Tuesday 13 October at 1:16 am",
         ],
         &[
             "01:12",
@@ -2294,8 +2345,9 @@ fn pbq_logs_time() {
             "13:05",
             "1:16 pm",
             "13:16",
-            "01:16 on 2 November",
-            "2026-11-02 01:16:45",
+            "01:16 on 12 October",
+            "01:16:45 on 3 November",
+            "2026-10-12 01:16:45",
             "01:17",
             "1:16:46",
             "",
@@ -2304,9 +2356,9 @@ fn pbq_logs_time() {
 }
 
 /// Box 5: the attacker is still connected, so disable the account or end
-/// its VPN session, or both. Removing the group, resetting the password,
-/// blocking the address and isolating the file server leave the attacker
-/// in; deleting sync7 is eradication, and restoring or rebuilding is
+/// its VPN session, or both, alone or with a password reset or the group's
+/// removal. Removing the group or resetting the password alone, blocking
+/// the address and isolating the file server leave the attacker in; deleting sync7 is eradication, and restoring or rebuilding is
 /// recovery.
 #[test]
 fn pbq_logs_containment() {
@@ -2334,6 +2386,16 @@ fn pbq_logs_containment() {
             "cut off the VPN session",
             "disable the Kelvin Bay account",
             "disable kb-mreid because an attacker is using it",
+            "reset the password and end the session",
+            "disable the account and reset the password",
+            "end the session and reset the password",
+            "reset its password, then disable the account",
+            "disable the account and remove it from it-admins",
+            "disable kb-mreid's account",
+            "disable the vendor account",
+            "disable the user kb-mreid",
+            "disconnect kb-mreid from the VPN",
+            "kick them off the VPN",
         ],
         &[
             "remove kb-mreid from it-admins",
@@ -2351,6 +2413,9 @@ fn pbq_logs_containment() {
             "end",
             "monitor the account",
             "disable sync7",
+            "reset the password and remove it from it-admins",
+            "change the password",
+            "end the session and rebuild fs-01",
             "",
         ],
     );

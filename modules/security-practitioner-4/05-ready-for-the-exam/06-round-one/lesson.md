@@ -119,7 +119,7 @@ why = "Dissemination hands finished intelligence to those who need it, and nothi
 [[check.items.options]]
 text = "direction, setting what the team needs to know"
 correct = true
-why = "Agreeing what the intelligence must answer, before anything is collected, is direction, the step each round starts from. Taught in Sources of threat intelligence (Threats and where they come from)."
+why = "Agreeing what the intelligence must answer, before anything is collected, is direction, the step each round starts from. The objective prints only 'Life cycle'; this is the usual reading of it. Taught in Sources of threat intelligence (Threats and where they come from)."
 
 [[check.items.options]]
 text = "feedback, hearing how useful past reports were"
@@ -266,9 +266,9 @@ Work each one the same way: find the key word, strike out the plainly wrong, and
 
 ## Example
 
-A bakery's alarm company puts a sticker on its front window saying the shop is monitored. Which type of control is the sticker?
+A café owner finds the shop's Wi-Fi password posted in an online review. What should she do **FIRST**?
 
-It stops nothing and records nothing; it puts people off. That's **deterrent**.
+Change it. Everything else, such as finding who posted it, can wait until the password stops working for strangers.
 
 ## Try it
 

@@ -5,7 +5,7 @@
 //! keys pinned and spread within one of even in each chapter and over the
 //! part, the right option never strictly the longest (in part 4, never
 //! tied for it either), and strictly the shortest in at most a third of
-//! each chapter's items.
+//! each chapter's items (and, for chapters built to it, each set's).
 //!
 //! The including test names it `sp_choice`
 //! (`#[path = "support/sp_choice.rs"] mod sp_choice;`).
@@ -242,4 +242,45 @@ pub fn assert_rarely_shortest(m: &Module, chapters: usize) {
             items / 3
         );
     }
+}
+
+/// The same rule set by set: in each choice lesson of `chapter`, the right
+/// option is strictly the shortest in at most a third of its items (rounded
+/// down). Used where every lesson is a practice set built to that limit.
+/// `lessons` is how many choice lessons the chapter has.
+pub fn assert_rarely_shortest_per_lesson(m: &Module, chapter: &str, lessons: usize) {
+    let mut seen = 0;
+    for l in m.lessons().filter(|l| l.chapter_dir == chapter) {
+        let CheckSpec::Choice { items } = &l.check else {
+            continue;
+        };
+        let shortest = items
+            .iter()
+            .filter(|item| {
+                let len = |o: &&ChoiceOption| o.text.chars().count();
+                let right = item
+                    .options
+                    .iter()
+                    .filter(|o| o.correct)
+                    .map(|o| len(&o))
+                    .max();
+                let wrong = item
+                    .options
+                    .iter()
+                    .filter(|o| !o.correct)
+                    .map(|o| len(&o))
+                    .min();
+                right < wrong
+            })
+            .count();
+        assert!(
+            shortest <= items.len() / 3,
+            "{}: the right option is the shortest in {shortest} of {} items (at most {})",
+            l.lesson_dir,
+            items.len(),
+            items.len() / 3
+        );
+        seen += 1;
+    }
+    assert_eq!(seen, lessons);
 }

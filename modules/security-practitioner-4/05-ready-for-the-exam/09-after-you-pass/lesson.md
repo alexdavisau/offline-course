@@ -35,7 +35,7 @@ A Security+ pass doesn't last for ever. The certification is valid for a set per
 
 The exact period, the credits needed and any fee aren't verified for this course, so this lesson states none of them. Check [comptia.org](https://www.comptia.org) before you book, and again once you've passed.
 
-The next rung on this course's ladder is **Defensive analyst** (CySA+), a planned course: reading the signs at a security operations centre's depth, from the alerts and logs you met here.
+The next rung on this course's ladder is **Defensive analyst**, a planned course: reading the signs at a security operations centre's depth, from the alerts and logs you met here.
 
 ## Example
 

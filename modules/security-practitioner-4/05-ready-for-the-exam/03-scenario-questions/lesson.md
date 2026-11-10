@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """On his way home on Monday, Ben leaves his work laptop on a train. It holds a spreadsheet of Hollin's delivery addresses. He realises at his stop.
+question = """On his way home on Monday, Ben leaves his work laptop on a train. It holds a spreadsheet of the patients Hollin delivers medicines to at home: names, addresses and medicines. He realises at his stop.
 
 What should Ben do FIRST?"""
 hint = "FIRST: which of these can Ben himself do, and which can't wait for anything else?"
@@ -75,7 +75,7 @@ why = "Tom can keep trying, but the laptop hasn't come online, and the wipe isn'
 [[check.items.options]]
 text = "work out whether the loss must be notified"
 correct = true
-why = "Unencrypted health-related addresses are out of Larkspur's control, so Rosa must assess whether the loss is a notifiable breach, within the scheme's time limit. MOST ranks the true options for the person and the facts given."
+why = "Patients' names, addresses and medicines, unencrypted, are personal health information out of Larkspur's control, so Rosa must assess whether the loss is a notifiable breach, within the scheme's time limit. MOST ranks the true options for the person and the facts given."
 
 [[check.items]]
 label = "Item 4"
