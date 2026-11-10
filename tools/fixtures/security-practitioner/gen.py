@@ -2784,7 +2784,7 @@ CH18 = P4 + "/01-incidents-and-investigations"
 EVIDENCE = CH18 + "/06-hash-the-evidence"
 TIMELINE = CH18 + "/09-build-a-timeline"
 
-# The evidence Sam collected from bkg-02 on Wednesday 28 October, in
+# The evidence Sam collected from bkg-02 on Saturday 31 October, in
 # custody.txt's order. The second is the one changed since: one time in it
 # was edited, 23:14 to 23:41, so its size is the same.
 EVIDENCE_FILES = ["firewall-rules.txt", "proxy.log", "bkg-02 processes.txt"]

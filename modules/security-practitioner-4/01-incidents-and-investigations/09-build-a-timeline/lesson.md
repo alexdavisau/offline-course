@@ -17,7 +17,7 @@ cmd = ["sh", "-c", "bash timeline.sh bpatel"]
 
 A **timeline** merges several logs into one order of events. When every line starts with an ISO 8601 time in the same offset, such as `+11:00`, sorting the lines as text sorts them by time. A log kept in another zone (`+10:00`) must be converted to that offset first, or its events land in the wrong place.
 
-Logs put the user in different fields. `grep mlee` also matches `mlee2`, and `grep -w mlee` still matches `/staff/mlee` in a web address. awk compares one whole field: `awk '$3 == "mlee"'`, or `awk -v u="$1" '$3 == u'` for a script's argument.
+Logs put the user in different fields, so **log parsing** picks out the one you need. `grep mlee` also matches `mlee2`, and `grep -w mlee` still matches `/staff/mlee` in a web address. awk compares one whole field: `awk '$3 == "mlee"'`, or `awk -v u="$1" '$3 == u'` for a script's argument.
 
 Braces run several commands as one, so a single `sort` orders all their output:
 

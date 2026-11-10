@@ -88,7 +88,7 @@ Other sources:
 - **NetFlow/IPFIX**: who talked to whom, when, on which port, how many bytes; no content, so kept for months.
 - **Packet captures**: the content itself, but heavy, so kept briefly.
 - **Surveillance footage**: who was really there.
-- Scans, automated reports and dashboards.
+- **Security tools**' own alerts and logs, scans, automated reports and dashboards.
 
 Each **stakeholder** brings what others can't: **HR** for staff conduct, **legal** for the law and evidence, **accounts** for money and the bank.
 

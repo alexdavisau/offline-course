@@ -85,7 +85,7 @@ This part assumes Security practitioner, parts 1 to 3. **Responding to an incide
 
 1. **Preparation**: playbooks, roles, training and testing.
 2. **Identification**: an alert, or an internal or external **advisory**, shows something's wrong.
-3. **Investigation**: what happened, how far it reaches, and how.
+3. **Investigation**: what happened, how far it reaches, and how, worked out by **digital forensics** on the evidence.
 4. **Containment**: cut it off (**quarantine**), keeping the evidence.
 5. **Negotiation**: any contact with the attacker, decided with legal advice.
 6. **Eradication** removes the cause (rebuild, patch, reset passwords); **recovery** brings the service back and watches it.

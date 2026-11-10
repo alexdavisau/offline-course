@@ -200,14 +200,14 @@ why = "Nothing points to a flaw in the service; the data was put somewhere nobod
 
 [[check.items]]
 label = "Item 9"
-question = """A hotel's booking server keeps card numbers encrypted on its disk, and sends them to the bank over TLS. Attackers install malware that copies each card number out of the running booking software while a payment is processed.
+question = """A physiotherapy clinic keeps patient notes encrypted on its file server's disk, and sends them to the physios' PCs over TLS. Malware on one PC copies each patient's notes out of the running editor while a physio has them open.
 
-Which state of the data did the hotel's controls leave unprotected?"""
-hint = "where was each card number at the moment it was copied? (See Protecting data.)"
+Which state of the data did the clinic's controls leave unprotected?"""
+hint = "where were the notes at the moment they were copied? (See Protecting data.)"
 
 [[check.items.options]]
 text = "at rest, as the disk encryption has failed"
-why = "The disk encryption held; the numbers were copied from the running software, not the disk."
+why = "The disk encryption held; the notes were copied from the running editor, not the disk."
 
 [[check.items.options]]
 text = "in use, decrypted while being worked on"
@@ -215,12 +215,12 @@ correct = true
 why = "While software works on data it holds it decrypted in memory: the data is in use, and disk encryption and TLS don't cover that state. Taught in Data types and states (Protecting data)."
 
 [[check.items.options]]
-text = "in transit, as TLS doesn't protect card payments"
-why = "TLS protects the numbers on their way to the bank; they were taken before they were sent."
+text = "in transit, as TLS doesn't protect the notes"
+why = "TLS protects the notes on their way to the PC; they were taken after they arrived."
 
 [[check.items.options]]
-text = "structured, as card numbers have fixed fields"
-why = "Structured is a type of data, not a state; the question asks where the data was."
+text = "unstructured, as clinical notes are free text"
+why = "Unstructured is a type of data, not a state; the question asks where the data was."
 
 [[check.items]]
 label = "Item 10"

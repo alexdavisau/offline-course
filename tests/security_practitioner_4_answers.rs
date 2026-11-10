@@ -2101,8 +2101,9 @@ fn domains_and_weights_pair() {
 
 /// pbq-firewall, every box: an allow verb (allow, permit, accept, pass) or
 /// a deny verb (deny, block, drop, reject) and the one port, either way
-/// round, with tcp or udp, "port", a service name where it has one, "only"
-/// and a reason. The wrong port, the wrong action, "any", a bare port or
+/// round, with tcp or udp, "port", a service name where it has one (also
+/// "https on port 443", "dns over udp 53", "443/tcp (https)"), "only" and a
+/// reason. The wrong port, the wrong action, "any", a bare port or
 /// action, and two ports in one box fail.
 fn firewall_box(i: usize, pass: &[&str], fail: &[&str]) {
     box_trial(&module(), "04-pbq-firewall", i, pass, fail);
@@ -2134,6 +2135,11 @@ fn pbq_firewall_web_pages() {
         "allow HTTPS (443)",
         "permit 443/https",
         "allow https/443",
+        "allow https on port 443",
+        "allow https on 443",
+        "allow https, port 443",
+        "allow https (port 443)",
+        "allow 443/tcp (https)",
     ];
     let fail = [
         "deny 443",
@@ -2155,6 +2161,9 @@ fn pbq_firewall_web_pages() {
         "allow any 443",
         "allow 4430",
         "allow 1443",
+        "allow https on port 22",
+        "allow ssh on port 443",
+        "allow https (port 80)",
         "",
     ];
     firewall_box(0, &pass, &fail);
@@ -2180,6 +2189,7 @@ fn pbq_firewall_dispatch_pages() {
             "deny HTTPS (443)",
             "deny 443 from dispatch",
             "deny 443 from the dispatch PC",
+            "deny https on port 443",
         ],
         &[
             "allow 443",
@@ -2192,6 +2202,7 @@ fn pbq_firewall_dispatch_pages() {
             "deny ssh 443",
             "deny 443 from office",
             "",
+            "deny https on port 8443",
         ],
     );
 }
@@ -2238,6 +2249,9 @@ fn pbq_firewall_admin_ssh() {
             "allow SSH 22",
             "allow ssh (22)",
             "permit 22/ssh",
+            "allow ssh on port 22",
+            "allow ssh on 22",
+            "allow 22/tcp (ssh)",
         ],
         &[
             "allow 23",
@@ -2249,6 +2263,7 @@ fn pbq_firewall_admin_ssh() {
             "allow ssh 23",
             "allow https 22",
             "",
+            "allow ssh on port 443",
         ],
     );
 }
@@ -2270,6 +2285,9 @@ fn pbq_firewall_dns() {
             "allow dns 53",
             "allow tcp and udp 53",
             "allow 53 tcp and udp",
+            "allow dns on 53",
+            "allow dns over udp 53",
+            "allow 53/udp (dns)",
         ],
         &[
             "allow 5353",
@@ -2280,6 +2298,8 @@ fn pbq_firewall_dns() {
             "allow dns 853",
             "allow https 53",
             "",
+            "allow dns on 443",
+            "allow dns over udp 853",
         ],
     );
 }

@@ -4,11 +4,12 @@
 #
 # A check never runs the learner's script in the working copy: run_copy
 # copies the work folder to a fresh temporary folder, applies the lesson's
-# swaps there (hidden inputs, a disabled.txt left from last night), and runs
-# the script with bash, so the working copy is never changed and typed-in
-# answers fail on the hidden inputs. The script runs with a wc first on
-# PATH that pads its counts with spaces, as macOS's wc does, so a count
-# that only works with GNU wc fails here too.
+# swaps there (the lesson's hidden inputs, and any file a run might find
+# left over), and runs the script with bash, so the working copy is never
+# changed and typed-in answers fail on the hidden inputs. The script runs
+# with a wc first on PATH that pads its counts with spaces, as macOS's wc
+# does, so a lesson that counts with wc fails a count that only works with
+# GNU wc on every machine.
 #
 # Checks see only what the script does (its output, exit code and files),
 # never what was typed. POSIX sh only (sh, dash, bash, macOS sh); BSD and

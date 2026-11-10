@@ -106,14 +106,14 @@ why = "Telling the incident lead starts the response; nobody handles ransomware 
 
 ## Concept
 
-Most items say "given a scenario" and offer several true options. One word in the question decides which is right:
+Security basics' **Read the question** taught you the key words, to use only the facts given and to strike out what's plainly wrong. Here most items say "given a scenario", and every option left is a step a practitioner might really take, so the key word does more work:
 
-- **FIRST**: the step that must come before the others. Usually it's the one you can take now, at your own level, that the rest depend on.
+- **FIRST**: the step the rest depend on, which you can take now, at your own level.
 - **BEST**: the option that meets the **whole** goal stated, not just part of it.
 - **MOST** (likely, important, effective): rank the true options for the person and facts given.
 - **LEAST**: the one that helps least, or is least likely; read it twice, as it flips the question.
 
-Use only the facts given: don't add "but what if". Strike out what's plainly wrong, then let the key word choose among the rest.
+The same options can come back under another key word, with another right answer.
 
 Some items ask you to **choose two**; whether SY0-801 uses them is unverified, so check [comptia.org](https://www.comptia.org) before you book.
 
