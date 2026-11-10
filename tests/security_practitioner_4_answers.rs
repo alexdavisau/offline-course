@@ -2535,3 +2535,248 @@ fn pbq_logs_containment() {
         ],
     );
 }
+
+/// Tidy: closed wrong-option contrasts, not a bare "not" reason (onboard), or the
+/// residual noted in the whole-module re-review. Listed per box.
+#[test]
+fn onboard_the_vendor_contrast_trials() {
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        0,
+        &[
+            "RFQ, not RFP",
+            "an RFQ, not an RFI",
+            "RFQ, not a tender",
+            "RFQ, not a request for proposal",
+            "RFQ, not RFPs",
+            "RFQ, because only prices",
+        ],
+        &[
+            "RFQ, not RFQ",
+            "RFQ, not an RFQ",
+            "RFQ, not a quote request",
+            "RFQ, not sure",
+            "RFQ, not the RFQ",
+            "RFQ, not a request for quotation",
+        ],
+    );
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        1,
+        &[
+            "SOW, not an MSA",
+            "SOW, not a contract",
+            "a SOW, not an SLA",
+            "work order, not a master services agreement",
+        ],
+        &[
+            "SOW, not SOW",
+            "SOW, not a statement of work",
+            "SOW, not a work order",
+            "SOW, not sure",
+        ],
+    );
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        4,
+        &[
+            "right to audit, not an attestation",
+            "right to audit, not the NDA",
+            "audit clause, not a questionnaire",
+            "right to audit, not a certificate",
+        ],
+        &[
+            "right to audit, not the right to audit",
+            "right to audit, not an audit right",
+            "right to audit, not sure",
+            "right to audit, not an audit clause",
+        ],
+    );
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        5,
+        &[
+            "processor, not a controller",
+            "processor, not the data controller",
+            "processor, not a sub-processor",
+            "processor, not an owner",
+        ],
+        &[
+            "processor, not a processor",
+            "processor, not the data processor",
+            "processor, not sure",
+            "processor, not a data processor",
+        ],
+    );
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        6,
+        &[
+            "controller, not a processor",
+            "controller, not a joint controller",
+            "controller, not the data processor",
+            "controller, not an owner",
+        ],
+        &[
+            "controller, not a controller",
+            "controller, not data controller",
+            "controller, not sure",
+            "controller, not the controller",
+        ],
+    );
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        7,
+        &[
+            "legal hold, not retention",
+            "legal hold, not a retention policy",
+            "legal hold, not a backup",
+            "legal hold, not e-discovery",
+        ],
+        &[
+            "legal hold, not a legal hold",
+            "legal hold, not the legal hold",
+            "legal hold, not sure",
+            "legal hold, not a litigation hold",
+        ],
+    );
+    box_trial(
+        &module(),
+        "09-onboard-the-vendor",
+        8,
+        &[
+            "attestation, not a questionnaire",
+            "attestation, not the right to audit",
+            "attestation, not an NDA",
+            "attestation, not an acknowledgement",
+        ],
+        &[
+            "attestation, not an attestation",
+            "attestation, not a certificate",
+            "attestation, not sure",
+            "attestation, not an audit report",
+        ],
+    );
+}
+
+/// Tidy: closed wrong-option contrasts, not a bare "not" reason (onboard), or the
+/// residual noted in the whole-module re-review. Listed per box.
+#[test]
+fn incident_file_residual_trials() {
+    box_trial(
+        &module(),
+        "12-incident-file",
+        2,
+        &[
+            "no, it was altered",
+            "no, it has been tampered with",
+            "no, they've changed",
+            "no, the files differ",
+            "no, the file was modified",
+            "no, it's been corrupted",
+            "no, the hashes differ",
+        ],
+        &[
+            "no, it matches",
+            "no, they're the same",
+            "no, the hashes are the same",
+            "no, the file was fine",
+            "no, they've matched",
+        ],
+    );
+    box_trial(
+        &module(),
+        "12-incident-file",
+        6,
+        &[
+            "NDB, not the Privacy Act",
+            "the OAIC, not the GDPR",
+            "NDB, not ASD",
+        ],
+        &[
+            "NDB, not the NDB",
+            "NDB, not the notifiable data breaches scheme",
+            "NDB, not sure",
+        ],
+    );
+}
+
+/// Tidy: closed wrong-option contrasts, not a bare "not" reason (onboard), or the
+/// residual noted in the whole-module re-review. Listed per box.
+#[test]
+fn assurance_plan_nobody_trials() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        1,
+        &["passive, nobody knows", "passive, no one is told"],
+        &["active, nobody knows"],
+    );
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        4,
+        &[
+            "adversary, nobody knows who",
+            "adversary, no one knows who",
+            "adversary, none of them know",
+            "attacker, neither knows",
+        ],
+        &["defender, nobody knows who"],
+    );
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        0,
+        &["unknown, nobody gets the layout"],
+        &["known, nobody gets the layout"],
+    );
+}
+
+/// Tidy: closed wrong-option contrasts, not a bare "not" reason (onboard), or the
+/// residual noted in the whole-module re-review. Listed per box.
+#[test]
+fn pbq_logs_directory_line_trials() {
+    box_trial(
+        &module(),
+        "05-pbq-logs",
+        3,
+        &[
+            "01:16:45, the directory line",
+            "01:16:45, the dir.log entry",
+            "01:16:45",
+        ],
+        &["01:12:45, the directory line", "01:16:45, not 01:16"],
+    );
+}
+
+/// Tidy: closed wrong-option contrasts, not a bare "not" reason (onboard), or the
+/// residual noted in the whole-module re-review. Listed per box.
+#[test]
+fn business_case_standard_prefix_trials() {
+    box_trial(
+        &module(),
+        "09-business-case",
+        6,
+        &[
+            "SOP, not a standard",
+            "runbook, not a standard",
+            "SOP, not standards",
+            "runbook, not a policy",
+            "SOP, not a playbook",
+        ],
+        &[
+            "runbook, not a standard operating procedure",
+            "SOP, not a standard operating procedure",
+            "runbook, not an SOP",
+            "SOP, not the standard operating procedure",
+            "runbook, not a standard operating procedure (SOP)",
+        ],
+    );
+}

@@ -10,13 +10,13 @@ type = "answers"
 [[check.items]]
 label = "The environment January's brief sets up"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((an?\s+|the\s+)?(unknown([\s-]+environment)?([\s-]+(test|testing|pen\s*test|penetration\s+test))?(\s*\(\s*black[\s-]?box\s*\)|\s*[,;/]\s*(a\s+)?black[\s-]?box([\s-]+(test|testing|pen\s*test|penetration\s+test))?)?|black[\s-]?box([\s-]+(test|testing|pen\s*test|penetration\s+test))?|zero[\s-]+knowledge([\s-]+(test|testing|pen\s*test|penetration\s+test))?))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((an?\s+|the\s+)?(unknown([\s-]+environment)?([\s-]+(test|testing|pen\s*test|penetration\s+test))?(\s*\(\s*black[\s-]?box\s*\)|\s*[,;/]\s*(a\s+)?black[\s-]?box([\s-]+(test|testing|pen\s*test|penetration\s+test))?)?|black[\s-]?box([\s-]+(test|testing|pen\s*test|penetration\s+test))?|zero[\s-]+knowledge([\s-]+(test|testing|pen\s*test|penetration\s+test))?))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|nobody|no\s+one|none|neither|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
 hint = "the booking site's address is on every invoice. Does it tell the testers anything an outsider couldn't find?"
 
 [[check.items]]
 label = "The kind of reconnaissance in steps 1, 2, 3 and 5"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(((they[’']?re|they\s+are|all|it[’']?s\s+all)\s+)?(all\s+)?(the\s+)?(passive([\s-]+(recon(naissance)?|osint))?(\s*\(\s*osint\s*\)|\s*[,;:—–-]\s*osint)?|osint|open[\s-]source\s+intelligence(\s*\(\s*osint\s*\))?))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(((they[’']?re|they\s+are|all|it[’']?s\s+all)\s+)?(all\s+)?(the\s+)?(passive([\s-]+(recon(naissance)?|osint))?(\s*\(\s*osint\s*\)|\s*[,;:—–-]\s*osint)?|osint|open[\s-]source\s+intelligence(\s*\(\s*osint\s*\))?))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|nobody|no\s+one|none|neither|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
 hint = "for each of those steps, ask whether anything reaches Larkspur's systems or staff."
 
 [[check.items]]
@@ -34,13 +34,13 @@ hint = "the note moves from one side of the attack to the next. Which source lin
 [[check.items]]
 label = "The part Tom's note still leaves blank"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?(adversary|attacker)((\s+corner)|[’']?s\s+corner)?|who(\s+is|[’']s)?\s+behind\s+it)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?(adversary|attacker)((\s+corner)|[’']?s\s+corner)?|who(\s+is|[’']s)?\s+behind\s+it)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|nobody|no\s+one|none|neither|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
 hint = "the note names the targets, the trick and the servers. What's left?"
 
 [[check.items]]
 label = "The type of training planned for the nine"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((one[\s-]to[\s-]one\s+)?(corrective|remedial)(\s+(training|sessions?|coaching))?(\s*[,;(]?\s*one[\s-]to[\s-]one\)?)?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((one[\s-]to[\s-]one\s+)?(corrective|remedial)(\s+(training|sessions?|coaching))?(\s*[,;(]?\s*one[\s-]to[\s-]one\)?)?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|nobody|no\s+one|none|neither|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
 hint = "why these nine, and not everyone in their teams?"
 
 [[check.items]]
@@ -52,7 +52,7 @@ hint = "the base is everyone the round was sent to, not those who opened it."
 [[check.items]]
 label = "The engagement type of Rosa's January task"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((a\s+|the\s+)?gap\s+(analysis|assessment)(\s+(against|of)\s+(hollin[’']?s\s+)?(the\s+)?(new\s+)?(schedule|contract|32\s+controls|controls)|\s*\(\s*against\s+(hollin[’']?s\s+|the\s+)?(new\s+)?(schedule|contract|32\s+controls|controls)\s*\))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((a\s+|the\s+)?gap\s+(analysis|assessment)(\s+(against|of)\s+(hollin[’']?s\s+)?(the\s+)?(new\s+)?(schedule|contract|32\s+controls|controls)|\s*\(\s*against\s+(hollin[’']?s\s+|the\s+)?(new\s+)?(schedule|contract|32\s+controls|controls)\s*\))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+|(\s*[,;:—–]\s*|\s+-+\s*)(they|they[’']re|they[’']ve|they[’']ll|it|it[’']s|its|she|he|we|you|nothing|nobody|no\s+one|none|neither|only|each|against|this|that|there)\b(\P{L}.*)?)?'''
 hint = "the schedule is a requirement, and her result is a list. Of what?"
 
 [[check.items]]
