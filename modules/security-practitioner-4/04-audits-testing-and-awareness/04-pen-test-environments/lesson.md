@@ -7,7 +7,7 @@ type = "choice"
 
 [[check.items]]
 label = "Item 1"
-question = """The brief for next month's test of the depot network gives the testers Larkspur's public address range, 192.0.2.0/24, and the sign-in of one ordinary driver. They get no diagrams and no server list.
+question = """The brief for next month's test of the depot network gives the testers the depots' internal address range, 10.20.0.0/16, and the sign-in of one ordinary driver. They get no diagrams and no server list.
 
 Which environment is it?"""
 hint = "they aren't told everything, but are they told only the name?"
@@ -15,11 +15,11 @@ hint = "they aren't told everything, but are they told only the name?"
 [[check.items.options]]
 text = "partially known, much like an insider's start"
 correct = true
-why = "Some details, here an address range and one ordinary account, but not the full picture: a partially known environment."
+why = "Some inside details, here the internal address range and one ordinary account, but not the full picture: a partially known environment."
 
 [[check.items.options]]
 text = "unknown, as they have no diagram of the network"
-why = "An unknown test gives only the name. A working account inside is a real head start."
+why = "An unknown test gives only the name. An internal range and a working account are a real head start."
 
 [[check.items.options]]
 text = "known, as they can sign in from the first day"
@@ -45,7 +45,7 @@ text = "offensive, as the testers are still attacking"
 why = "They are, but each move is shared so the defence can improve during the test."
 
 [[check.items.options]]
-text = "integrated: each attack used to tune defences"
+text = "integrated: attack and defence kept in step"
 correct = true
 why = "Attackers and defenders working step by step together, so the detection improves as the test runs: integrated."
 
@@ -81,15 +81,15 @@ why = "The environment is what the testers are told, not whether the defenders a
 
 ## Concept
 
-Security basics' **Vulnerability scans and penetration tests** said what a pen test is. The exam names its **environment** by what the testers are told before they start:
+Security basics' **Vulnerability scans and penetration tests** said what a pen test is. The exam names its **environment** by what testers are told first:
 
-- **Known environment**: full details, such as diagrams, source code and accounts. The test goes deep, fast.
-- **Partially known environment**: some details, such as an address range or one ordinary account, like an insider or a stolen login.
+- **Known environment**: full details, such as diagrams, source code and accounts.
+- **Partially known environment**: some inside details, such as an internal address range or one ordinary account, like an insider.
 - **Unknown environment**: only the target's name, like an outside attacker.
 
-Older material calls these white, grey and black box.
+What anyone could look up, such as a public website's address, doesn't count. Older material calls these white, grey and black box.
 
-It also names tests by what they exercise, matching Security basics' **Red, blue and purple teams**:
+It also names tests by what they do (Security basics' **Red, blue and purple teams**):
 
 - **Offensive**: attacking, to show what can be reached.
 - **Defensive**: measuring how well the defenders detect, respond and contain.
@@ -117,7 +117,7 @@ Three questions, four options each.
 | 2 | Testers and defenders working step by step |
 | 3 | Attack traffic played to an unwarned team |
 
-Item 1: partially known is the only right pick. Unknown is the tempting trap, as there's no diagram, but an unknown test gives only the name, and a working account is a head start. Known means full details, and physical means premises and people.
+Item 1: partially known is the only right pick. Unknown is the tempting trap, as there's no diagram, but an unknown test gives only the name, and an internal range and a working account are a head start. Known means full details, and physical means premises and people.
 
 Item 2: integrated is the only right pick: each step is shared so the defence improves during the test. Defensive is the tempting trap, but a defensive test measures the defenders on their own. The testers are attacking, but not alone, and the environment is about what testers are told.
 

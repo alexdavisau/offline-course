@@ -31,7 +31,7 @@ why = "A sample is records the auditor picks and checks herself. Hugo's letter c
 
 [[check.items]]
 label = "Item 2"
-question = """Tom's note on Friday's attempt against the finance team:
+question = """Tom's note on Friday's attack on the finance team:
 
 ```
 WHO     a group seen hitting two
@@ -65,7 +65,7 @@ why = "Who, with what, from where and against whom: adversary, capability, infra
 
 [[check.items]]
 label = "Item 3"
-question = """Tom writes up the same attempt's steps for Hollin's auditor:
+question = """Tom writes up the same attack's steps for Hollin's auditor, now it's cleaned up:
 
 ```
 1 Initial access  T1566
@@ -73,7 +73,7 @@ question = """Tom writes up the same attempt's steps for Hollin's auditor:
 2 Execution       T1204
   (Kenji opened the file)
 3 Persistence     T1053
-  (a scheduled task)
+  (a scheduled task, found and removed)
 ```
 
 Which reference source does he map each step to?"""
@@ -129,8 +129,8 @@ Three questions, four options each.
 | Item | Asks about |
 |---|---|
 | 1 | A manager's signed letter to an auditor |
-| 2 | An analyst's note on one attempt |
-| 3 | The same attempt's steps, with IDs |
+| 2 | An analyst's note on one attack |
+| 3 | The same attack's steps, with IDs |
 
 Item 1: an assertion is the only right pick. An interview record is the tempting trap, but the interview was Ben's half hour of questions and answers; Hugo's letter is a claim, which the 25 alarms will test. A questionnaire goes to many people, and a sample is records the auditor checks herself.
 

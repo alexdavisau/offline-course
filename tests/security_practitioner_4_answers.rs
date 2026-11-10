@@ -77,7 +77,7 @@ fn part_4_correct_option_is_never_the_longest() {
 /// shortest in at most a third of its choice items (rounded down), so
 /// picking the shortest option doesn't pay either. Incidents and
 /// investigations: 1 of 24; Governance and risk: 2 of 15; Third parties
-/// and compliance: 1 of 21; Audits, testing and awareness: 0 of 21.
+/// and compliance: 1 of 21; Audits, testing and awareness: 2 of 21.
 #[test]
 fn part_4_correct_option_is_rarely_the_shortest() {
     sp_choice::assert_rarely_shortest(&module(), 4);
@@ -705,10 +705,11 @@ fn business_case_treatment() {
 /// value is 20,000 - 15,000 - 5,500 = -500 a year against the racks' 9,000.
 /// The insurance is the cheaper buy ($5,500 against $6,000), and leaving
 /// the excess out gives it 14,500, so both shortcuts point the wrong way.
-/// The racks pass, alone or with one of a closed list of comparisons that
-/// are true of these figures (not the insurance, over or rather than it,
+/// The racks pass, alone or with one of a closed list of reasons that are
+/// true of these figures (not the insurance, over or rather than it,
 /// $9,000 against -$500, the insurance loses money, is negative, is worth
-/// less or -500, gives -500, or costs more than it saves); there's no free
+/// less or -500, gives -500, or costs more; the racks save or are worth
+/// $9,000, optionally "a year", or are better value); there's no free
 /// tail after the separator, so "racks, insurance is cheaper", "...costs
 /// less", "...isn't worse", "...is worth 14,500" and "...is better" fail.
 /// Insurance (for either shortcut's reason), both, neither and either-or
@@ -744,6 +745,16 @@ fn business_case_better_value() {
             "racks, insurance would lose money",
             "racks, insurance is worth -$500",
             "racks, insurance gives -500",
+            "the racks, because they save $9,000 a year",
+            "racks, they save 9000",
+            "racks ($9,000 a year)",
+            "the racks, worth $9,000 a year",
+            "racks, 9000",
+            "racks, since they're worth 9000",
+            "racks, insurance is worth -500 a year",
+            "the racks, insurance loses $500 a year",
+            "the racks, insurance costs more",
+            "racks, they're better value",
         ],
         &[
             "insurance",
@@ -782,6 +793,11 @@ fn business_case_better_value() {
             "racks, insurance is cheaper, so racks",
             "the racks, because they're cheaper than insurance is",
             "racks, it's cheaper",
+            "racks, 14500",
+            "racks, they save 14,500",
+            "racks, insurance is worth 14,500 a year",
+            "racks (14,500)",
+            "racks, they cost 9000",
         ],
     );
 }
@@ -1238,7 +1254,8 @@ fn onboard_the_vendor_controller() {
 /// Box 8: a likely lawsuit calls for a legal hold, which beats Kelvin
 /// Bay's 90-day deletion. "On them", "on the readings and calls" and the
 /// like come from a closed list, with no free tail, so "put a legal hold
-/// on them or retention" fails. Retention, restriction, backups,
+/// on them or retention" fails, and a bracket after it must be one of a few
+/// reasons, so "(or retention)" fails too. Retention, restriction, backups,
 /// e-discovery and "hold" alone fail.
 #[test]
 fn onboard_the_vendor_legal_hold() {
@@ -1266,6 +1283,9 @@ fn onboard_the_vendor_legal_hold() {
             "a legal hold on the 21 October records",
             "a legal hold over all the data",
             "a legal hold on Kelvin Bay's copies",
+            "a legal hold on everything",
+            "legal hold on all of them",
+            "a legal hold on all records from 21 October",
         ],
         &[
             "retention",
@@ -1289,6 +1309,9 @@ fn onboard_the_vendor_legal_hold() {
             "a legal hold on them or retention",
             "a legal hold on the records or delete them",
             "legal hold on them and retention",
+            "a legal hold on them (or retention)",
+            "legal hold (or retention)",
+            "a legal hold (retention)",
         ],
     );
 }
@@ -1372,7 +1395,7 @@ fn measure_awareness_report_rate() {
 }
 
 /// Box 3: Kenji isn't right. Clicks fell, but reports halved and the first
-/// report took seven times as long. A closed list of natural noes, with a
+/// report took nearly seven times as long. A closed list of natural noes, with a
 /// reason only after because or since; yes, not sure, partly and "no
 /// idea" fail.
 #[test]
@@ -1406,6 +1429,16 @@ fn measure_awareness_kenji() {
             "It's no",
             "no reports fell",
             "No, he isn't",
+            "No, he is wrong",
+            "no, the training isn't working",
+            "No. Reports halved.",
+            "no, clicks fell but reports halved",
+            "no, it didn't",
+            "not quite",
+            "it didn't",
+            "the training isn't working",
+            "no, it doesn't work",
+            "no, clicks fell, but reporting halved",
         ],
         &[
             "yes",
@@ -1423,6 +1456,11 @@ fn measure_awareness_kenji() {
             "it got better",
             "no, it improved",
             "nothing",
+            "no, the training works",
+            "the training works",
+            "no, clicks fell",
+            "no, it is working",
+            "not quite yes",
         ],
     );
 }
@@ -1454,6 +1492,15 @@ fn measure_awareness_lead_metric() {
             "how quickly people report",
             "the report rate, because reports are what defend",
             "It's the report rate",
+            "report rate, not click rate",
+            "the report rate, not the click rate",
+            "report rate rather than click rate",
+            "report rate over clicks",
+            "report rate (20%)",
+            "report rate (20)",
+            "percentage reported",
+            "the share who reported",
+            "time to report, not the click rate",
         ],
         &[
             "click rate",
@@ -1467,6 +1514,13 @@ fn measure_awareness_lead_metric() {
             "report rate or click rate",
             "clicked",
             "training completion",
+            "click rate, not report rate",
+            "click rate (15%)",
+            "report rate, not reporting",
+            "report rate, and click rate",
+            "percentage clicked",
+            "report rate or click rate",
+            "click rate and report rate",
         ],
     );
 }
@@ -1503,6 +1557,8 @@ fn assurance_plan_environment() {
             "unknown pen test",
             "I think unknown",
             "an unknown environment penetration test",
+            "unknown, black box",
+            "unknown environment / black box",
         ],
         &[
             "known",
@@ -1521,6 +1577,8 @@ fn assurance_plan_environment() {
             "not sure",
             "physical",
             "offensive",
+            "unknown, grey box",
+            "known, black box",
         ],
     );
 }
@@ -1550,6 +1608,9 @@ fn assurance_plan_passive() {
             "open source intelligence (OSINT)",
             "passive, because nothing reaches Larkspur",
             "passive recon, as they're other parties' records",
+            "they're passive",
+            "they are all passive",
+            "it's all passive",
         ],
         &[
             "active",
@@ -1563,6 +1624,8 @@ fn assurance_plan_passive() {
             "exploitation",
             "footprinting",
             "not passive",
+            "they're active",
+            "they're passive and active",
         ],
     );
 }
@@ -1631,6 +1694,8 @@ fn assurance_plan_model() {
             "It's the Diamond Model",
             "Diamond.",
             "the diamond model, because it pivots between corners",
+            "Diamond Model (pivoting)",
+            "the diamond model (pivoting between corners)",
         ],
         &[
             "kill chain",
@@ -1642,6 +1707,7 @@ fn assurance_plan_model() {
             "kill chain and diamond",
             "the intelligence life cycle",
             "diamond kill chain",
+            "kill chain (pivoting)",
         ],
     );
 }
@@ -1756,6 +1822,9 @@ fn assurance_plan_gap_analysis() {
             "a gap analysis against the 32 controls",
             "It's a gap analysis",
             "gap analysis, because she lists what's missing",
+            "gap analysis (against the schedule)",
+            "gap analysis of the schedule",
+            "a gap analysis of Hollin's schedule",
         ],
         &[
             "benchmarking",
@@ -1768,6 +1837,8 @@ fn assurance_plan_gap_analysis() {
             "an internal audit",
             "examination",
             "gap",
+            "benchmarking of the schedule",
+            "gap analysis (or benchmarking)",
         ],
     );
 }

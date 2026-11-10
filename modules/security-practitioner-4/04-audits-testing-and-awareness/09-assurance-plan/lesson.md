@@ -10,13 +10,13 @@ type = "answers"
 [[check.items]]
 label = "The environment January's brief sets up"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((an?\s+|the\s+)?(unknown([\s-]+environment)?([\s-]+(test|testing|pen\s*test|penetration\s+test))?(\s*\(\s*black[\s-]?box\s*\))?|black[\s-]?box([\s-]+(test|testing|pen\s*test|penetration\s+test))?|zero[\s-]+knowledge([\s-]+(test|testing|pen\s*test|penetration\s+test))?))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((an?\s+|the\s+)?(unknown([\s-]+environment)?([\s-]+(test|testing|pen\s*test|penetration\s+test))?(\s*\(\s*black[\s-]?box\s*\)|\s*[,;/]\s*(a\s+)?black[\s-]?box([\s-]+(test|testing|pen\s*test|penetration\s+test))?)?|black[\s-]?box([\s-]+(test|testing|pen\s*test|penetration\s+test))?|zero[\s-]+knowledge([\s-]+(test|testing|pen\s*test|penetration\s+test))?))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "the booking site's address is on every invoice. Does it tell the testers anything an outsider couldn't find?"
 
 [[check.items]]
 label = "The kind of reconnaissance in steps 1, 2, 3 and 5"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((all\s+)?(the\s+)?(passive([\s-]+(recon(naissance)?|osint))?(\s*\(\s*osint\s*\)|\s*[,;:—–-]\s*osint)?|osint|open[\s-]source\s+intelligence(\s*\(\s*osint\s*\))?))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(((they[’']?re|they\s+are|all|it[’']?s\s+all)\s+)?(all\s+)?(the\s+)?(passive([\s-]+(recon(naissance)?|osint))?(\s*\(\s*osint\s*\)|\s*[,;:—–-]\s*osint)?|osint|open[\s-]source\s+intelligence(\s*\(\s*osint\s*\))?))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "for each of those steps, ask whether anything reaches Larkspur's systems or staff."
 
 [[check.items]]
@@ -28,7 +28,7 @@ hint = "one step sends something to a Larkspur system and reads what comes back.
 [[check.items]]
 label = "The reference source Tom's note follows"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?diamond(\s+model)?(\s+of\s+intrusion\s+analysis)?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?diamond(\s+model)?(\s+of\s+intrusion\s+analysis)?(\s*\(\s*pivoting(\s+between\s+corners)?\s*\))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "the note moves from one side of the attack to the next. Which source links four sides like that?"
 
 [[check.items]]
@@ -52,7 +52,7 @@ hint = "the base is everyone the round was sent to, not those who opened it."
 [[check.items]]
 label = "The engagement type of Rosa's January task"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((a\s+|the\s+)?gap\s+(analysis|assessment)(\s+against\s+(hollin[’']?s\s+)?(the\s+)?(new\s+)?(schedule|contract|32\s+controls|controls))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((a\s+|the\s+)?gap\s+(analysis|assessment)(\s+(against|of)\s+(hollin[’']?s\s+)?(the\s+)?(new\s+)?(schedule|contract|32\s+controls|controls)|\s*\(\s*against\s+(hollin[’']?s\s+|the\s+)?(new\s+)?(schedule|contract|32\s+controls|controls)\s*\))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "the schedule is a requirement, and her result is a list. Of what?"
 
 [[check.items]]
@@ -120,9 +120,9 @@ First report arrived after
                        5 min
 ```
 
-Tom's plan: from January, every new starter does the phishing module in the LMS in their first week. Before December, Kenji's finance team gets an hour on fake invoices. And the nine who entered a password in October each get 15 minutes one-to-one with Tom, on the email they fell for.
+Tom's plan: from January, every new starter does the phishing module in the LMS in their first week. Before December, Kenji's finance team gets an hour on fake invoices. And the nine who entered a password in October each retake the phishing module in the LMS, with a short call from their manager.
 
-**4. Assurance for Hollin.** Hollin's new contract schedule, from 1 March, lists 32 controls. In January, Rosa will go through it against what Larkspur has now, and list for Hugo every control Larkspur doesn't yet meet. In February, Hugo will line the help desk's times up against an industry survey of 60 freight firms.
+**4. Assurance for Hollin.** Hollin's new contract schedule, from 1 March, lists 32 controls. In January, Rosa will go through it against what Larkspur has now, and list for Hugo every control Larkspur doesn't yet meet. In February, Hugo will repeat his comparison of the help desk's times with the industry survey of 60 freight firms.
 
 **5. March.** At each depot, Sam will try to open a telnet connection (port 23) from an office PC to the cold-room controllers, which the depot firewall's rules say must be refused.
 
@@ -159,9 +159,9 @@ Read each plan line for who does the work, what they're told and what reaches La
 | Rosa's task | gap analysis, a gap analysis, gap assessment |
 | Stretch | functional, functional testing, a functional test |
 
-Each word box also takes a short lead-in such as "It's", and a reason after "because".
+Each word box also takes a short lead-in such as "It's", and a reason after "because" (the reason isn't marked).
 
-January's brief: the testers get only the name and an address anyone can read on an invoice, so they know no more than an outsider: an **unknown environment**. Older material calls it black box. Partially known fails: a public address is no inside knowledge, unlike an account or an address range from Larkspur. Known, grey box and white box fail too.
+January's brief: the testers get only the name and an address anyone can read on an invoice, so they know no more than an outsider: an **unknown environment**. Older material calls it black box. Partially known fails: a public address is no inside knowledge, unlike an account or an internal address range. Known, grey box and white box fail too.
 
 Steps 1, 2, 3 and 5: job ads, certificate logs, the address registry and a web archive are all other parties' records, so nothing reaches Larkspur: **passive**. Active and scanning fail.
 

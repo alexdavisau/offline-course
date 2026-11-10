@@ -37,7 +37,7 @@ What kind of engagement is it?"""
 hint = "the list is how the answers are gathered. Who is judging whose depot?"
 
 [[check.items.options]]
-text = "a self-assessment, each site rating its own"
+text = "a self-assessment by each site's managers"
 correct = true
 why = "Each depot rates its own controls: a self-assessment, an internal engagement. It's quick, and only as honest as the people marking."
 
@@ -58,7 +58,7 @@ label = "Item 3"
 question = """Margaret signs a two-page document. Larkspur's internal auditor may see any record and talk to anyone, reports to two of Larkspur's directors rather than to Hugo or Tom, and must cover each area at least every two years.
 
 What has Margaret signed?"""
-hint = "it sets up the auditing itself, for as long as it lasts. What sets out its powers and reach?"
+hint = "it sets up the auditing itself, for as long as it lasts. What sets out what the auditor may do?"
 
 [[check.items.options]]
 text = "a statement of work for the internal auditor"

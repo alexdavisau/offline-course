@@ -49,7 +49,7 @@ text = "a physical penetration test of the offices"
 why = "A physical pen test tries to get in. This counts what's left out for an intruder to find."
 
 [[check.items.options]]
-text = "behavioural: real habits, counted unseen"
+text = "behavioural: what staff really do there"
 correct = true
 why = "What people really do, measured unannounced against what they should do: a behavioural test."
 

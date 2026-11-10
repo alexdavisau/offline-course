@@ -17,8 +17,8 @@ text = "passive, as the greeting is shown to anyone"
 why = "Anyone can see it, but only by connecting, and her connection is now in the server's log."
 
 [[check.items.options]]
-text = "passive, as nothing harmful is sent"
-why = "Passive isn't about harm. It's whether anything reaches the target, and her connection did."
+text = "a vulnerability scan of the mail server"
+why = "A vulnerability scan runs many checks for known weaknesses. She read one greeting, though that reached the server too."
 
 [[check.items.options]]
 text = "active: the server itself answered her"
@@ -46,8 +46,8 @@ text = "active, as it found a live Larkspur host"
 why = "It found a name, from a third party's log. Nothing was sent to the host or to Larkspur."
 
 [[check.items.options]]
-text = "active, as the name was meant to stay private"
-why = "Hidden or not, she learned it without touching Larkspur's systems."
+text = "exploitation, as it exposed a host kept hidden"
+why = "Exploitation uses a flaw to get in. She learned a name, without touching Larkspur's systems."
 
 [[check.items.options]]
 text = "scanning, as it turned up a host's name"
@@ -108,8 +108,8 @@ Three questions, four options each.
 | 2 | A public certificate log |
 | 3 | The one step allowed in a passive week |
 
-Item 1: active is the only right pick: her connection reached Larkspur's server. Passive, because the greeting is public, is the tempting trap, but she had to connect to get it. Harm doesn't decide it, and knowing a version isn't exploitation.
+Item 1: active is the only right pick: her connection reached Larkspur's server. Passive, because the greeting is public, is the tempting trap, but she had to connect to get it. One greeting read isn't a vulnerability scan, and knowing a version isn't exploitation.
 
-Item 2: passive is the only right pick: the log is a third party's. Active, because it found a live host, is the tempting trap, but nothing reached Larkspur. A log search isn't scanning.
+Item 2: passive is the only right pick: the log is a third party's. Active, because it found a live host, is the tempting trap, but nothing reached Larkspur. Learning a name isn't exploitation, and a log search isn't scanning.
 
 Item 3: the registry look-up is the only right pick: a third party's public record. Asking Larkspur's own name server is the tempting trap, as DNS is public, but Larkspur's server answers. A ping sweep and a call to the help desk reach Larkspur too.

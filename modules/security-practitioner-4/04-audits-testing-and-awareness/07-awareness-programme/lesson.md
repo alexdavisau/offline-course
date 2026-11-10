@@ -74,8 +74,8 @@ text = "social engineering, as the post can be used"
 why = "An attacker might use it later, but the lesson is about not giving the details away in the first place."
 
 [[check.items.options]]
-text = "BYOD, as he posted from his own phone"
-why = "BYOD covers working on a personal device. The problem is what was shared, not what it was shared from."
+text = "BEC, as a thief could pose as Hollin"
+why = "BEC is a payment request from a real or lookalike email account. No mailbox is involved here: the driver published the details himself."
 +++
 # An awareness programme
 
@@ -113,4 +113,4 @@ Item 1: corrective is the only right pick: each person's own slip, one-to-one. T
 
 Item 2: targeted is the only right pick: chosen for the risk their role carries. Corrective is the tempting trap, as finance is where invoice fraud lands, but nobody has made a mistake. Ongoing goes to everyone, and the team isn't new.
 
-Item 3: OPSEC is the only right pick: the post gives away a regular load, its time and the gate. Situational awareness is the tempting trap, but that's about noticing people nearby. Social engineering might come later, and BYOD is about the device.
+Item 3: OPSEC is the only right pick: the post gives away a regular load, its time and the gate. Situational awareness is the tempting trap, but that's about noticing people nearby. Social engineering might come later, and BEC needs an email asking for a payment.

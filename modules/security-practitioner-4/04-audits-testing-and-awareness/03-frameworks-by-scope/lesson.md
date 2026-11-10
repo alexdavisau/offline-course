@@ -50,8 +50,8 @@ text = "industry-based: the freight sector's own"
 why = "A freight rule would apply because of what Larkspur does, and customers outside freight might not know it."
 
 [[check.items.options]]
-text = "a regional set, as Larkspur is in Australia"
-why = "A regional control set suits Australian work. Customers overseas want one recognised everywhere."
+text = "a contract clause, agreed customer by customer"
+why = "A clause per customer is a separate promise to each, checked by each. Margaret wants one proof that every customer accepts."
 
 [[check.items]]
 label = "Item 3"
@@ -84,16 +84,16 @@ why = "The department requires it of every supplier. For this work it isn't opti
 Security basics' **Frameworks: good practice, organised** and **Laws and regulations** named the documents. Which ones apply to an organisation depends on its scope, and the exam sorts standards three ways:
 
 - **Industry-based**: they apply because of what you do. Taking card payments brings in the card industry's **PCI DSS**, wherever you are; handling health records can bring in that sector's rules.
-- **Region-specific**: they apply because of where you work, or where the people whose data you hold live. GDPR reaches organisations outside Europe that serve people in the EU; Australia's Essential Eight is a regional control set.
+- **Region-specific**: they apply because of where you work, or where the people you serve are. GDPR reaches organisations outside Europe that offer goods or services to people in the EU; Australia's Essential Eight is a regional control set many Australian organisations adopt.
 - **International**: written for anyone, anywhere, and adopted by choice or because customers ask, often to be certified, such as ISO/IEC 27001.
 
-Ask what brings a standard in: an activity, a place, or a choice to show everyone one recognised standard. Most organisations meet all three kinds at once.
+Ask what brings a standard in: an activity, a place, or a choice to show everyone one recognised standard.
 
 ## Example
 
-A dental practice in Melbourne treats patients visiting from France, and keeps their records after they go home.
+A Melbourne florist's website takes orders, priced in euros, for delivery to people in France.
 
-Europe's GDPR now reaches the practice, because of where those patients live: a **region-specific** rule, although the practice is in Australia.
+Europe's GDPR now reaches the florist, because it offers its service to people in the EU: a **region-specific** rule, although the florist is in Australia.
 
 ## Try it
 
@@ -111,6 +111,6 @@ Three questions, four options each.
 
 Item 1: industry-based is the only right pick: taking cards brings the standard in. International is the tempting trap, as shops everywhere meet it, but Larkspur doesn't adopt it by choice. The bank's country doesn't matter, and it isn't optional.
 
-Item 2: an international standard is the only right pick: one certificate recognised everywhere. Region-specific is the tempting trap, but that means a standard per country. A freight rule wouldn't be known outside freight, and a regional set suits one country's work.
+Item 2: an international standard is the only right pick: one certificate recognised everywhere. Region-specific is the tempting trap, but that means a standard per country. A freight rule wouldn't be known outside freight, and a clause per customer is many proofs, not one.
 
 Item 3: region-specific is the only right pick: the state sets it for everyone it deals with. Industry-based is the tempting trap, because the cargo is medicines, but the rule covers every supplier, whatever it does.

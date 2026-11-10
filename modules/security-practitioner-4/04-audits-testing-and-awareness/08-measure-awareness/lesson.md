@@ -20,13 +20,13 @@ hint = "the same base as the click rate: everyone the round was sent to."
 [[check.items]]
 label = "Is Kenji right that the training works? (yes or no)"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(no|nope|not\s+really|not\s+at\s+all|he\s+is\s+not|he[’']?s\s+not|he\s+isn[’']?t|(he[’']?s\s+|he\s+is\s+)?wrong|(it\s+)?got\s+worse|worse|no\s*[,;:—–-]?\s*(he\s+is\s+not|he[’']?s\s+not|he\s+isn[’']?t|he[’']?s\s+wrong|it\s+got\s+worse|(the\s+)?report(ing)?\s+rate\s+(fell|dropped|halved)|report(ing|s)\s+(fell|dropped|halved)|fewer\s+(people\s+|staff\s+)?reported|(people|staff)\s+reported\s+less))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*(no|nope|not\s+really|not\s+quite|not\s+at\s+all|(he[’']?s\s+|he\s+is\s+)?wrong|worse|he\s+is\s+not|he[’']?s\s+not|he\s+isn[’']?t|he[’']?s\s+wrong|he\s+is\s+wrong|(it\s+)?got\s+worse|(it|the\s+training)\s+(isn[’']?t|is\s+not|didn[’']?t|doesn[’']?t|does\s+not|did\s+not)(\s+work(ing|s)?)?|(the\s+)?report(ing)?\s+rate\s+(fell|dropped|halved)|report(ing|s)\s+(fell|dropped|halved)|clicks\s+fell,?\s+but\s+report(s|ing)\s+(fell|dropped|halved)|fewer\s+(people\s+|staff\s+)?reported|(people|staff)\s+reported\s+less|no\s*[,;:.—–-]?\s*(he\s+is\s+not|he[’']?s\s+not|he\s+isn[’']?t|he[’']?s\s+wrong|he\s+is\s+wrong|(it\s+)?got\s+worse|(it|the\s+training)\s+(isn[’']?t|is\s+not|didn[’']?t|doesn[’']?t|does\s+not|did\s+not)(\s+work(ing|s)?)?|(the\s+)?report(ing)?\s+rate\s+(fell|dropped|halved)|report(ing|s)\s+(fell|dropped|halved)|clicks\s+fell,?\s+but\s+report(s|ing)\s+(fell|dropped|halved)|fewer\s+(people\s+|staff\s+)?reported|(people|staff)\s+reported\s+less))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "the click rate isn't the only line that changed between May and August."
 
 [[check.items]]
 label = "The metric Tom's report should lead with"
 match = "regex"
-expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?(report(ing)?\s+rate|rate\s+of\s+reporting|reporting|reports|(median\s+)?time\s+to\s+(the\s+)?(first\s+)?report(ing|s)?|report(ing)?\s+rate\s+and\s+(the\s+)?time\s+to\s+(the\s+)?(first\s+)?report|time\s+to\s+(the\s+)?(first\s+)?report\s+and\s+(the\s+)?report(ing)?\s+rate|how\s+many\s+(people\s+|staff\s+)?report(ed)?|how\s+(fast|quickly)\s+(people\s+|staff\s+)?report(ed)?))((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
+expected = '''(?i)((i\s+think|i[’']?d\s+say|i\s+would\s+say|my\s+answer\s+is|the\s+answer\s+is|it[’']?s|it\s+is|that[’']?s|that\s+is|this\s+is|answer:?)[\s,]+)*((the\s+)?(report(ing)?\s+rate|rate\s+of\s+reporting|reporting|reports|(median\s+)?time\s+to\s+(the\s+)?(first\s+)?report(ing|s)?|report(ing)?\s+rate\s+and\s+(the\s+)?time\s+to\s+(the\s+)?(first\s+)?report|time\s+to\s+(the\s+)?(first\s+)?report\s+and\s+(the\s+)?report(ing)?\s+rate|how\s+many\s+(people\s+|staff\s+)?report(ed)?|how\s+(fast|quickly)\s+(people\s+|staff\s+)?report(ed)?|(percentage|share|proportion|percent)\s+(of\s+(people|staff)\s+)?(who\s+)?reported(\s+it)?)((\s*[,;]\s*|\s+)(not|rather\s+than|over|before)\s+(the\s+)?click(s|\s+rate)|\s*\(\s*\d+(\.\d+)?\s*%?\s*\))?)((\s*[,;:—–]\s*|\s+-+\s*|\s+)(because|since|as)\s.+)?'''
 hint = "which measure shows people defending, rather than only not falling for it?"
 +++
 # Measuring awareness
@@ -87,8 +87,8 @@ Work both rates out for May too, and read the last line, before you decide wheth
 |---|---|
 | Click rate | 15, 15%, 15 percent |
 | Report rate | 20, 20%, 20 percent |
-| Kenji | no, not really, he's wrong, it got worse, no, reporting halved, and a reason after because |
-| Lead metric | report rate, reporting rate, time to report, time to first report, both together |
+| Kenji | no, not really, not quite, he's wrong, it got worse, the training isn't working, no, reporting halved, no, clicks fell but reports halved, and a reason after because (the reason isn't marked) |
+| Lead metric | report rate, reporting rate, percentage reported, time to report, time to first report, both together, report rate (20%), report rate, not click rate |
 
 Click rate: 39 ÷ 260 × 100 = **15**.
 
@@ -105,6 +105,6 @@ Report rate: 52 ÷ 260 × 100 = **20**.
 - 80 fails: the share who didn't report.
 - 40 fails: that's May's rate, 104 ÷ 260.
 
-Kenji: **no**. Clicks fell from 25% to 15%, but reports halved, from 40% to 20%, and the first report took 41 minutes instead of 6. Fewer people are defending, and a fake email now sits in mailboxes seven times as long before anyone warns the team. Fewer clicks may only mean fewer people reading. "Yes", "not sure" and "partly" fail.
+Kenji: **no**. Clicks fell from 25% to 15%, but reports halved, from 40% to 20%, and the first report took 41 minutes instead of 6. Clicks did fall for real (more people opened it in August, 208 against 198), but clicking less isn't defending: half as many reported it, and nearly seven times later, so a fake email now sits in mailboxes far longer before anyone warns the team. "Yes", "not sure" and "partly" fail.
 
 Lead metric: the **report rate**, or **time to report**, which the click rate alone hides. Click rate, open rate and training completion fail.
