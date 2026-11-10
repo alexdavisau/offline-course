@@ -26,8 +26,8 @@ correct = true
 why = "An outside auditor's report on the provider's controls is a compliance attestation: independent proof, when Larkspur can't audit it itself."
 
 [[check.items.options]]
-text = "notes from a visit Sam insists on making"
-why = "The provider turns down visits, and the contract gives Larkspur no right to insist."
+text = "a pen test of it by a firm Larkspur hires"
+why = "Testing the provider's systems needs its permission, which the contract doesn't give, and one test shows a moment, not a year of controls."
 
 [[check.items]]
 label = "Item 2"
@@ -112,7 +112,7 @@ Three questions, four options each.
 | 2 | Limits on a test of the tracking site |
 | 3 | A forgotten vendor's way in |
 
-Item 1: the outside auditor's report, a compliance attestation, is the only right pick. The questionnaire is the tempting trap, but it's the provider's own word. Uptime records don't show controls, and without a right to audit Larkspur can't insist on a visit.
+Item 1: the outside auditor's report, a compliance attestation, is the only right pick. The questionnaire is the tempting trap, but it's the provider's own word. Uptime records don't show controls, and a pen test would need the provider's permission, which the contract doesn't give.
 
 Item 2: rules of engagement are the only right pick. The SLA is the tempting trap, but Ana's list limits what the testers do, not how well a service runs. An NDA covers secrecy, and the MSA covers who pays.
 

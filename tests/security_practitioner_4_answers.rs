@@ -41,36 +41,46 @@ fn part_4_choice_keys() {
         ("06-compliance-programme", &["c", "a", "d"]),
         ("07-privacy-rights", &["b", "c", "a"]),
         ("08-legal-hold-and-retention", &["d", "b", "c"]),
+        ("01-audit-evidence", &["b", "d", "a"]),
+        ("02-audit-scope-and-types", &["c", "a", "d"]),
+        ("03-frameworks-by-scope", &["d", "b", "c"]),
+        ("04-pen-test-environments", &["a", "c", "b"]),
+        ("05-reconnaissance", &["c", "a", "d"]),
+        ("06-functional-and-behavioural-tests", &["b", "d", "a"]),
+        ("07-awareness-programme", &["a", "c", "b"]),
     ];
     let counts = sp_choice::assert_choice_keys(&m, want);
     // Incidents and investigations has twenty-four items, six of each;
     // Governance and risk fifteen, four each of a to c and three of d;
     // Third parties and compliance twenty-one, five each of a to c and six
-    // of d, which brings the part back to even.
+    // of d, which brings the part back to even; Audits, testing and
+    // awareness twenty-one, six of a and five each of b to d.
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         [
-            ("a".to_string(), 15),
-            ("b".to_string(), 15),
-            ("c".to_string(), 15),
-            ("d".to_string(), 15)
+            ("a".to_string(), 21),
+            ("b".to_string(), 20),
+            ("c".to_string(), 20),
+            ("d".to_string(), 20)
         ]
     );
 }
 
+/// Part 4's stricter length guard: the right option is never the longest,
+/// nor tied for it, so some wrong option is always strictly longer.
 #[test]
 fn part_4_correct_option_is_never_the_longest() {
-    sp_choice::assert_never_longest(&module(), 60);
+    sp_choice::assert_shorter_than_longest(&module(), 81);
 }
 
 /// The opposite tell: in each chapter the right option is strictly the
 /// shortest in at most a third of its choice items (rounded down), so
 /// picking the shortest option doesn't pay either. Incidents and
 /// investigations: 1 of 24; Governance and risk: 2 of 15; Third parties
-/// and compliance: 2 of 21.
+/// and compliance: 1 of 21; Audits, testing and awareness: 0 of 21.
 #[test]
 fn part_4_correct_option_is_rarely_the_shortest() {
-    sp_choice::assert_rarely_shortest(&module(), 3);
+    sp_choice::assert_rarely_shortest(&module(), 4);
 }
 
 /// the-quiet-weekend's final question: the way in was vpn-bne, the depot's
@@ -695,13 +705,14 @@ fn business_case_treatment() {
 /// value is 20,000 - 15,000 - 5,500 = -500 a year against the racks' 9,000.
 /// The insurance is the cheaper buy ($5,500 against $6,000), and leaving
 /// the excess out gives it 14,500, so both shortcuts point the wrong way.
-/// The racks pass, with a comparison after them; insurance (for either
-/// shortcut's reason), both, neither and either-or fail. A tail that names
-/// the insurance after a separator must say something true of it ("loses
-/// money", "is worth -500", "is cheaper"), so "racks, insurance is better"
-/// and "racks; insurance is the better value" fail; an amount after "is",
-/// "worth" or "gives" must be negative, so the excess-forgotten 14,500
-/// fails there too.
+/// The racks pass, alone or with one of a closed list of comparisons that
+/// are true of these figures (not the insurance, over or rather than it,
+/// $9,000 against -$500, the insurance loses money, is negative, is worth
+/// less or -500, gives -500, or costs more than it saves); there's no free
+/// tail after the separator, so "racks, insurance is cheaper", "...costs
+/// less", "...isn't worse", "...is worth 14,500" and "...is better" fail.
+/// Insurance (for either shortcut's reason), both, neither and either-or
+/// fail.
 #[test]
 fn business_case_better_value() {
     box_trial(
@@ -765,6 +776,12 @@ fn business_case_better_value() {
             "racks, insurance gives 14500",
             "racks, insurance only saves 14,500",
             "racks, insurance saves only 14,500",
+            "racks, insurance is cheaper",
+            "racks, insurance costs less",
+            "racks, insurance isn't worse",
+            "racks, insurance is cheaper, so racks",
+            "the racks, because they're cheaper than insurance is",
+            "racks, it's cheaper",
         ],
     );
 }
@@ -915,9 +932,11 @@ fn sla_maths_availability() {
 }
 
 /// Box 3: 99.907% meets 99.9%, so no credit, in the label's form ("0% of
-/// the fee") or in words ("nothing owed", "not owed"). Kenji's 10% (the
-/// announced maintenance counted), the 25% tier, any other amount and an
-/// either-or fail.
+/// the fee"), after "the credit is", or in words ("nothing owed", "not
+/// owed"). A bare "no" passes: read against the label ("Service credit
+/// owed"), it says none is owed, which is the right judgement. Kenji's 10%
+/// (the announced maintenance counted), the 25% tier, any other amount and
+/// an either-or fail.
 #[test]
 fn sla_maths_credit() {
     box_trial(
@@ -947,6 +966,13 @@ fn sla_maths_credit() {
             "not owed",
             "none at all",
             "no credit at all",
+            "the credit is 0%",
+            "credit is 0",
+            "the credit is nothing",
+            "credit: 0%",
+            "the service credit is 0",
+            "credit owed is none",
+            "the credit is 0% of the fee",
         ],
         &[
             "10",
@@ -963,6 +989,9 @@ fn sla_maths_credit() {
             "credit owed: none, actually 10%",
             "nothing, 10%",
             "not",
+            "the credit is 10%",
+            "credit: 25%",
+            "the credit is",
         ],
     );
 }
@@ -1207,8 +1236,10 @@ fn onboard_the_vendor_controller() {
 }
 
 /// Box 8: a likely lawsuit calls for a legal hold, which beats Kelvin
-/// Bay's 90-day deletion. Retention, restriction, backups, e-discovery
-/// and "hold" alone fail.
+/// Bay's 90-day deletion. "On them", "on the readings and calls" and the
+/// like come from a closed list, with no free tail, so "put a legal hold
+/// on them or retention" fails. Retention, restriction, backups,
+/// e-discovery and "hold" alone fail.
 #[test]
 fn onboard_the_vendor_legal_hold() {
     box_trial(
@@ -1231,6 +1262,10 @@ fn onboard_the_vendor_legal_hold() {
             "place a legal hold on the records",
             "apply a litigation hold",
             "a legal hold notice",
+            "a legal hold on 21 October's readings",
+            "a legal hold on the 21 October records",
+            "a legal hold over all the data",
+            "a legal hold on Kelvin Bay's copies",
         ],
         &[
             "retention",
@@ -1250,6 +1285,10 @@ fn onboard_the_vendor_legal_hold() {
             "put them on hold",
             "a hold notice",
             "put a retention policy on them",
+            "put a legal hold on them or retention",
+            "a legal hold on them or retention",
+            "a legal hold on the records or delete them",
+            "legal hold on them and retention",
         ],
     );
 }
@@ -1292,6 +1331,476 @@ fn onboard_the_vendor_stretch() {
             "audit",
             "attestation or audit",
             "vendor assessment",
+        ],
+    );
+}
+
+/// measure-awareness, box 1: 39 of the 260 staff clicked in August, 15%. The
+/// fraction, the opened base (39 of 208), clickers over reporters (39 of
+/// 52), the share who didn't click and May's rate fail.
+#[test]
+fn measure_awareness_click_rate() {
+    box_trial(
+        &module(),
+        "08-measure-awareness",
+        0,
+        &[
+            "15",
+            "15%",
+            "15.0",
+            "15 percent",
+            "about 15",
+            "fifteen",
+            "15 %",
+        ],
+        &["0.15", "18.75", "18.8", "19", "75", "85", "25", "20", "39"],
+    );
+}
+
+/// Box 2: 52 of 260 reported, 20%. The fraction, the opened base (52 of
+/// 208), the share who didn't report, May's 40% and reporters over
+/// clickers fail.
+#[test]
+fn measure_awareness_report_rate() {
+    box_trial(
+        &module(),
+        "08-measure-awareness",
+        1,
+        &["20", "20%", "20 percent", "twenty", "20.0"],
+        &["0.2", "25", "80", "40", "133.3", "52", "15"],
+    );
+}
+
+/// Box 3: Kenji isn't right. Clicks fell, but reports halved and the first
+/// report took seven times as long. A closed list of natural noes, with a
+/// reason only after because or since; yes, not sure, partly and "no
+/// idea" fail.
+#[test]
+fn measure_awareness_kenji() {
+    box_trial(
+        &module(),
+        "08-measure-awareness",
+        2,
+        &[
+            "no",
+            "No.",
+            "nope",
+            "not really",
+            "not at all",
+            "he's not",
+            "he is not",
+            "he isn't",
+            "wrong",
+            "he's wrong",
+            "it got worse",
+            "worse",
+            "no, it got worse",
+            "no, he's wrong",
+            "no, reporting halved",
+            "no, the report rate fell",
+            "no - reports fell",
+            "no, fewer people reported",
+            "no, staff reported less",
+            "no, because reports halved",
+            "no, since reporting fell from 40% to 20%",
+            "It's no",
+            "no reports fell",
+            "No, he isn't",
+        ],
+        &[
+            "yes",
+            "Yes.",
+            "yes, clicks fell",
+            "yes it works",
+            "not sure",
+            "maybe",
+            "partly",
+            "no idea",
+            "kind of",
+            "yes and no",
+            "no, yes",
+            "not",
+            "it got better",
+            "no, it improved",
+            "nothing",
+        ],
+    );
+}
+
+/// Box 4: a managerial report leads with reporting: the report rate or the
+/// time to report. The click rate, the open rate, completion and a risk
+/// score fail, and so does pairing the click rate first.
+#[test]
+fn measure_awareness_lead_metric() {
+    box_trial(
+        &module(),
+        "08-measure-awareness",
+        3,
+        &[
+            "report rate",
+            "the report rate",
+            "reporting rate",
+            "Report rate.",
+            "reporting",
+            "reports",
+            "time to report",
+            "time to first report",
+            "the time to first report",
+            "median time to report",
+            "report rate and time to report",
+            "time to report and report rate",
+            "rate of reporting",
+            "how many people reported",
+            "how quickly people report",
+            "the report rate, because reports are what defend",
+            "It's the report rate",
+        ],
+        &[
+            "click rate",
+            "the click rate",
+            "clicks",
+            "open rate",
+            "click rate and report rate",
+            "completion rate",
+            "risk score",
+            "opened",
+            "report rate or click rate",
+            "clicked",
+            "training completion",
+        ],
+    );
+}
+
+/// assurance-plan, box 1: a name and an address printed on every invoice
+/// tell the testers nothing an outsider couldn't find, so it's an unknown
+/// environment. Black box and zero knowledge (older names for it) pass;
+/// known, partially known, grey box and white box fail.
+#[test]
+fn assurance_plan_environment() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        0,
+        &[
+            "unknown environment",
+            "unknown",
+            "Unknown.",
+            "an unknown environment",
+            "an unknown environment test",
+            "unknown-environment test",
+            "black box",
+            "black-box",
+            "a black box test",
+            "blackbox testing",
+            "zero knowledge",
+            "a zero-knowledge test",
+            "unknown environment (black box)",
+            "It's an unknown environment",
+            "unknown environment testing",
+            "unknown, because they only get the name",
+            "unknown environment, as the invoice address is public",
+            "the unknown environment",
+            "unknown pen test",
+            "I think unknown",
+            "an unknown environment penetration test",
+        ],
+        &[
+            "known",
+            "known environment",
+            "partially known",
+            "partially known environment",
+            "grey box",
+            "gray box",
+            "white box",
+            "partially unknown",
+            "unknown or partially known",
+            "partially known, because they get the address",
+            "a known environment test",
+            "unknown and known",
+            "black box or grey box",
+            "not sure",
+            "physical",
+            "offensive",
+        ],
+    );
+}
+
+/// Box 2: job ads, certificate logs, the registry and a web archive are
+/// other parties' records: passive (OSINT). Active, scanning and either-or
+/// fail.
+#[test]
+fn assurance_plan_passive() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        1,
+        &[
+            "passive",
+            "Passive.",
+            "passive reconnaissance",
+            "passive recon",
+            "OSINT",
+            "osint",
+            "passive OSINT",
+            "passive (OSINT)",
+            "passive - OSINT",
+            "all passive",
+            "It's passive",
+            "open-source intelligence",
+            "open source intelligence (OSINT)",
+            "passive, because nothing reaches Larkspur",
+            "passive recon, as they're other parties' records",
+        ],
+        &[
+            "active",
+            "active reconnaissance",
+            "scanning",
+            "passive and active",
+            "active recon",
+            "passive or active",
+            "mostly passive",
+            "active, passive",
+            "exploitation",
+            "footprinting",
+            "not passive",
+        ],
+    );
+}
+
+/// Box 3: step 4 connects to booking's server to read its banner, which is
+/// active, so it breaks week one's passive-only rule. The other steps and
+/// two steps together fail.
+#[test]
+fn assurance_plan_step() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        2,
+        &[
+            "4",
+            "four",
+            "Four.",
+            "step 4",
+            "step four",
+            "Step 4.",
+            "line 4",
+            "#4",
+            "number 4",
+            "no. 4",
+            "4, the banner",
+            "step 4: connecting to the web server",
+            "step 4 (the banner)",
+            "It's step 4",
+            "4, because it reaches booking's server",
+            "step 4 - banner grabbing",
+            "4 - reading the banner",
+        ],
+        &[
+            "1",
+            "2",
+            "3",
+            "5",
+            "step 5",
+            "4 and 5",
+            "steps 4 and 5",
+            "none",
+            "step 2",
+            "45",
+            "14",
+            "4 or 5",
+            "the banner",
+            "step 3",
+        ],
+    );
+}
+
+/// Box 4: Tom's note pivots from victims to capability to infrastructure:
+/// the Diamond Model. The Kill Chain, ATT&CK and the life cycle fail.
+#[test]
+fn assurance_plan_model() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        3,
+        &[
+            "diamond",
+            "Diamond Model",
+            "the Diamond Model",
+            "diamond model of intrusion analysis",
+            "the Diamond Model of Intrusion Analysis",
+            "It's the Diamond Model",
+            "Diamond.",
+            "the diamond model, because it pivots between corners",
+        ],
+        &[
+            "kill chain",
+            "the cyber kill chain",
+            "ATT&CK",
+            "MITRE ATT&CK",
+            "mitre",
+            "diamond or kill chain",
+            "kill chain and diamond",
+            "the intelligence life cycle",
+            "diamond kill chain",
+        ],
+    );
+}
+
+/// Box 5: the note names the victims, the capability and the infrastructure;
+/// the adversary is the corner left blank. "Attacker" and "who's behind
+/// it" pass; the three named corners fail.
+#[test]
+fn assurance_plan_blank_corner() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        4,
+        &[
+            "adversary",
+            "the adversary",
+            "Adversary.",
+            "the adversary corner",
+            "attacker",
+            "the attacker",
+            "who's behind it",
+            "who is behind it",
+            "the adversary's corner",
+            "It's the adversary",
+            "the adversary, because they still don't know who",
+        ],
+        &[
+            "capability",
+            "infrastructure",
+            "victim",
+            "the victim",
+            "the victims",
+            "infrastructure corner",
+            "adversary and capability",
+            "capability or adversary",
+            "the server",
+            "nothing",
+        ],
+    );
+}
+
+/// Box 6: the nine are chosen by what each did, so it's corrective;
+/// remedial, its plain-English name, passes. Targeted (Kenji's team, by
+/// role), initial, ongoing and the delivery alone fail.
+#[test]
+fn assurance_plan_training() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        5,
+        &[
+            "corrective",
+            "corrective training",
+            "Corrective.",
+            "remedial",
+            "remedial training",
+            "corrective, one-to-one",
+            "one-to-one corrective training",
+            "corrective (one-to-one)",
+            "corrective sessions",
+            "It's corrective",
+            "corrective, because each fell for it",
+            "corrective coaching",
+        ],
+        &[
+            "targeted",
+            "targeted training",
+            "ongoing",
+            "initial",
+            "onboarding",
+            "one-to-one",
+            "one-to-many",
+            "corrective or targeted",
+            "targeted corrective",
+            "targeted and corrective",
+            "ongoing training",
+        ],
+    );
+}
+
+/// Box 7: 91 of 260 reported in October, 35%. The fraction, the opened base
+/// (91 of 214), the share who didn't report, the click rate (26 of 260)
+/// and the password share fail.
+#[test]
+fn assurance_plan_report_rate() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        6,
+        &["35", "35%", "35.0", "35 percent", "thirty-five", "about 35"],
+        &["0.35", "42.5", "43", "65", "10", "3.5", "91", "20"],
+    );
+}
+
+/// Box 8: Hollin's schedule against what Larkspur has, ending in a list of
+/// what's missing: a gap analysis. Benchmarking (Hugo's February
+/// comparison), self-assessment and either-or fail.
+#[test]
+fn assurance_plan_gap_analysis() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        7,
+        &[
+            "gap analysis",
+            "a gap analysis",
+            "Gap analysis.",
+            "gap assessment",
+            "a gap assessment",
+            "the gap analysis",
+            "gap analysis against Hollin's schedule",
+            "a gap analysis against the 32 controls",
+            "It's a gap analysis",
+            "gap analysis, because she lists what's missing",
+        ],
+        &[
+            "benchmarking",
+            "self-assessment",
+            "a self-assessment",
+            "compliance audit",
+            "assessment",
+            "gap analysis or benchmarking",
+            "benchmarking and gap analysis",
+            "an internal audit",
+            "examination",
+            "gap",
+        ],
+    );
+}
+
+/// Stretch: a firewall rule checked against what it's set to do is a
+/// functional test. Behavioural and either-or fail.
+#[test]
+fn assurance_plan_stretch() {
+    box_trial(
+        &module(),
+        "09-assurance-plan",
+        8,
+        &[
+            "functional",
+            "functional testing",
+            "a functional test",
+            "Functional.",
+            "functional test",
+            "a functional test of the firewall",
+            "functional testing of the firewall rule",
+            "It's functional",
+            "functional, because it checks one rule",
+        ],
+        &[
+            "behavioural",
+            "behavioral",
+            "behavioural testing",
+            "functional or behavioural",
+            "functional and behavioural",
+            "a penetration test",
+            "known environment",
+            "a firewall test",
+            "integrated",
         ],
     );
 }

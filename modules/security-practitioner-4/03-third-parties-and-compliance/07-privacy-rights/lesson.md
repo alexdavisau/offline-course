@@ -45,7 +45,7 @@ text = "the right to be forgotten, for his past deliveries"
 why = "Erasure would stop the personalising, but he asked only for one use to end, not for his records to go."
 
 [[check.items.options]]
-text = "processing prevention, against that profiling"
+text = "processing prevention, against the personalising"
 correct = true
 why = "He objects to a use Larkspur began on its own grounds, never offered as a choice: processing prevention. That use stops; the rest carries on."
 

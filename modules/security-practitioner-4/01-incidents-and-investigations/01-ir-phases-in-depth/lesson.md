@@ -22,7 +22,7 @@ correct = true
 why = "Cutting the server off from everything but the forensic workstation stops the malware spreading or calling out, without removing it or destroying evidence: containment."
 
 [[check.items.options]]
-text = "eradication: the malicious code can no longer do any harm"
+text = "eradication: the malicious code can no longer do any harm at all"
 why = "Eradication removes the cause. The malware is still on the server, just cut off."
 
 [[check.items.options]]

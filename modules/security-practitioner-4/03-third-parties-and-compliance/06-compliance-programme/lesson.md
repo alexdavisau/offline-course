@@ -21,12 +21,12 @@ text = "due care, as each manager fixes what they find"
 why = "Removing the names is due care, but the signed statement is something else: a formal claim that the list is right."
 
 [[check.items.options]]
-text = "an attestation by the manager"
+text = "an attestation of the list's accuracy"
 correct = true
 why = "A formal, signed statement that something is true, made after checking it: an attestation."
 
 [[check.items.options]]
-text = "an external compliance report sent to Hollin"
+text = "a compliance report to Hollin"
 why = "Rosa keeps the statements for the auditor. Each one is a manager's own signed claim, not a report to Hollin."
 
 [[check.items]]

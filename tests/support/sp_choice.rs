@@ -3,8 +3,9 @@
 //! check (one answer, or lists that must pass and fail), and the three
 //! choice guards (course plan section 26; the controller's length rulings):
 //! keys pinned and spread within one of even in each chapter and over the
-//! part, the right option never strictly the longest, and strictly the
-//! shortest in at most a third of each chapter's items.
+//! part, the right option never strictly the longest (in part 4, never
+//! tied for it either), and strictly the shortest in at most a third of
+//! each chapter's items.
 //!
 //! The including test names it `sp_choice`
 //! (`#[path = "support/sp_choice.rs"] mod sp_choice;`).
@@ -160,6 +161,38 @@ pub fn assert_never_longest(m: &Module, items: usize) {
             assert!(
                 len(false) >= len(true),
                 "{} item {}: the correct option is the longest ({} against {})",
+                l.lesson_dir,
+                i + 1,
+                len(true),
+                len(false)
+            );
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, items);
+}
+
+/// The stricter form part 4 uses: no choice item's right option is even
+/// tied for its longest, so some wrong option is strictly longer than each
+/// right one. `items` is how many choice items the part has.
+pub fn assert_shorter_than_longest(m: &Module, items: usize) {
+    let mut seen = 0;
+    for l in m.lessons() {
+        let CheckSpec::Choice { items } = &l.check else {
+            continue;
+        };
+        for (i, item) in items.iter().enumerate() {
+            let len = |want: bool| {
+                item.options
+                    .iter()
+                    .filter(|o| o.correct == want)
+                    .map(|o| o.text.chars().count())
+                    .max()
+                    .unwrap()
+            };
+            assert!(
+                len(false) > len(true),
+                "{} item {}: the correct option is the longest or tied for it ({} against {})",
                 l.lesson_dir,
                 i + 1,
                 len(true),
