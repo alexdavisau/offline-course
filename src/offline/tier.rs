@@ -57,12 +57,22 @@ fn pattern_ok(mode: MatchMode, expected: &str) -> bool {
     mode != MatchMode::Regex || offline_regex_ok(expected)
 }
 
+/// The punctuation a backslash may escape: the same literal in Rust and in
+/// JavaScript with the `u` flag.
+const SYNTAX_ESCAPES: &str = "^$\\.*+?()[]{}|/";
+
 /// Whether `pattern` means the same to the Rust `regex` crate and to a
 /// browser's JavaScript engine, so the phone can check it. A small scanner
 /// over a subset: literals and escaped punctuation, `\d \D \w \W \s \S \b
 /// \B`, `.`, bracket classes without `[:`, `&&`, `--` or `~~`, `( )` and
 /// `(?: )` groups, `|`, quantifiers (`* + ? {n} {n,} {n,m}`, each with a
-/// lazy form), `^ $`, and one leading `(?i)`. Anything else is false.
+/// lazy form), `^ $`, and one leading `(?i)`. Anything else is false. Escapes
+/// are limited to `^ $ \ . * + ? ( ) [ ] { } | /` (and `-` inside a class);
+/// a bare `}` or `]` outside a class is refused, as the `u` flag does.
+///
+/// The server runs the pattern as `^(?:p)[.!?]*$`. The JS port must use the
+/// `u` flag and translate `\d \w \s \b .` to Rust's Unicode meanings (Task 3
+/// owns that translation).
 pub fn offline_regex_ok(pattern: &str) -> bool {
     if Regex::new(pattern).is_err() {
         return false;
@@ -80,7 +90,7 @@ pub fn offline_regex_ok(pattern: &str) -> bool {
                 match c.get(i) {
                     Some('d' | 'D' | 'w' | 'W' | 's' | 'S') => atom = true,
                     Some('b' | 'B') => atom = false,
-                    Some(ch) if ch.is_ascii_punctuation() => atom = true,
+                    Some(ch) if SYNTAX_ESCAPES.contains(*ch) => atom = true,
                     _ => return false,
                 }
             }
@@ -109,6 +119,7 @@ pub fn offline_regex_ok(pattern: &str) -> bool {
                 atom = true;
             }
             '|' => atom = false,
+            '}' | ']' => return false,
             '^' | '$' => atom = false,
             '*' | '+' | '?' => {
                 if !atom {
@@ -167,7 +178,7 @@ fn class_end(c: &[char], start: usize) -> Option<usize> {
                 i += 1;
                 match c.get(i) {
                     Some('d' | 'D' | 'w' | 'W' | 's' | 'S') => {}
-                    Some(ch) if ch.is_ascii_punctuation() => {}
+                    Some(ch) if SYNTAX_ESCAPES.contains(*ch) || *ch == '-' => {}
                     _ => return None,
                 }
             }

@@ -82,6 +82,8 @@ fn regex_subset() {
         r"a{2,5}?",
         r"[^\s,]+",
         r"\.\*",
+        r"[a\-z]+",
+        r"a\/b\{1\}\[x\]",
     ] {
         assert!(offline_regex_ok(ok), "{ok} should be offline");
     }
@@ -103,6 +105,12 @@ fn regex_subset() {
         r"a{x}",
         r"[]a]",
         r"\n",
+        r"\<",
+        r"\>",
+        r"a\-b",
+        r"a}",
+        r"a]",
+        r"\!",
     ] {
         assert!(!offline_regex_ok(bad), "{bad} should not be offline");
     }
