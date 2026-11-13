@@ -1,0 +1,5 @@
+id = "window"
+version = "0.1.0"
+title = "window"
+kind = "tech"
+summary = "Phone window fixture."

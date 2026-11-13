@@ -700,6 +700,7 @@ fn library(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError
     let mut histories = Histories::default();
     let mut out = Vec::new();
     for m in set.modules.iter().filter(|m| viewer.sees(&m.id)) {
+        let mut event_view = false;
         let (total, done) = match &who {
             None => (m.lessons().count(), HashSet::new()),
             Some(who) => match module_view(state, who, m) {
@@ -708,6 +709,7 @@ fn library(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError
                     done_keys(histories.of(state, &who.id)?, m),
                 ),
                 Ok(ModuleView::Event(v)) => {
+                    event_view = true;
                     // The table, by its exact id and per row, as its
                     // lesson page reads it (P3).
                     let done = match v.learner_id() {
@@ -718,11 +720,14 @@ fn library(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError
                     let total = m.lessons().filter(|l| v.in_scope(&l.key)).count();
                     (total, done.into_iter().filter(in_scope).collect())
                 }
-                Err(EventError::Unreadable(_)) => (m.lessons().count(), HashSet::new()),
+                Err(EventError::Unreadable(_)) => {
+                    event_view = true;
+                    (m.lessons().count(), HashSet::new())
+                }
                 Err(e) => return Err(event_error(e)),
             },
         };
-        out.push(json!({
+        let mut row = json!({
             "id": m.id,
             "title": m.title,
             "kind": m.kind,
@@ -735,9 +740,26 @@ fn library(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError
             "runs_here": module_runs_here(state, m),
             "local_lessons": local_lessons(state, m),
             "version": m.version,
-        }));
+        });
+        // What the phone can open now, on a learner's own view only.
+        if let (Some(who), false) = (&who, event_view) {
+            let w = phone_window_of(state, histories.of(state, &who.id)?, m);
+            row["phone_ready"] = json!(w.online_open.len());
+        }
+        out.push(row);
     }
     Ok(out)
+}
+
+/// The phone window of `m` for `learner_id`: what a passed lesson at any
+/// revision has opened (PWA design section 3.3).
+fn phone_window_of(
+    state: &AppState,
+    events: &[Event],
+    m: &Module,
+) -> crate::offline::PhoneWindow {
+    let passed = crate::progress::passed_keys(events, m);
+    crate::offline::phone_window(m, &passed, has_sandbox(state))
 }
 
 /// The local app's offer of the paired server's modules not on this
@@ -867,15 +889,20 @@ async fn module_detail(
         })
         .collect();
     let cert = earned.then(|| json!({"phrase": certificate::phrase(m)}));
-    Ok(Json(json!({
+    let mut body = json!({
         "id": m.id,
         "title": m.title,
         "runs_here": module_runs_here(&state, m),
         "local_lessons": local_lessons(&state, m),
         "chapters": chapters,
         "certificate": cert,
-    }))
-    .into_response())
+    });
+    // The phone window, on a learner's own view of the course only.
+    if let (ModuleView::Own, Some(who)) = (&view, &who) {
+        let events = state.store.events_for(&who.id).map_err(internal)?;
+        body["phone"] = json!(phone_window_of(&state, &events, m));
+    }
+    Ok(Json(body).into_response())
 }
 
 /// Lesson markdown to HTML. Modules are not fully trusted: raw HTML is shown

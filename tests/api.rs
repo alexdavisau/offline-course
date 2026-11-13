@@ -653,6 +653,40 @@ async fn module_detail_marks_project_lessons() {
     assert_eq!(lessons[1]["project"], true, "{v}");
 }
 
+#[tokio::test]
+async fn module_detail_has_phone_window() {
+    let f = fixture_from(Path::new("tests/fixtures_offline"));
+    f.state.store.create_learner("Alex").unwrap();
+    // No sandbox in this state, so the command lesson is a computer one:
+    // window.json-style: o1 o2 open, then n1 (online) open, c1 blocks.
+    let (status, v) = send(&f.app, get("/api/modules/window")).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let phone = &v["phone"];
+    assert_eq!(phone["online_open"], json!(["o1", "o2", "n1"]), "{v}");
+    assert_eq!(phone["offline_open"], json!(["o1", "o2"]), "{v}");
+    assert_eq!(phone["blocked_online"], "c1", "{v}");
+    assert_eq!(phone["blocked_offline"], "n1", "{v}");
+    assert_eq!(phone["start_on_computer"], false, "{v}");
+    // The library counts what the phone can open online.
+    let (_, list) = send(&f.app, get("/api/modules")).await;
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "window")
+        .expect("window listed");
+    assert_eq!(row["phone_ready"], 3, "{list}");
+}
+
+#[tokio::test]
+async fn phone_window_absent_when_signed_out() {
+    let f = fixture_from(Path::new("tests/fixtures_offline"));
+    let (_, v) = send(&f.app, get("/api/modules/window")).await;
+    assert!(v.get("phone").is_none(), "{v}");
+    let (_, list) = send(&f.app, get("/api/modules")).await;
+    assert!(list[0].get("phone_ready").is_none(), "{list}");
+}
+
 #[cfg(feature = "local")]
 #[tokio::test]
 async fn run_returns_stdout_and_records_nothing() {

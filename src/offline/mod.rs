@@ -2,5 +2,7 @@
 //! and sync that follow from it.
 
 pub mod tier;
+pub mod window;
 
 pub use tier::{offline_regex_ok, phone_tier, PhoneTier};
+pub use window::{phone_window, PhoneWindow};
