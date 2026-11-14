@@ -753,11 +753,7 @@ fn library(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError
 
 /// The phone window of `m` for `learner_id`: what a passed lesson at any
 /// revision has opened (PWA design section 3.3).
-fn phone_window_of(
-    state: &AppState,
-    events: &[Event],
-    m: &Module,
-) -> crate::offline::PhoneWindow {
+fn phone_window_of(state: &AppState, events: &[Event], m: &Module) -> crate::offline::PhoneWindow {
     let passed = crate::progress::passed_keys(events, m);
     crate::offline::phone_window(m, &passed, has_sandbox(state))
 }
