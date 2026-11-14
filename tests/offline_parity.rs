@@ -1,14 +1,15 @@
 //! The parity fixture (Phase 17, Task 3): every offline lesson in
 //! `modules/*`, checked by the Rust checker against a spread of answers.
 //! `web/offline/check.js` must give the same outcome for each case
-//! (`tests/js/offline_check.test.mjs`). `UPDATE_PARITY=1` rewrites the
-//! fixture instead of comparing it.
+//! (`tests/js/offline_check.test.mjs`). `UPDATE_PARITY=1` (exactly) rewrites
+//! the fixture instead of comparing it.
 //!
 //! The fixture is grouped by lesson, `[{module, lesson, spec, cases: [{given,
 //! outcome}]}]`, so each spec is written once. After the course lessons come
 //! patterns that exercise every construct `offline_regex_ok` allows, under
 //! the module name `_regex_subset`, and text and number answers beyond the
-//! courses' own, under `_text_rules`.
+//! courses' own, under `_text_rules`, and answer-only `criteria` lessons
+//! from `tests/fixtures_offline/criteria`, under `_criteria`.
 
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -428,6 +429,53 @@ fn text_rule_cases() -> Vec<Value> {
         .collect()
 }
 
+/// Answers for the `_criteria` group: every goal right, one wrong, the
+/// stretch goal missed, all blank, and non-ASCII forms.
+const CRITERIA_INPUTS: [&str; 22] = [
+    "café",
+    "cafés",
+    "Café",
+    "CAFÉS",
+    "cafe",
+    "café.",
+    "\"café\"",
+    "caf",
+    "",
+    "   ",
+    "\u{a0}café\u{a0}",
+    "café\r",
+    "cafe\u{301}",
+    "42",
+    "42 cafés",
+    "forty-two",
+    "٤٢",
+    "41",
+    "42 é",
+    "about 42 people",
+    "42\r",
+    "\u{a0}42",
+];
+
+/// Answer-only `criteria` lessons (the courses have none offline yet):
+/// required, stretch, hinted and regex goals, through the real `run_check`.
+fn criteria_cases() -> Vec<Value> {
+    let m = trainer::module::load_module(Path::new("tests/fixtures_offline/criteria"))
+        .unwrap_or_else(|d| panic!("{d:?}"));
+    m.lessons()
+        .map(|l| {
+            let spec = offline_spec(l).expect("an offline criteria lesson");
+            let cases: Vec<Value> = CRITERIA_INPUTS
+                .iter()
+                .map(|a| {
+                    let g = Given::One(a.to_string());
+                    json!({"given": a, "outcome": outcome(&m, l, &g)})
+                })
+                .collect();
+            json!({"module": "_criteria", "lesson": l.key, "spec": spec, "cases": cases})
+        })
+        .collect()
+}
+
 fn lessons() -> Vec<Value> {
     let mut out = Vec::new();
     for m in modules() {
@@ -444,6 +492,7 @@ fn lessons() -> Vec<Value> {
     }
     out.extend(subset_cases());
     out.extend(text_rule_cases());
+    out.extend(criteria_cases());
     out
 }
 
@@ -458,7 +507,8 @@ fn parity_fixture_is_current() {
     let lessons = lessons();
     assert!(lessons.len() > 100, "only {} lessons", lessons.len());
     let text = render(&lessons);
-    if std::env::var_os("UPDATE_PARITY").is_some() {
+    // Only `UPDATE_PARITY=1` rewrites: `UPDATE_PARITY=0` compares.
+    if std::env::var("UPDATE_PARITY").as_deref() == Ok("1") {
         std::fs::create_dir_all(Path::new(FIXTURE).parent().unwrap()).unwrap();
         std::fs::write(FIXTURE, text).unwrap();
         return;

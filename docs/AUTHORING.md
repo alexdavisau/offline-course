@@ -1096,6 +1096,8 @@ The local app runs every lesson. On a server each lesson decides from its work a
 
 It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> — N lessons` when the module is clean.
 
+**Offline lessons and the parity fixture.** When you change the check, solution or an option's `why` of a lesson the phone checks offline, run `UPDATE_PARITY=1 cargo test --test offline_parity` and commit the new `tests/js/fixtures/offline_parity.json`, or `cargo test` reports it stale.
+
 **In the sandbox:** `trainer validate --sandbox --sandbox-runtime DIR <modules…>` runs steps 3 and 4 of every lesson whose check runs code inside the server's sandbox (section 10, On the server), as the server runs them: the learner's editable files as bytes, with the lesson folder standing in as the working copy. A lesson whose check runs code but can't be done on a server (a `command` check, a terminal or Neovim lesson, a `[run] cmd`: section 8.3) is skipped and named, `note: <id>: <key> skipped in the sandbox: <reason>`. It needs no `local` build, so it's the one `validate` the server image has, and it keeps its scratch files in a temporary folder of its own. `tests/sandbox_parity.rs` checks that every bundled `python` and `sql_rows` lesson gives the same verdict there as in the local app, on its starter, its solution and its mistake variants.
 
 ## 10. Shared helpers in `_lib/`; `checkkit.py`

@@ -28,6 +28,12 @@ test("every_fixture_case_matches_rust", () => {
     }
   }
   assert.ok(cases > 1000, `only ${cases} cases`);
+  for (const group of ["_regex_subset", "_text_rules", "_criteria"]) {
+    assert.ok(
+      fixture.some((l) => l.module === group && l.cases.length > 0),
+      `no ${group} cases`,
+    );
+  }
   assert.deepStrictEqual(wrong.slice(0, 5), [], `${wrong.length} of ${cases} cases differ`);
 });
 

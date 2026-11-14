@@ -1,0 +1,5 @@
+id = "criteria"
+version = "0.1.0"
+title = "Criteria parity"
+kind = "tech"
+summary = "Answer-only criteria lessons for the offline parity fixture."
