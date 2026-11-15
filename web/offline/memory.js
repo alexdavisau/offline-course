@@ -1,0 +1,69 @@
+// In-memory backend for the phone store (tests; same interface as idb.js).
+//
+// memoryBackend() is one private store. openMemory(userId) mirrors
+// openIdb(userId): the same user id gets the same data, a different user id
+// gets a separate one. Set `failWrites = true` to make every write reject
+// before it changes anything, as a full phone would.
+
+const shared = new Map();
+
+export function memoryBackend() {
+  const changes = new Map(); // Map keeps first-insert order; set() on an existing key keeps its place
+  const courses = new Map();
+  const notices = new Map();
+  const backend = {
+    failWrites: false,
+    _check() {
+      if (backend.failWrites) throw new Error("QuotaExceededError");
+    },
+    async putChange(change) {
+      backend._check();
+      const old = changes.get(change.change_id);
+      changes.set(change.change_id, { change: structuredClone(change), ...(old?.refused ? { refused: old.refused } : {}) });
+    },
+    async changeRecords() {
+      return structuredClone([...changes.values()]);
+    },
+    async settle(removeIds, refused) {
+      backend._check();
+      for (const id of removeIds) changes.delete(id);
+      for (const [id, reason] of Object.entries(refused)) {
+        const rec = changes.get(id);
+        if (rec) rec.refused = reason;
+      }
+    },
+    async putCourse(bundle) {
+      backend._check();
+      courses.set(bundle.id, structuredClone(bundle));
+    },
+    async getCourse(id) {
+      return structuredClone(courses.get(id));
+    },
+    async allCourses() {
+      return structuredClone([...courses.values()]);
+    },
+    async deleteCourse(id) {
+      backend._check();
+      courses.delete(id);
+    },
+    async putNotice(n) {
+      backend._check();
+      notices.set(n.id, structuredClone(n));
+    },
+    async allNotices() {
+      return structuredClone([...notices.values()]);
+    },
+    async deleteNotice(id) {
+      backend._check();
+      notices.delete(id);
+    },
+  };
+  return backend;
+}
+
+/** The backend for one person, shared by every opener with that user id. */
+export function openMemory(userId) {
+  const key = String(userId);
+  if (!shared.has(key)) shared.set(key, memoryBackend());
+  return shared.get(key);
+}
