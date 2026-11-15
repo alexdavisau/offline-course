@@ -585,6 +585,10 @@ const NOT_ROUTES: &[(&str, &str)] = &[
         "/theme-assets/{}/logo",
         "theme.rs: a format! string building a logo URL",
     ),
+    (
+        "/module-assets/{}/",
+        "offline.rs: a format! string building the prefix of a lesson image URL",
+    ),
     ("/odd'path/sh", "web/pty.rs: a shell path in a unit test"),
     (
         "/api/sync/",

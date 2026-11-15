@@ -1394,7 +1394,7 @@ fn answer_items(l: &Lesson) -> Option<&[AnswerItem]> {
 /// 3.5): label, question, whether it is a stretch goal, how many options
 /// to choose and the lettered options, Markdown rendered as hints are.
 /// Never which options are correct, nor their `why` lines.
-fn choice_items(items: &[ChoiceItem], module_id: &str) -> Value {
+pub(super) fn choice_items(items: &[ChoiceItem], module_id: &str) -> Value {
     items
         .iter()
         .map(|i| {

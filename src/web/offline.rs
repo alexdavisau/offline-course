@@ -18,12 +18,13 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
-use super::api::{blocking, internal, module_view, phone_window_of, render, viewer};
+use super::api::{blocking, choice_items, internal, module_view, phone_window_of, render, viewer};
 use super::{error, resolve_learner, ApiError, AppState};
+use crate::check::CheckSpec;
 use crate::courses::assign;
 use crate::eventmode::gate::ModuleView;
 use crate::image::lesson_image;
-use crate::module::{learner_sections, Module};
+use crate::module::{learner_sections, Lesson, Module};
 use crate::offline::{offline_solution, offline_spec};
 use crate::progress::{done_keys, Event, Learner};
 
@@ -138,7 +139,7 @@ fn bundle(
             let (shown, hint) = learner_sections(&l.body_md);
             let html = render(&shown, &m.id);
             let hint_html = hint.as_deref().map(|h| render(h, &m.id));
-            let spec = offline_spec(l).map(|s| with_why_html(s, &m.id));
+            let spec = offline_spec(l).map(|s| with_rendered_choice(s, l, &m.id));
             for page in [Some(&html), hint_html.as_ref()].into_iter().flatten() {
                 assets_in(page, &m.id, &mut assets);
             }
@@ -182,13 +183,21 @@ fn bundle(
     Ok(Some(Bundle { body, bytes }))
 }
 
-/// A choice spec with each option's `why` also as `why_html`, rendered as
-/// the choice check route renders it, so the phone never reads Markdown.
-fn with_why_html(mut spec: Value, module_id: &str) -> Value {
+/// A choice spec with what the phone shows rendered by the server, so it
+/// never reads Markdown: each question's `question_html` and each option's
+/// `text_html` (the lesson route's [`choice_items`]), and `why_html` for its
+/// `why` (as the choice check route renders it).
+fn with_rendered_choice(mut spec: Value, l: &Lesson, module_id: &str) -> Value {
+    let shown = match &l.check {
+        CheckSpec::Choice { items } => choice_items(items, module_id),
+        _ => Value::Null,
+    };
     let items = spec.get_mut("items").and_then(Value::as_array_mut);
-    for item in items.into_iter().flatten() {
+    for (i, item) in items.into_iter().flatten().enumerate() {
+        item["question_html"] = shown[i]["question_html"].clone();
         let options = item.get_mut("options").and_then(Value::as_array_mut);
-        for o in options.into_iter().flatten() {
+        for (n, o) in options.into_iter().flatten().enumerate() {
+            o["text_html"] = shown[i]["options"][n]["text_html"].clone();
             let html = o["why"].as_str().map(|w| render(w, module_id));
             o["why_html"] = json!(html);
         }
@@ -198,8 +207,7 @@ fn with_why_html(mut spec: Value, module_id: &str) -> Value {
 
 /// Adds each module-assets path (`/module-assets/<module>/<file>`) that `text` points at.
 fn assets_in(text: &str, module_id: &str, out: &mut BTreeSet<String>) {
-    // Built, not written out: the route scan reads path literals.
-    let prefix = ["", "module-assets", module_id, ""].join("/");
+    let prefix = format!("/module-assets/{}/", module_id);
     let mut rest = text;
     while let Some(at) = rest.find(&prefix) {
         let tail = &rest[at + prefix.len()..];

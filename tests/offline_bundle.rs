@@ -377,6 +377,20 @@ async fn bundle_holds_only_offline_open_lessons() {
     );
     assert_eq!(opts[1]["why_html"], "<p>No.</p>\n");
     assert_eq!(lessons[0]["solution"], json!(["a"]));
+    // The question and each option's text arrive as the lesson route's HTML.
+    let (_, route) = env.get("/api/lessons/bnd/pick", &env.lee).await;
+    let theirs = &route["choice_items"][0];
+    let ours = &lessons[0]["spec"]["items"][0];
+    assert_eq!(ours["question_html"], theirs["question_html"]);
+    assert!(ours["question_html"].as_str().unwrap().contains("Which?"));
+    for n in 0..2 {
+        assert_eq!(
+            ours["options"][n]["text_html"],
+            theirs["options"][n]["text_html"]
+        );
+        assert!(ours["options"][n]["text_html"].is_string());
+    }
+    assert!(!route.to_string().contains("\"correct\""));
     // Every image the lessons show.
     assert_eq!(v["assets"], json!(["/module-assets/bnd/dot.png"]));
 }
