@@ -76,6 +76,9 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/event/leaderboard"),
     // "Assigned to you" (Plan 2e Task 8, server role, session).
     (Method::GET, "/api/assigned"),
+    // The phone's offline bundles (Plan 17 Task 4, server role, session).
+    (Method::GET, "/api/offline/courses"),
+    (Method::GET, "/api/offline/courses/{id}"),
     // "Get the app" (Plan 10 Task 11, server role, session).
     (Method::GET, "/api/downloads"),
     (Method::GET, "/downloads/{name}"),

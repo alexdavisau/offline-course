@@ -529,7 +529,11 @@ fn table_hint(
 
 /// How `m` shows to `who` ([`event_gate::module_view`]); the local app
 /// has no events.
-fn module_view(state: &AppState, who: &Learner, m: &Module) -> Result<ModuleView, EventError> {
+pub(super) fn module_view(
+    state: &AppState,
+    who: &Learner,
+    m: &Module,
+) -> Result<ModuleView, EventError> {
     match server_state(state) {
         Some(server) => event_gate::module_view(&server.events, &who.id, m),
         None => Ok(ModuleView::Own),
@@ -538,7 +542,7 @@ fn module_view(state: &AppState, who: &Learner, m: &Module) -> Result<ModuleView
 
 /// What this request's user may see ([`visibility`]): the signed-in user
 /// in the server role; everything in the local app.
-fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiError> {
+pub(super) fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiError> {
     let user = current_user(state, headers).map_err(internal)?;
     Ok(Viewer::load(state, user.as_ref()))
 }
@@ -753,7 +757,11 @@ fn library(state: &AppState, headers: &HeaderMap) -> Result<Vec<Value>, ApiError
 
 /// The phone window of `m` for `learner_id`: what a passed lesson at any
 /// revision has opened (PWA design section 3.3).
-fn phone_window_of(state: &AppState, events: &[Event], m: &Module) -> crate::offline::PhoneWindow {
+pub(super) fn phone_window_of(
+    state: &AppState,
+    events: &[Event],
+    m: &Module,
+) -> crate::offline::PhoneWindow {
     let passed = crate::progress::passed_keys(events, m);
     crate::offline::phone_window(m, &passed, has_sandbox(state))
 }

@@ -37,6 +37,7 @@ mod health;
 pub use health::APP_MARKER;
 mod insights;
 pub(crate) mod leaderboard;
+mod offline;
 mod prefs;
 #[cfg(feature = "local")]
 mod pty;
@@ -443,6 +444,8 @@ pub fn app(state: AppState) -> Router {
             .merge(assigned::routes())
             // "Get the app" (Plan 10 Task 11).
             .merge(downloads::routes())
+            // The phone's offline bundles (Plan 17 Task 4).
+            .merge(offline::routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_session,
