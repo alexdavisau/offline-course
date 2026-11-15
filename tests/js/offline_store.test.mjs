@@ -18,12 +18,23 @@ test("save_then_pending", async () => {
   await store.saveChange(change("c"));
   assert.deepEqual((await store.pendingChanges()).map((c) => c.change_id), ["a", "b", "c"]);
   assert.deepEqual((await store.pendingChanges())[1], change("b", { given: ["p", "q"] }));
-  // saving the same change_id again replaces it, in place
-  await store.saveChange(change("a", { revision: 2 }));
+});
+
+test("same_id_same_body_is_noop", async () => {
+  const store = createStore(memoryBackend());
+  await store.saveChange(change("a", { given: ["p", "q"] }));
+  await store.saveChange(change("b"));
+  await store.saveChange(change("a", { given: ["p", "q"] }));
   const pending = await store.pendingChanges();
-  assert.equal(pending.length, 3);
-  assert.deepEqual(pending.map((c) => c.change_id), ["a", "b", "c"]);
-  assert.equal(pending[0].revision, 2);
+  assert.deepEqual(pending.map((c) => c.change_id), ["a", "b"]);
+  assert.deepEqual(pending[0].given, ["p", "q"]);
+});
+
+test("same_id_different_body_rejects", async () => {
+  const store = createStore(memoryBackend());
+  await store.saveChange(change("a"));
+  await assert.rejects(store.saveChange(change("a", { revision: 2 })), /already saved with different content/);
+  assert.equal((await store.pendingChanges())[0].revision, 1);
 });
 
 test("save_failure_shows_no_pass", async () => {
@@ -113,4 +124,32 @@ test("stores_are_per_person", async () => {
   // and the IndexedDB database is named per person
   assert.notEqual(dbName("u-alice"), dbName("u-bob"));
   assert.match(dbName("u-alice"), /u-alice/);
+});
+
+test("retry_refused_resends", async () => {
+  const store = createStore(memoryBackend());
+  for (const id of ["a", "b", "c"]) await store.saveChange(change(id));
+  await store.markSettled([
+    { change_id: "a", status: "refused", reason: "x" },
+    { change_id: "c", status: "refused", reason: "y" },
+  ]);
+  assert.deepEqual((await store.pendingChanges()).map((c) => c.change_id), ["b"]);
+  await store.retryRefused();
+  assert.deepEqual((await store.pendingChanges()).map((c) => c.change_id), ["a", "b", "c"]);
+  assert.deepEqual(await store.refused(), []);
+});
+
+test("settle_failure_changes_nothing", async () => {
+  const backend = memoryBackend();
+  const store = createStore(backend);
+  await store.saveChange(change("a"));
+  await store.saveChange(change("b"));
+  backend.failWrites = true;
+  await assert.rejects(store.markSettled([
+    { change_id: "a", status: "recorded" },
+    { change_id: "b", status: "refused", reason: "no" },
+  ]));
+  backend.failWrites = false;
+  assert.deepEqual((await store.pendingChanges()).map((c) => c.change_id), ["a", "b"]);
+  assert.deepEqual(await store.refused(), []);
 });

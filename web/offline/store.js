@@ -10,8 +10,9 @@
 // after saveChange has resolved.
 //
 // Backend interface (every method async):
-//   putChange(change)           upsert by change_id; a replace keeps its place
+//   putChange(change)           same id + same body: no-op; different body: rejects
 //   changeRecords()             [{change, refused?}] oldest first
+//   retryRefused()              clear every refused mark
 //   settle(removeIds, refused)  one commit: delete ids, mark {id: reason}
 //   putCourse(bundle)           replace the bundle with that id, atomically
 //   getCourse(id) / allCourses() / deleteCourse(id)
@@ -20,12 +21,27 @@
 /** Results that mean the server has dealt with the change for good. */
 const FINISHED = new Set(["recorded", "duplicate", "saved_deleted", "discarded"]);
 
+/** change_id is per content: the same id with the same body is the same change. */
+export function sameBody(a, b) {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => Object.hasOwn(b, k) && sameBody(a[k], b[k]));
+}
+
+export function conflict(id) {
+  return new Error(`Change ${id} is already saved with different content.`);
+}
+
 const encoder = new TextEncoder();
 
 export function createStore(backend) {
   return {
-    /** Resolves once the change is durably stored; rejects otherwise. An
-     * existing change_id is replaced, so saving twice is harmless. */
+    /** Resolves once the change is durably stored; rejects otherwise.
+     * change_id is per content: saving the same id with the same body is a
+     * no-op; the same id with a different body rejects. */
     async saveChange(change) {
       if (!change || typeof change.change_id !== "string" || !change.change_id) {
         throw new Error("A change needs a change_id.");
@@ -44,6 +60,11 @@ export function createStore(backend) {
       return (await backend.changeRecords())
         .filter((r) => r.refused)
         .map((r) => ({ change: r.change, reason: r.refused }));
+    },
+
+    /** Puts every refused change back in pendingChanges(), order kept. */
+    async retryRefused() {
+      await backend.retryRefused();
     },
 
     /** Applies the server's answers: finished ones are removed; `refused`
@@ -80,7 +101,8 @@ export function createStore(backend) {
       await backend.deleteCourse(id);
     },
 
-    /** Bytes used: the UTF-8 length of each stored bundle's JSON. */
+    /** Bytes used: the UTF-8 length of each stored bundle's JSON (not
+     * IndexedDB's on-disk size, which the browser doesn't report). */
     async usage() {
       const perCourse = {};
       let total = 0;

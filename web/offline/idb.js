@@ -12,60 +12,91 @@ export function dbName(userId) {
   return `offline-course-${userId}`;
 }
 
+import { sameBody, conflict } from "./store.js";
+
 function open(name) {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, 1);
-    req.onupgradeneeded = () => {
+    let gaveUp = false;
+    req.onupgradeneeded = (e) => {
       const db = req.result;
-      db.createObjectStore("changes", { keyPath: "change_id" }).createIndex("seq", "seq");
-      db.createObjectStore("courses", { keyPath: "id" });
-      db.createObjectStore("notices", { keyPath: "id" });
+      if (e.oldVersion < 1) {
+        db.createObjectStore("changes", { keyPath: "change_id" }).createIndex("seq", "seq");
+        db.createObjectStore("courses", { keyPath: "id" });
+        db.createObjectStore("notices", { keyPath: "id" });
+      }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      // After a block we already rejected: don't leave a stray connection.
+      if (gaveUp) req.result.close();
+      else resolve(req.result);
+    };
     req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("IndexedDB is blocked"));
+    req.onblocked = () => { gaveUp = true; reject(new Error("IndexedDB is blocked")); };
   });
 }
 
 /** Opens the backend for one user id. Asks the browser once not to evict
  * this storage (guarded: not every browser has navigator.storage). */
 export async function openIdb(userId) {
-  const db = await open(dbName(userId));
+  let db = null; // the cached connection; null once the browser drops it
+  async function connect() {
+    if (!db) {
+      const fresh = await open(dbName(userId));
+      fresh.onclose = () => { if (db === fresh) db = null; }; // WebKit drops it when backgrounded
+      fresh.onversionchange = () => fresh.close();
+      db = fresh;
+    }
+    return db;
+  }
+  await connect();
   try {
+    // Fire and forget: the answer doesn't change what we do.
     if (typeof navigator !== "undefined" && navigator.storage && navigator.storage.persist) {
-      await navigator.storage.persist();
+      Promise.resolve(navigator.storage.persist()).catch(() => {});
     }
   } catch { /* a refusal is fine; it only makes eviction possible */ }
 
   /** Runs `work(stores)` in one transaction; resolves with `work`'s
-   * return value after the commit. */
-  function tx(names, mode, work) {
+   * return value after the commit. A dropped connection (InvalidStateError
+   * when the transaction starts) is reopened and tried once more. */
+  async function tx(names, mode, work) {
+    let t;
+    try {
+      t = (await connect()).transaction(names, mode);
+    } catch (e) {
+      if (e?.name !== "InvalidStateError") throw e;
+      db = null;
+      t = (await connect()).transaction(names, mode);
+    }
     return new Promise((resolve, reject) => {
       let out;
-      let t;
+      let failure = null;
+      const fail = (e) => { failure = e; try { t.abort(); } catch { /* finished */ } };
       try {
-        t = db.transaction(names, mode);
         const stores = {};
         for (const n of names) stores[n] = t.objectStore(n);
         t.oncomplete = () => resolve(out);
         t.onerror = () => reject(t.error);
-        t.onabort = () => reject(t.error || new Error("IndexedDB transaction aborted"));
-        out = work(stores, t);
+        t.onabort = () => reject(failure || t.error || new Error("IndexedDB transaction aborted"));
+        out = work(stores, fail);
       } catch (e) {
-        try { t?.abort(); } catch { /* already finished */ }
+        try { t.abort(); } catch { /* already finished */ }
         reject(e);
       }
     });
   }
+  // No onerror here on purpose: a failed request aborts the transaction, which rejects.
   const result = (req) => new Promise((resolve) => { req.onsuccess = () => resolve(req.result); });
 
   return {
     putChange(change) {
-      return tx(["changes"], "readwrite", ({ changes }) => {
+      return tx(["changes"], "readwrite", ({ changes }, fail) => {
         const got = changes.get(change.change_id);
         got.onsuccess = () => {
           if (got.result) {
-            changes.put({ ...got.result, change });
+            // Same id, same body: nothing to do. Different body: refuse.
+            if (!sameBody(got.result.change, change)) return fail(conflict(change.change_id));
           } else {
             const last = changes.index("seq").openCursor(null, "prev");
             last.onsuccess = () => {
@@ -89,6 +120,16 @@ export async function openIdb(userId) {
           const got = changes.get(id);
           got.onsuccess = () => { if (got.result) changes.put({ ...got.result, refused: reason }); };
         }
+      });
+    },
+    retryRefused() {
+      return tx(["changes"], "readwrite", ({ changes }) => {
+        const all = changes.getAll();
+        all.onsuccess = () => {
+          for (const r of all.result) {
+            if (r.refused) { const { refused, ...rest } = r; changes.put(rest); }
+          }
+        };
       });
     },
     putCourse(bundle) {

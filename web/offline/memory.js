@@ -5,6 +5,8 @@
 // gets a separate one. Set `failWrites = true` to make every write reject
 // before it changes anything, as a full phone would.
 
+import { sameBody, conflict } from "./store.js";
+
 const shared = new Map();
 
 export function memoryBackend() {
@@ -19,7 +21,11 @@ export function memoryBackend() {
     async putChange(change) {
       backend._check();
       const old = changes.get(change.change_id);
-      changes.set(change.change_id, { change: structuredClone(change), ...(old?.refused ? { refused: old.refused } : {}) });
+      if (old) {
+        if (!sameBody(old.change, change)) throw conflict(change.change_id);
+        return;
+      }
+      changes.set(change.change_id, { change: structuredClone(change) });
     },
     async changeRecords() {
       return structuredClone([...changes.values()]);
@@ -31,6 +37,10 @@ export function memoryBackend() {
         const rec = changes.get(id);
         if (rec) rec.refused = reason;
       }
+    },
+    async retryRefused() {
+      backend._check();
+      for (const rec of changes.values()) delete rec.refused;
     },
     async putCourse(bundle) {
       backend._check();
