@@ -146,10 +146,11 @@ export const revokeDevice = (id) => request("POST", `/api/account/devices/${seg(
 // {courses: [{id, version, title, bytes, lessons}]}, one course's bundle
 // {id, version, title, revision_map, window, lessons, assets}, and the
 // answers made offline, {changes: [...]} answered by {results: [{change_id,
-// status, reason?, passed?, xp_awarded?}]} (web/offline/sync.js).
-export const offlineCourses = () => request("GET", "/api/offline/courses");
-export const offlineCourse = (id) => request("GET", `/api/offline/courses/${seg(id)}`);
-export const offlineAnswers = (changes) => request("POST", "/api/offline/answers", { changes });
+// status, reason?, passed?, xp_awarded?}]} (web/offline/sync.js). With
+// `timeoutMs`, an unanswered request is aborted (status 0, `timedOut`).
+export const offlineCourses = ({ timeoutMs = 0 } = {}) => request("GET", "/api/offline/courses", undefined, undefined, undefined, timeoutMs);
+export const offlineCourse = (id, { timeoutMs = 0 } = {}) => request("GET", `/api/offline/courses/${seg(id)}`, undefined, undefined, undefined, timeoutMs);
+export const offlineAnswers = (changes, { timeoutMs = 0 } = {}) => request("POST", "/api/offline/answers", { changes }, undefined, undefined, timeoutMs);
 // Creates a profile and switches this browser to it (local app).
 export const createLearner = (name) => request("POST", "/api/learner", { name });
 // Local profiles: [{id, name, current, paired}], and switching this browser.

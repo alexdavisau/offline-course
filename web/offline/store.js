@@ -118,8 +118,14 @@ export function createStore(backend) {
       return backend.allNotices();
     },
 
-    /** Notices need an id so they can be dismissed; one is made if missing. */
-    async addNotice(n) {
+    /** Notices need an id so they can be dismissed; one is made if missing.
+     * A notice whose id is already stored is left as it is (the stored one
+     * is returned), unless `replace` is set. */
+    async addNotice(n, { replace = false } = {}) {
+      if (n.id && !replace) {
+        const old = (await backend.allNotices()).find((x) => x.id === n.id);
+        if (old) return old;
+      }
       const notice = n.id ? n : { ...n, id: `n${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
       await backend.putNotice(notice);
       return notice;

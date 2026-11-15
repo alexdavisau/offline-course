@@ -104,6 +104,29 @@ fn bundled(root: &Path) {
     std::fs::create_dir_all(&sol).unwrap();
     std::fs::write(sol.join("answer.txt"), "red\n").unwrap();
 
+    // `crt`: its certificate needs only `fin`, in the closing chapter.
+    let crt = root.join("crt");
+    std::fs::create_dir_all(crt.join("01-a")).unwrap();
+    std::fs::create_dir_all(crt.join("02-end")).unwrap();
+    std::fs::write(
+        crt.join("module.toml"),
+        "id = \"crt\"\nversion = \"1.0.0\"\ntitle = \"Cert course\"\nkind = \"tech\"\nsummary = \"s\"\n\n[certificate]\ncomplete_when = [\"fin\"]\n",
+    )
+    .unwrap();
+    std::fs::write(crt.join("01-a/_chapter.md"), "# A\n").unwrap();
+    std::fs::write(crt.join("02-end/_chapter.md"), "# End\n").unwrap();
+    for (dir, key) in [
+        ("01-a/01-a", "a"),
+        ("02-end/01-fin", "fin"),
+        ("02-end/02-extra", "extra"),
+    ] {
+        lesson(
+            &crt.join(dir),
+            &format!("key = \"{key}\"\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\nexpected = \"{key}\""),
+            "",
+        );
+    }
+
     let idle = root.join("idle");
     std::fs::create_dir_all(idle.join("01-ch")).unwrap();
     std::fs::write(
@@ -529,4 +552,92 @@ async fn bundle_needs_session() {
         let (status, _) = env.json(Method::GET, path, None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
     }
+}
+
+impl Env {
+    /// A right answer to `key` (its expected answer is `answer`).
+    async fn pass(&self, user: &User, course: &str, key: &str, answer: &str) {
+        let (status, v) = self
+            .json(
+                Method::POST,
+                &format!("/api/lessons/{course}/{key}/check"),
+                Some(user),
+                Some(json!({"answer": answer})),
+            )
+            .await;
+        assert_eq!(
+            (status, &v["passed"]),
+            (StatusCode::OK, &json!(true)),
+            "{v}"
+        );
+    }
+
+    async fn row(&self, user: &User, id: &str) -> Value {
+        let list = self.courses(user).await;
+        list.iter()
+            .find(|c| c["id"] == id)
+            .unwrap_or_else(|| panic!("{id} not listed: {list:?}"))
+            .clone()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn listing_marks_finished_by_lessons() {
+    let env = Env::new();
+    env.start(&env.lee, "idle", "one").await;
+    let row = env.row(&env.lee, "idle").await;
+    assert_eq!(row["finished"], false, "{row}");
+    assert!(row["etag"].is_string(), "{row}");
+    env.pass(&env.lee, "idle", "one", "one").await;
+    let row = env.row(&env.lee, "idle").await;
+    assert_eq!(row["finished"], true, "every lesson done: {row}");
+    assert_eq!(row["etag"], Value::Null, "no bundle built: {row}");
+    assert_eq!(row["version"], "1.0.0");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn listing_marks_finished_by_certificate() {
+    let env = Env::new();
+    env.start(&env.lee, "crt", "a").await;
+    assert_eq!(env.row(&env.lee, "crt").await["finished"], false);
+    env.pass(&env.lee, "crt", "a", "a").await;
+    assert_eq!(env.row(&env.lee, "crt").await["finished"], false);
+    env.pass(&env.lee, "crt", "fin", "fin").await;
+    let (_, cert) = env.get("/api/certificate/crt?tz=0", &env.lee).await;
+    assert_eq!(cert["complete"], true, "{cert}");
+    let row = env.row(&env.lee, "crt").await;
+    assert_eq!(
+        row["finished"], true,
+        "certificate earned, `extra` not done: {row}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn listing_window_matches_bundle() {
+    let env = Env::new();
+    env.start(&env.lee, "bnd", "say").await;
+    let row = env.row(&env.lee, "bnd").await;
+    let (_, bundle) = env.get("/api/offline/courses/bnd", &env.lee).await;
+    assert_eq!(row["window"], bundle["window"]);
+    assert_eq!(row["window"]["blocked_offline"], "cmd", "{row}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn listing_etag_changes_with_content() {
+    let env = Env::new();
+    env.start(&env.lee, "bnd", "say").await;
+    let first = env.row(&env.lee, "bnd").await["etag"].clone();
+    assert_eq!(first.as_str().map(str::len), Some(64), "{first}");
+    assert_eq!(
+        env.row(&env.lee, "bnd").await["etag"],
+        first,
+        "same content, same etag"
+    );
+    // A pass flips the lesson's `done` in the bundle.
+    env.pass(&env.lee, "bnd", "say", "red").await;
+    let second = env.row(&env.lee, "bnd").await["etag"].clone();
+    assert_ne!(second, first);
+    // Another learner's bundle of the same course differs by their progress only.
+    env.start(&env.kim, "bnd", "say").await;
+    assert_eq!(env.row(&env.kim, "bnd").await["etag"], first);
 }

@@ -4,20 +4,32 @@
 //   1. sends the waiting answers, oldest first, in batches the server
 //      takes, and settles each batch with the server's answer;
 //   2. fetches the list of courses this person can take offline;
-//   3. downloads each new or changed course, with its images into the
-//      service worker's "offline-assets" cache (web/sw.js reads it);
-//   4. clears courses that are finished, no longer listed, or replaced by
-//      a newer version, and the images no remaining course uses;
+//   3. downloads each new or changed course (its version, window or etag
+//      differs from the listing row it was stored with), with its images
+//      into this person's "offline-assets-<user id>" cache (web/sw.js
+//      reads every person's);
+//   4. clears courses the listing marks finished (without fetching them),
+//      no longer listed, or replaced by a newer version, and the images
+//      none of this person's remaining courses uses;
 //   5. reports the result.
-// A lost or failed upload stops the sync with every change kept: the next
-// sync sends them again and the server records each once (it dedupes on
-// change_id). A 401 means sign in again; nothing is marked refused.
+// A lost, failed or timed-out upload stops the sync with every change
+// kept: the next sync sends them again and the server records each once
+// (it dedupes on change_id). A 401 means sign in again; nothing is marked
+// refused. Every request has a time limit, so a hung one never stalls
+// syncing for good.
 //
 // Nothing here deletes a waiting answer: only store.markSettled does,
 // for answers the server has confirmed.
 
-/** The images cache web/sw.js serves /module-assets/* from offline. */
-export const OFFLINE_ASSETS = "offline-assets";
+import { sameBody } from "./store.js";
+
+/** One person's images cache; web/sw.js serves /module-assets/* offline
+ * from any cache named with this prefix. */
+export const OFFLINE_ASSETS_PREFIX = "offline-assets-";
+export const assetCacheName = (userId) => `${OFFLINE_ASSETS_PREFIX}${userId}`;
+
+/** How long each request may take, in milliseconds. */
+export const TIMEOUTS = { answers: 30_000, listing: 30_000, bundle: 120_000, image: 60_000 };
 
 // The server's limits, as in src/web/offline.rs (MAX_CHANGES,
 // MAX_ANSWERS_BYTES, MAX_GIVEN_BYTES): keep them in step.
@@ -78,14 +90,6 @@ function savedDeletedText(title, n) {
     : `${title} was removed from the server; your ${n} answers are saved there.`;
 }
 
-/** Every lesson of the course is passed: all of them are in the bundle
- * (a passed lesson always is: see src/offline/window.rs) and each is done. */
-export function isFinished(bundle) {
-  const all = Object.keys(bundle.revision_map || {});
-  const lessons = bundle.lessons || [];
-  return all.length > 0 && lessons.length === all.length && lessons.every((l) => l.done === true);
-}
-
 function isQuota(e) {
   const name = (e && e.name) || "";
   return name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED" || /QuotaExceeded/.test((e && e.message) || "");
@@ -129,88 +133,128 @@ export function oneAtATime(run) {
   };
 }
 
+/** A request that took longer than allowed: a network failure. */
+function timedOut() {
+  return Object.assign(new Error("The server took too long to answer."), { status: 0, timedOut: true });
+}
+
+/** `start(ms)` (which may abort itself after `ms`), failing with a
+ * timeout after `ms` whatever it does. */
+async function timed(ms, start) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(timedOut()), ms);
+  });
+  try {
+    return await Promise.race([start(ms), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * One sync. `manual`: the person pressed Sync my courses, so answers the
- * server refused are sent again first. `caches` and `fetch` default to the
- * browser's. Resolves {ok, courses, lessons, bytes, waiting, problems,
+ * One sync. `userId` names this person's images cache. `manual`: the
+ * person pressed Sync my courses, so answers the server refused are sent
+ * again first. `caches` and `fetch` default to the browser's; `timeouts`
+ * to TIMEOUTS. Resolves {ok, courses, lessons, bytes, waiting, problems,
  * signIn}; `ok` is false when anything was left undone.
  */
-export async function syncNow({ api, store, now = Date.now, caches = globalThis.caches, fetch = globalThis.fetch, manual = false }) {
+export async function syncNow({ api, store, userId, now = Date.now, caches = globalThis.caches, fetch = globalThis.fetch, manual = false, timeouts = TIMEOUTS }) {
   const state = { ok: true, signIn: false, problems: [] };
+  const deps = { api, store, now, caches, fetch, timeouts, cacheName: assetCacheName(userId) };
   if (manual) await store.retryRefused();
-
-  const sent = await sendChanges(api, store, state);
-  await addSavedDeletedNotices(store, sent.savedDeleted, now);
-  if (sent.carryOn) await refreshCourses({ api, store, caches, fetch }, state);
+  if (await sendChanges(deps, state)) await refreshCourses(deps, state);
   return report(store, state);
 }
 
-/** Step 1. Stops at the first failed upload, keeping every unsettled change. */
-async function sendChanges(api, store, state) {
-  const savedDeleted = new Map(); // module_id -> answers saved there
+/** Step 1. Stops at the first failed upload, keeping every unsettled
+ * change. Each batch is settled, and its notices written, before the
+ * next is sent. Resolves whether to carry on. */
+async function sendChanges({ api, store, now, timeouts }, state) {
+  const notices = new Map(); // notice id -> {count, ours}: this sync's saved_deleted notices
   for (const batch of batches(await store.pendingChanges())) {
     let res;
     try {
-      res = await api.offlineAnswers(batch);
+      res = await timed(timeouts.answers, (timeoutMs) => api.offlineAnswers(batch, { timeoutMs }));
     } catch (e) {
       stopped(state, e);
-      return { carryOn: false, savedDeleted };
+      return false;
     }
     const results = res && Array.isArray(res.results) ? res.results : null;
     if (!results) {
       stopped(state, null);
-      return { carryOn: false, savedDeleted };
+      return false;
     }
-    await store.markSettled(results);
-    const sentIds = new Map(batch.map((c) => [c.change_id, c]));
-    for (const r of results) {
-      const c = r.status === "saved_deleted" && sentIds.get(r.change_id);
-      if (c) savedDeleted.set(c.module_id, (savedDeleted.get(c.module_id) || 0) + 1);
-    }
+    // Only this batch's changes: an id the phone didn't send (one saved
+    // meanwhile, or refused and held back) is never settled by this answer.
+    const sent = new Map(batch.map((c) => [c.change_id, c]));
+    const mine = results.filter((r) => r && sent.has(r.change_id));
+    await store.markSettled(mine);
+    await savedDeletedNotices(store, now, notices, mine.filter((r) => r.status === "saved_deleted").map((r) => sent.get(r.change_id)));
   }
-  return { carryOn: true, savedDeleted };
+  return true;
 }
 
-/** A request that failed: a 401 asks for sign-in; anything else is a
- * connection problem. Either way, nothing waiting is touched. */
+/** A request that failed: a 401 asks for sign-in; anything else
+ * (unreachable, an error, a timeout) is a connection problem. Either way,
+ * nothing waiting is touched. */
 function stopped(state, e) {
   state.ok = false;
   if (e && e.status === 401) state.signIn = true;
   else state.problems.push("Couldn't reach the server. Your answers are kept on this phone and go next time.");
 }
 
-async function addSavedDeletedNotices(store, savedDeleted, now) {
-  for (const [moduleId, n] of savedDeleted) {
-    const kept = await store.course(moduleId);
-    await store.addNotice({ kind: "saved_deleted", module_id: moduleId, at: now(), text: savedDeletedText((kept && kept.title) || moduleId, n) });
+/** One notice per course version. A notice already on the phone from an
+ * earlier sync is left alone; one this sync wrote counts every batch. */
+async function savedDeletedNotices(store, now, notices, changes) {
+  const byVersion = new Map();
+  for (const c of changes) {
+    const id = `saved-deleted:${c.module_id}@${c.module_version}`;
+    const v = byVersion.get(id) || { change: c, n: 0 };
+    v.n += 1;
+    byVersion.set(id, v);
+  }
+  for (const [id, { change, n }] of byVersion) {
+    let seen = notices.get(id);
+    if (!seen) {
+      const exists = (await store.notices()).some((x) => x.id === id);
+      seen = { count: 0, ours: !exists };
+      notices.set(id, seen);
+    }
+    if (!seen.ours) continue;
+    seen.count += n;
+    const kept = await store.course(change.module_id);
+    const title = (kept && kept.title) || change.module_id;
+    await store.addNotice(
+      { id, kind: "saved_deleted", module_id: change.module_id, module_version: change.module_version, at: now(), text: savedDeletedText(title, seen.count) },
+      { replace: true },
+    );
   }
 }
 
-/** Whether the listing row says the stored bundle is out of date. The
- * listing doesn't carry the window, so its size and lesson count stand in:
- * a new window, or a lesson newly passed, changes the bundle's size. */
+/** Whether the stored bundle is out of date against its listing row. */
 function changed(stored, row) {
-  return !stored || stored.version !== row.version || !stored.listed || stored.listed.bytes !== row.bytes || stored.listed.lessons !== row.lessons;
+  const was = stored && stored.listed;
+  return !was || was.version !== row.version || was.etag !== row.etag || !sameBody(was.window, row.window);
 }
 
 /** Steps 2 to 4. */
-async function refreshCourses({ api, store, caches, fetch }, state) {
+async function refreshCourses({ api, store, caches, fetch, timeouts, cacheName }, state) {
   let listing;
   try {
-    listing = (await api.offlineCourses()).courses || [];
+    listing = (await timed(timeouts.listing, (timeoutMs) => api.offlineCourses({ timeoutMs }))).courses || [];
   } catch (e) {
     stopped(state, e);
     return;
   }
-  const assets = caches ? await caches.open(OFFLINE_ASSETS) : null;
+  const assets = caches ? await caches.open(cacheName) : null;
   const stored = new Map((await store.courses()).map((b) => [b.id, b]));
-  const finished = new Set();
   for (const row of listing) {
     const old = stored.get(row.id);
-    if (!changed(old, row)) continue;
+    if (row.finished || !changed(old, row)) continue;
     let bundle;
     try {
-      bundle = await api.offlineCourse(row.id);
+      bundle = await timed(timeouts.bundle, (timeoutMs) => api.offlineCourse(row.id, { timeoutMs }));
     } catch (e) {
       if (e && e.status === 401) {
         stopped(state, e);
@@ -220,14 +264,10 @@ async function refreshCourses({ api, store, caches, fetch }, state) {
       state.problems.push(`Couldn't download ${row.title}.`);
       continue;
     }
-    bundle = { ...bundle, listed: { bytes: row.bytes, lessons: row.lessons } };
-    if (isFinished(bundle)) {
-      finished.add(row.id);
-      continue;
-    }
+    bundle = { ...bundle, listed: { version: row.version, etag: row.etag, window: row.window, bytes: row.bytes } };
     try {
       // Images first: if they don't fit, the old bundle stays as it was.
-      if (assets) await fetchAssets(assets, fetch, bundle, old);
+      if (assets) await fetchAssets(assets, fetch, timeouts.image, bundle, old);
       await store.putCourse(bundle);
     } catch (e) {
       state.ok = false;
@@ -236,26 +276,32 @@ async function refreshCourses({ api, store, caches, fetch }, state) {
     }
   }
   // Courses replaced by a newer version are gone already (one bundle per id).
-  const listed = new Set(listing.map((r) => r.id));
+  const keep = new Set(listing.filter((r) => !r.finished).map((r) => r.id));
   for (const b of await store.courses()) {
-    if (finished.has(b.id) || !listed.has(b.id)) await store.removeCourse(b.id);
+    if (!keep.has(b.id)) await store.removeCourse(b.id);
   }
   if (assets) await pruneAssets(assets, await store.courses());
 }
 
 /** Puts `bundle`'s images in the cache: the ones it lacks, or all of them
- * for a new version (the same path may hold a different image). */
-async function fetchAssets(cache, fetch, bundle, old) {
+ * for a new version (the same path may hold a different image). An image
+ * the server no longer has (404) is skipped; the lesson shows without it. */
+async function fetchAssets(cache, fetch, ms, bundle, old) {
   const sameVersion = old && old.version === bundle.version;
   for (const path of bundle.assets || []) {
     if (sameVersion && (await cache.match(path))) continue;
-    const res = await fetch(path);
+    const ctl = new AbortController();
+    const res = await timed(ms, () => fetch(path, { signal: ctl.signal })).catch((e) => {
+      ctl.abort(); // a timed-out fetch stops too
+      throw e;
+    });
+    if (res.status === 404) continue;
     if (!res.ok) throw new Error(`${path}: ${res.status}`);
     await cache.put(path, res);
   }
 }
 
-/** Deletes cached images no stored course uses. */
+/** Deletes cached images none of this person's stored courses uses. */
 async function pruneAssets(cache, courses) {
   const used = new Set(courses.flatMap((b) => b.assets || []));
   for (const req of await cache.keys()) {
@@ -264,7 +310,9 @@ async function pruneAssets(cache, courses) {
   }
 }
 
-/** Step 5. `waiting` counts refused answers too: they are still on the phone. */
+/** Step 5. `waiting` counts refused answers too: they are still on the
+ * phone. `lessons` counts those that can be done offline (with a check
+ * spec), not passed computer lessons kept for review. */
 async function report(store, state) {
   const courses = await store.courses();
   const pending = await store.pendingChanges();
@@ -278,7 +326,7 @@ async function report(store, state) {
   return {
     ok: state.ok,
     courses: courses.length,
-    lessons: courses.reduce((n, b) => n + (b.lessons || []).length, 0),
+    lessons: courses.reduce((n, b) => n + (b.lessons || []).filter((l) => l.spec != null).length, 0),
     bytes: courses.reduce((n, b) => n + ((b.listed && b.listed.bytes) || 0), 0),
     waiting: pending.length + refused.length,
     problems: state.problems,

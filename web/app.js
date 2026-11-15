@@ -130,7 +130,7 @@ let lastSync = null;
 const syncCourses = oneAtATime(async (opts = {}) => {
   if (!standalone() || !isServer() || !me || !me.id) return null;
   try {
-    lastSync = await syncNow({ api, store: await phoneStoreFor(me.id), manual: !!opts.manual });
+    lastSync = await syncNow({ api, store: await phoneStoreFor(me.id), userId: me.id, manual: !!opts.manual });
   } catch (e) {
     console.error("Sync my courses failed:", e);
     return null;

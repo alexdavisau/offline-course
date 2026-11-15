@@ -6,7 +6,7 @@ import { createStore } from "../../web/offline/store.js";
 import { memoryBackend } from "../../web/offline/memory.js";
 import {
   syncNow, reportText, waitingText, givenTooBig, batches, oneAtATime,
-  MAX_CHANGES, MAX_ANSWERS_BYTES, MAX_GIVEN_BYTES, OFFLINE_ASSETS,
+  MAX_CHANGES, MAX_ANSWERS_BYTES, MAX_GIVEN_BYTES, assetCacheName,
 } from "../../web/offline/sync.js";
 
 const change = (id, extra = {}) => ({
@@ -17,7 +17,7 @@ const change = (id, extra = {}) => ({
 const lesson = (key, done = false) => ({ key, title: `Lesson ${key}`, chapter: "C", html: "<p></p>", hint_html: null, revision: 1, spec: { kind: "answer" }, solution: "x", done });
 
 /** A server bundle and its listing row. */
-function course(id, { version = "1.0.0", lessons = [lesson("l1"), lesson("l2")], all = null, assets = [], title = `Course ${id}` } = {}) {
+function course(id, { version = "1.0.0", lessons = [lesson("l1"), lesson("l2")], all = null, assets = [], title = `Course ${id}`, finished = false } = {}) {
   const keys = all || lessons.map((l) => l.key);
   const bundle = {
     id, version, title,
@@ -25,8 +25,11 @@ function course(id, { version = "1.0.0", lessons = [lesson("l1"), lesson("l2")],
     window: { online_open: keys, offline_open: lessons.map((l) => l.key), blocked_online: null, blocked_offline: null, start_on_computer: false },
     lessons, assets,
   };
-  const bytes = JSON.stringify(bundle).length;
-  return { bundle, row: { id, version, title, bytes, lessons: lessons.length } };
+  const text = JSON.stringify(bundle);
+  const row = finished
+    ? { id, version, title, finished: true, window: bundle.window, etag: null, bytes: 0, lessons: 0 }
+    : { id, version, title, finished: false, window: bundle.window, etag: `etag:${text}`, bytes: text.length, lessons: lessons.length };
+  return { bundle, row };
 }
 
 const apiError = (status) => Object.assign(new Error(`request failed (${status})`), { status });
@@ -38,7 +41,7 @@ function fakeApi({ courses = [], answers = null } = {}) {
     log,
     courses,
     answerBodies: [],
-    async offlineAnswers(changes) {
+    async offlineAnswers(changes, _opts) {
       log.push("answers");
       api.answerBodies.push(changes);
       if (answers) return answers(changes);
@@ -48,7 +51,7 @@ function fakeApi({ courses = [], answers = null } = {}) {
       log.push("courses");
       return { courses: api.courses.map((c) => c.row) };
     },
-    async offlineCourse(id) {
+    async offlineCourse(id, _opts) {
       log.push(`course:${id}`);
       const c = api.courses.find((x) => x.row.id === id);
       if (!c) throw apiError(404);
@@ -92,13 +95,16 @@ function fakeFetch() {
   const fetched = [];
   const f = async (path) => {
     fetched.push(path);
+    if (f.missing.has(path)) return new Response("no", { status: 404 });
     return new Response(`image ${path}`, { status: 200 });
   };
+  f.missing = new Set();
   f.fetched = fetched;
   return f;
 }
 
-const cached = (caches) => [...(caches.stores.get(OFFLINE_ASSETS) || new Map()).keys()].sort();
+const USER = "u1";
+const cached = (caches, user = USER) => [...(caches.stores.get(assetCacheName(user)) || new Map()).keys()].sort();
 
 function setup(apiOpts) {
   const backend = memoryBackend();
@@ -106,7 +112,7 @@ function setup(apiOpts) {
   const api = fakeApi(apiOpts);
   const caches = fakeCaches();
   const fetch = fakeFetch();
-  const run = (extra = {}) => syncNow({ api, store, now: () => 1_700_000_100_000, caches, fetch, ...extra });
+  const run = (extra = {}) => syncNow({ api, store, userId: USER, now: () => 1_700_000_100_000, caches, fetch, ...extra });
   return { backend, store, api, caches, fetch, run };
 }
 
@@ -137,10 +143,17 @@ test("unchanged_course_not_downloaded_again", async () => {
   api.log.length = 0;
   await run();
   assert.deepEqual(api.log, ["courses"]);
-  // A pass changes the bundle (and so its size): fetched again.
+  // A pass changes the bundle (and so its etag): fetched again.
   api.courses = [course("m1", { lessons: [lesson("l1", true), lesson("l2")] })];
   await run();
   assert.deepEqual(api.log, ["courses", "courses", "course:m1"]);
+  // A new window alone: fetched again.
+  api.log.length = 0;
+  const moved = course("m1", { lessons: [lesson("l1", true), lesson("l2")] });
+  moved.row.window = { ...moved.row.window, blocked_online: "l3" };
+  api.courses = [moved];
+  await run();
+  assert.deepEqual(api.log, ["courses", "course:m1"]);
 });
 
 test("resend_after_lost_response", async () => {
@@ -255,18 +268,21 @@ test("finished_course_cleared", async () => {
   const { store, api, caches, run } = setup({ courses: [m1, m2] });
   await run();
   assert.equal((await store.courses()).length, 2);
-  // Every lesson of m1 passed (every lesson is in the bundle and done).
-  api.courses = [course("m1", { lessons: [lesson("l1", true), lesson("l2", true)], assets: ["/module-assets/m1/a.png"] }), m2];
+  // The server says m1 is finished: cleared without fetching its bundle.
+  api.courses = [course("m1", { finished: true }), m2];
+  api.log.length = 0;
   const r = await run();
+  assert.deepEqual(api.log, ["courses"]);
   assert.equal(await store.course("m1"), null);
   assert.ok(await store.course("m2"));
   assert.deepEqual(cached(caches), ["/module-assets/m2/b.png"], "its images go too");
   assert.equal(r.courses, 1);
 
-  // Not finished: some lessons are not in the bundle (a computer lesson ahead).
-  const partial = setup({ courses: [course("m3", { lessons: [lesson("l1", true)], all: ["l1", "l2"] })] });
-  await partial.run();
-  assert.ok(await partial.store.course("m3"));
+  // A finished course never stored is never fetched.
+  const fresh = setup({ courses: [course("m3", { finished: true })] });
+  const r3 = await fresh.run();
+  assert.deepEqual(fresh.api.log, ["courses"]);
+  assert.equal(r3.courses, 0);
 });
 
 test("unlisted_course_cleared_pending_kept", async () => {
@@ -315,6 +331,16 @@ test("saved_deleted_adds_notice", async () => {
   ]);
   assert.equal(r.waiting, 0);
   assert.equal(await store.course("security-practitioner-2"), null);
+  // The same answers sent again (a lost reply): still one notice per version.
+  const n = (await store.notices()).length;
+  for (const id of ["a", "b"]) await store.saveChange(change(id, { module_id: "security-practitioner-2" }));
+  await run();
+  assert.equal((await store.notices()).length, n);
+  assert.ok((await store.notices()).some((x) => x.text.includes("your 5 answers")), "the earlier notice is left as it was");
+  // Another version of the same course: its own notice.
+  await store.saveChange(change("g", { module_id: "security-practitioner-2", module_version: "2.0.0" }));
+  await run();
+  assert.equal((await store.notices()).length, n + 1);
 });
 
 test("refused_shown_and_retried_on_manual_sync", async () => {
@@ -405,4 +431,147 @@ test("one_sync_at_a_time", async () => {
   assert.equal(await second, 2);
   assert.deepEqual(calls, [{}, { manual: true }], "the follow-up keeps the button's retry");
   assert.equal(await run({}), 3, "free again afterwards");
+});
+
+test("settle_ignores_ids_not_sent", async () => {
+  // "held" is refused, so an automatic sync doesn't send it; "during" is
+  // saved while the upload is on its way. The server's answer names both.
+  const { store, api, run } = setup({ courses: [] });
+  await store.saveChange(change("held"));
+  await store.markSettled([{ change_id: "held", status: "refused", reason: "no" }]);
+  await store.saveChange(change("sent"));
+  api.offlineAnswers = async (changes) => {
+    await store.saveChange(change("during"));
+    return { results: [...changes, { change_id: "held" }, { change_id: "during" }].map((c) => ({ change_id: c.change_id, status: "recorded" })) };
+  };
+  const r = await run();
+  assert.deepEqual((await store.pendingChanges()).map((c) => c.change_id), ["during"], "saved during the sync: kept");
+  assert.deepEqual((await store.refused()).map((x) => x.change.change_id), ["held"], "not sent: not settled");
+  assert.equal(r.waiting, 2);
+});
+
+test("result_without_change_id_stays_pending", async () => {
+  const { store, api, run } = setup({ courses: [] });
+  await store.saveChange(change("a"));
+  await store.saveChange(change("b"));
+  api.offlineAnswers = async () => ({ results: [{ change_id: "a", status: "recorded" }, { status: "recorded" }, { change_id: null, status: "recorded" }] });
+  const r = await run();
+  assert.deepEqual((await store.pendingChanges()).map((c) => c.change_id), ["b"]);
+  assert.equal(r.waiting, 1);
+});
+
+test("later_batch_failure_keeps_earlier_settled", async () => {
+  const { store, api, run } = setup({ courses: [course("m1")] });
+  for (let i = 0; i < 150; i++) await store.saveChange(change(`c${i}`));
+  let calls = 0;
+  api.offlineAnswers = async (changes) => {
+    api.log.push("answers");
+    if (++calls === 2) throw apiError(503);
+    return { results: changes.map((c) => ({ change_id: c.change_id, status: "recorded" })) };
+  };
+  const r = await run();
+  assert.equal(r.ok, false);
+  assert.deepEqual(api.log, ["answers", "answers"], "no downloads");
+  const left = (await store.pendingChanges()).map((c) => c.change_id);
+  assert.equal(left.length, 50);
+  assert.equal(left[0], "c100");
+  assert.equal(r.waiting, 50);
+});
+
+test("notice_kept_when_later_batch_fails", async () => {
+  const { store, api, run } = setup({ courses: [] });
+  for (let i = 0; i < 120; i++) await store.saveChange(change(`c${i}`, { module_id: "gone" }));
+  let calls = 0;
+  let atSecond = null;
+  api.offlineAnswers = async (changes) => {
+    if (++calls === 2) {
+      // The first batch's notice is already stored before the next goes.
+      atSecond = (await store.notices()).map((n) => n.text);
+      throw apiError(0);
+    }
+    return { results: changes.map((c) => ({ change_id: c.change_id, status: "saved_deleted" })) };
+  };
+  await run();
+  assert.deepEqual(atSecond, ["gone was removed from the server; your 100 answers are saved there."]);
+  assert.deepEqual((await store.notices()).map((n) => n.text), ["gone was removed from the server; your 100 answers are saved there."]);
+  // Both batches in one sync: one notice counting them all.
+  const both = setup({ courses: [] });
+  for (let i = 0; i < 120; i++) await both.store.saveChange(change(`c${i}`, { module_id: "gone" }));
+  both.api.offlineAnswers = async (changes) => ({ results: changes.map((c) => ({ change_id: c.change_id, status: "saved_deleted" })) });
+  await both.run();
+  assert.deepEqual((await both.store.notices()).map((n) => n.text), ["gone was removed from the server; your 120 answers are saved there."]);
+});
+
+test("hung_request_times_out_and_next_sync_runs", async () => {
+  const timeouts = { answers: 20, listing: 20, bundle: 20, image: 20 };
+  const { store, api, run } = setup({ courses: [course("m1", { assets: ["/module-assets/m1/a.png"] })] });
+  await store.saveChange(change("a"));
+  const hang = () => new Promise(() => {});
+  const realAnswers = api.offlineAnswers;
+  const seen = [];
+  api.offlineAnswers = (changes, opts) => {
+    seen.push(opts);
+    return hang();
+  };
+  const sync = oneAtATime((opts) => run({ timeouts, ...opts }));
+  const r = await sync();
+  assert.equal(r.ok, false);
+  assert.equal(r.waiting, 1, "kept");
+  assert.deepEqual(api.log, [], "no downloads");
+  assert.ok(r.problems[0].startsWith("Couldn't reach the server"));
+  assert.deepEqual(seen, [{ timeoutMs: 20 }], "the api aborts its own request too");
+  // The next sync isn't stuck behind it.
+  api.offlineAnswers = realAnswers;
+  const realCourses = api.offlineCourses;
+  api.offlineCourses = hang;
+  const r2 = await sync();
+  assert.equal(r2.waiting, 0);
+  assert.equal(r2.ok, false, "the listing timed out");
+  // A hung bundle skips that course; a hung image does the same.
+  api.offlineCourses = realCourses;
+  const realCourse = api.offlineCourse;
+  api.offlineCourse = hang;
+  const r3 = await sync();
+  assert.deepEqual(r3.problems, ["Couldn't download Course m1."]);
+  api.offlineCourse = realCourse;
+  const r4 = await sync({ fetch: () => hang() });
+  assert.deepEqual(r4.problems, ["Couldn't download Course m1."]);
+  assert.equal(await store.course("m1"), null);
+  const r5 = await sync();
+  assert.equal(r5.ok, true);
+  assert.ok(await store.course("m1"));
+});
+
+test("missing_image_skipped", async () => {
+  const { store, caches, fetch, run } = setup({ courses: [course("m1", { assets: ["/module-assets/m1/a.png", "/module-assets/m1/gone.png"] })] });
+  fetch.missing.add("/module-assets/m1/gone.png");
+  const r = await run();
+  assert.equal(r.ok, true);
+  assert.ok(await store.course("m1"));
+  assert.deepEqual(cached(caches), ["/module-assets/m1/a.png"]);
+  // Another failure still stops the course.
+  const bad = setup({ courses: [course("m1", { assets: ["/module-assets/m1/a.png"] })] });
+  const f = async () => new Response("x", { status: 500 });
+  const r2 = await bad.run({ fetch: f });
+  assert.equal(await bad.store.course("m1"), null);
+  assert.deepEqual(r2.problems, ["Couldn't download Course m1."]);
+});
+
+test("images_cached_per_person", async () => {
+  const m1 = course("m1", { assets: ["/module-assets/m1/a.png"] });
+  const { caches, api, run } = setup({ courses: [m1] });
+  caches.stores.set(assetCacheName("someone-else"), new Map([["/module-assets/m9/x.png", new Response("x")]]));
+  await run();
+  assert.deepEqual(cached(caches), ["/module-assets/m1/a.png"]);
+  api.courses = [];
+  await run();
+  assert.deepEqual(cached(caches), [], "pruned");
+  assert.deepEqual(cached(caches, "someone-else"), ["/module-assets/m9/x.png"], "another person's images untouched");
+});
+
+test("report_counts_offline_lessons_only", async () => {
+  const review = { ...lesson("cmd", true), spec: null };
+  const { run } = setup({ courses: [course("m1", { lessons: [lesson("l1"), review, lesson("l2")] })] });
+  const r = await run();
+  assert.equal(r.lessons, 2);
 });

@@ -27,6 +27,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use super::api::{
     attempt_detail, blocking, choice_items, event_time, has_sandbox, internal, module_view,
@@ -60,10 +61,15 @@ pub(super) fn routes() -> Router<AppState> {
         )
 }
 
-/// `{"courses": [{id, version, title, bytes, lessons}]}`: the visible
-/// courses this learner has started (any event) or been assigned, that are
-/// not event-gated for them and have at least one lesson open offline.
-/// `bytes` is the bundle's size with its images; `lessons` how many it holds.
+/// `{"courses": [{id, version, title, finished, window, etag, bytes,
+/// lessons}]}`: the visible courses this learner has started (any event)
+/// or been assigned, that are not event-gated for them and have at least
+/// one lesson open offline. `window` is the bundle's; `etag` fingerprints
+/// the bundle (it changes whenever the bundle would); `bytes` is the
+/// bundle's size with its images; `lessons` how many it holds. A
+/// `finished` course (every lesson done, or its certificate earned) is
+/// listed so the phone can clear it, without a bundle: `etag` null,
+/// `bytes` and `lessons` 0.
 async fn courses(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     blocking(move || {
         let Some(who) = resolve_learner(&state, &headers).map_err(internal)? else {
@@ -87,13 +93,30 @@ async fn courses(State(state): State<AppState>, headers: HeaderMap) -> ApiResult
             if !(started || assigned.contains(&m.id)) {
                 continue;
             }
-            let Some(b) = bundle(&state, &who, &events, m)? else {
+            let Some(window) = offline_window(&state, &who, &events, m) else {
                 continue;
             };
+            if finished(&events, m) {
+                out.push(json!({
+                    "id": m.id,
+                    "version": m.version,
+                    "title": m.title,
+                    "finished": true,
+                    "window": window,
+                    "etag": null,
+                    "bytes": 0,
+                    "lessons": 0,
+                }));
+                continue;
+            }
+            let b = build_bundle(&events, m, window);
             out.push(json!({
                 "id": m.id,
                 "version": m.version,
                 "title": m.title,
+                "finished": false,
+                "window": b.body["window"],
+                "etag": b.etag,
                 "bytes": b.bytes,
                 "lessons": b.body["lessons"].as_array().map_or(0, Vec::len),
             }));
@@ -132,24 +155,45 @@ async fn course(
 struct Bundle {
     body: Value,
     bytes: u64,
+    /// SHA-256 (hex) of the body, which names every asset.
+    etag: String,
 }
 
-/// `m`'s bundle for `learner`, `None` when event mode is in play for them
-/// (a live event they sit in, or one this binary can't read) or no lesson
-/// is open offline.
+/// Whether the course is finished for this learner: every lesson done at
+/// its current revision, or the certificate earned (the certificate
+/// route's rule, [`crate::certificate::completed_at`]).
+fn finished(events: &[Event], m: &Module) -> bool {
+    done_keys(events, m).len() == m.lessons().count()
+        || crate::certificate::completed_at(events, m).is_some()
+}
+
+/// `m`'s phone window for `who`, `None` when event mode is in play for
+/// them (a live event they sit in, or one this binary can't read) or no
+/// lesson is open offline.
+fn offline_window(
+    state: &AppState,
+    who: &Learner,
+    events: &[Event],
+    m: &Module,
+) -> Option<crate::offline::PhoneWindow> {
+    if !matches!(module_view(state, who, m), Ok(ModuleView::Own)) {
+        return None;
+    }
+    let window = phone_window_of(state, events, m);
+    (!window.offline_open.is_empty()).then_some(window)
+}
+
+/// `m`'s bundle for `learner`, `None` as [`offline_window`].
 fn bundle(
     state: &AppState,
     who: &Learner,
     events: &[Event],
     m: &Module,
 ) -> Result<Option<Bundle>, ApiError> {
-    if !matches!(module_view(state, who, m), Ok(ModuleView::Own)) {
-        return Ok(None);
-    }
-    let window = phone_window_of(state, events, m);
-    if window.offline_open.is_empty() {
-        return Ok(None);
-    }
+    Ok(offline_window(state, who, events, m).map(|w| build_bundle(events, m, w)))
+}
+
+fn build_bundle(events: &[Event], m: &Module, window: crate::offline::PhoneWindow) -> Bundle {
     let done = done_keys(events, m);
     let mut lessons = Vec::new();
     let mut assets = BTreeSet::new();
@@ -202,8 +246,13 @@ fn bundle(
         "lessons": lessons,
         "assets": assets,
     });
-    let bytes = body.to_string().len() as u64 + image_bytes;
-    Ok(Some(Bundle { body, bytes }))
+    let text = body.to_string();
+    let bytes = text.len() as u64 + image_bytes;
+    let etag = Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Bundle { body, bytes, etag }
 }
 
 /// A choice spec with what the phone shows rendered by the server, so it

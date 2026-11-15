@@ -7,16 +7,17 @@
 //   deletes every other "shell-*" cache (only the current version is kept).
 // - /api/* goes to the network first. The worker never stores API answers:
 //   the phone's own copy of its courses and answers lives elsewhere (Task 8).
-// - /module-assets/* (lesson images) come from the "offline-assets" cache
-//   only when the network fails. Sync fills that cache (Task 9); this
-//   worker only reads it.
+// - /module-assets/* (lesson images) come from the "offline-assets-<user>"
+//   caches only when the network fails: any person's on this phone, since
+//   the images are the same for everyone. Sync fills and prunes each
+//   person's own cache (web/offline/sync.js); this worker only reads them.
 // - The shell's files, and any page of the app, come from the shell cache
 //   first. The theme (per person, and changed by an admin) is network
 //   first, its last copy kept for when there is no signal.
 const BUILD_ID = "__BUILD_ID__";
 const SHELL_FILES = ["__SHELL_FILES__"];
 const SHELL = `shell-${BUILD_ID}`;
-const OFFLINE_ASSETS = "offline-assets";
+const OFFLINE_ASSETS_PREFIX = "offline-assets-";
 
 self.addEventListener("install", (event) => {
   // All or nothing: a shell missing a file never activates.
@@ -44,6 +45,20 @@ async function networkFirst(request, cacheName) {
   } catch (e) {
     const hit = cacheName ? await (await caches.open(cacheName)).match(request, { ignoreSearch: true }) : undefined;
     if (hit) return hit;
+    throw e;
+  }
+}
+
+/** The network, else a lesson image from any person's offline cache. */
+async function networkThenOfflineAssets(request) {
+  try {
+    return await fetch(request);
+  } catch (e) {
+    for (const name of await caches.keys()) {
+      if (!name.startsWith(OFFLINE_ASSETS_PREFIX)) continue;
+      const hit = await (await caches.open(name)).match(request, { ignoreSearch: true });
+      if (hit) return hit;
+    }
     throw e;
   }
 }
@@ -77,7 +92,7 @@ self.addEventListener("fetch", (event) => {
   if (path.startsWith("/api/")) {
     event.respondWith(networkFirst(request, null));
   } else if (path.startsWith("/module-assets/")) {
-    event.respondWith(networkFirst(request, OFFLINE_ASSETS));
+    event.respondWith(networkThenOfflineAssets(request));
   } else if (path.startsWith("/downloads/")) {
     // The desktop app's installers: straight to the network.
   } else if (path === "/theme.css" || path.startsWith("/theme-assets/")) {
