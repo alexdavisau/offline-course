@@ -39,6 +39,9 @@ import { reminders } from "./views/reminders.js";
 import { avatarImg, chosenAvatar } from "./avatars.js";
 import { appName, showAppName } from "./theme_choice.js";
 import { offerInstall } from "./offline/install.js";
+import { createStore } from "./offline/store.js";
+import { openIdb } from "./offline/idb.js";
+import { oneAtATime, syncNow } from "./offline/sync.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -96,7 +99,44 @@ function startPwa() {
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((e) => console.error("The app couldn't be set up for offline use:", e));
   }
   offerInstall({ appName: appName(theme), storage: storage() });
+  // Sync my courses quietly (design section 3.7): now, if there's signal,
+  // and whenever the signal comes back.
+  window.addEventListener("online", () => syncCourses());
+  if (navigator.onLine) syncCourses();
 }
+
+/** The installed app only (design section 3.4): a Safari tab is online only. */
+function standalone() {
+  return !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+}
+
+// The signed-in person's phone storage, opened once per person.
+let phoneStore = null; // {userId, store}
+async function phoneStoreFor(userId) {
+  if (!phoneStore || phoneStore.userId !== userId) phoneStore = { userId, store: createStore(await openIdb(userId)) };
+  return phoneStore.store;
+}
+
+/** The last sync's result (web/offline/sync.js syncNow), for the phone screens. */
+let lastSync = null;
+
+/**
+ * Sync my courses: one at a time, a trigger during a sync folded into one
+ * run after it. `{manual: true}` is the button (it sends refused answers
+ * again). Resolves the result, or null where the phone app doesn't sync
+ * (not installed, the local app, or nobody signed in). A 401 from the
+ * server shows the sign-in page through api.js's handler.
+ */
+const syncCourses = oneAtATime(async (opts = {}) => {
+  if (!standalone() || !isServer() || !me || !me.id) return null;
+  try {
+    lastSync = await syncNow({ api, store: await phoneStoreFor(me.id), manual: !!opts.manual });
+  } catch (e) {
+    console.error("Sync my courses failed:", e);
+    return null;
+  }
+  return lastSync;
+});
 
 /** The theme follows who is signed in and their choice (server role):
  * a fresh /theme.css and /api/theme, then the header. */
@@ -383,6 +423,7 @@ async function signedIn() {
   applyPrefs();
   learner = undefined;
   eventStart = true;
+  if (navigator.onLine) syncCourses();
   const to = afterLogin || "#/";
   afterLogin = null;
   location.hash = to;
@@ -445,6 +486,8 @@ const quitDeps = {
 
 /** Re-reads progress after a pass so the XP and streak chips keep up. */
 async function refreshHeader() {
+  // A lesson passed: send it and fetch what that opened.
+  syncCourses();
   try {
     await loadSummary();
   } catch {
@@ -567,7 +610,7 @@ async function route() {
     if (!live()) return;
     // `onPrefs` and `rerender`: a setup lesson's "doing it on" control saves
     // a preference and, when the tool check's mode changes, draws the page again.
-    const ctx = { theme, prefs: () => prefs, onPrefs: prefsSaved, rerender: route, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
+    const ctx = { theme, prefs: () => prefs, onPrefs: prefsSaved, rerender: route, learner, summary, live, onLeave, refreshHeader, syncCourses, lastSync: () => lastSync, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
 
     const { parts, params } = parseHash();
     // A member of a live event starts in it: the landing until the case

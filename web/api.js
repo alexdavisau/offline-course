@@ -142,6 +142,14 @@ export const revokeUserDevice = (id, device) => request("POST", `${userPath(id)}
 export const pairingKey = () => request("POST", "/api/account/pairing-keys");
 export const devices = () => request("GET", "/api/account/devices");
 export const revokeDevice = (id) => request("POST", `/api/account/devices/${seg(id)}/revoke`);
+// The phone app's offline courses (Plan 17, server role): the list
+// {courses: [{id, version, title, bytes, lessons}]}, one course's bundle
+// {id, version, title, revision_map, window, lessons, assets}, and the
+// answers made offline, {changes: [...]} answered by {results: [{change_id,
+// status, reason?, passed?, xp_awarded?}]} (web/offline/sync.js).
+export const offlineCourses = () => request("GET", "/api/offline/courses");
+export const offlineCourse = (id) => request("GET", `/api/offline/courses/${seg(id)}`);
+export const offlineAnswers = (changes) => request("POST", "/api/offline/answers", { changes });
 // Creates a profile and switches this browser to it (local app).
 export const createLearner = (name) => request("POST", "/api/learner", { name });
 // Local profiles: [{id, name, current, paired}], and switching this browser.
