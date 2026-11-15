@@ -106,6 +106,11 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/admin/users/{id}/invite"),
     (Method::POST, "/api/admin/users/{id}/reset"),
     (Method::PATCH, "/api/admin/users/{id}"),
+    (Method::GET, "/api/admin/users/{id}/devices"),
+    (
+        Method::POST,
+        "/api/admin/users/{id}/devices/{device}/revoke",
+    ),
     // Course management (server role only, Plan 2e).
     (Method::GET, "/api/manage/courses"),
     (Method::POST, "/api/manage/courses/upload"),

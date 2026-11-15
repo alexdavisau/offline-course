@@ -3,6 +3,11 @@
 //! A signed-in user asks for a pairing key, types it into the local app,
 //! and the local app trades it for a device token. The key and the token
 //! go to their holder once; the tables keep only their SHA-256 digests.
+//!
+//! The phone app's sign-ins are devices too (Phase 17, PWA design
+//! section 3.4), of kind [`DeviceKind::App`]: made by a sign-in that names
+//! the device, used through a session linked to it (`sessions.device_id`),
+//! and never through a token. Revoking one deletes its sessions.
 
 use std::fmt;
 use std::path::Path;
@@ -22,11 +27,31 @@ pub const MAX_LIVE_KEYS: i64 = 5;
 pub const PAIRING_KEY_CHARS: usize = 10;
 /// The longest device name kept.
 pub const MAX_DEVICE_NAME_CHARS: usize = 64;
+/// The longest name a phone app sign-in may give its device.
+pub const MAX_APP_DEVICE_NAME_CHARS: usize = 60;
 /// `last_seen` is written at most this often per device.
 const SEEN_EVERY_SECS: i64 = 60;
 
 /// Crockford's base32 alphabet: no I, L, O or U.
 const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// What a device is: a local desktop app paired with a key (Bearer
+/// token), or a phone app signed in with a password (session).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceKind {
+    Desktop,
+    App,
+}
+
+impl DeviceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeviceKind::Desktop => "desktop",
+            DeviceKind::App => "app",
+        }
+    }
+}
 
 /// A paired device as its owner sees it. The token is never here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -34,12 +59,15 @@ pub struct Device {
     /// The server's id for this pairing.
     pub id: String,
     pub user_id: String,
-    /// The local install's own id (`{data}/device_id`).
+    pub kind: DeviceKind,
+    /// The local install's own id (`{data}/device_id`); for an app
+    /// device, the same as `id`.
     pub client_device_id: String,
     pub name: String,
     /// Unix seconds.
     pub created_at: i64,
-    /// Unix seconds: the last sync, to the minute.
+    /// Unix seconds: the last sync, to the minute. An app device's stays
+    /// at `created_at`.
     pub last_seen: i64,
     pub revoked: bool,
 }
@@ -83,17 +111,79 @@ pub struct DeviceStore {
     clock: Arc<dyn Clock>,
 }
 
-const DEVICE_COLUMNS: &str = "id, user_id, client_device_id, name, created_at, last_seen, revoked";
+const DEVICE_COLUMNS: &str =
+    "id, user_id, client_device_id, name, created_at, last_seen, revoked, kind";
 
 fn device_row(r: &rusqlite::Row) -> rusqlite::Result<Device> {
+    let kind: String = r.get(7)?;
+    let kind = match kind.as_str() {
+        "app" => DeviceKind::App,
+        "desktop" => DeviceKind::Desktop,
+        other => {
+            return Err(rusqlite::Error::FromSqlConversionFailure(
+                7,
+                rusqlite::types::Type::Text,
+                format!("unknown device kind {other:?}").into(),
+            ))
+        }
+    };
     Ok(Device {
         id: r.get(0)?,
         user_id: r.get(1)?,
+        kind,
         client_device_id: r.get(2)?,
         name: r.get(3)?,
         created_at: r.get(4)?,
         last_seen: r.get(5)?,
         revoked: r.get(6)?,
+    })
+}
+
+/// Adds `devices.kind` to a table made before the phone app: every row
+/// there is a desktop pairing. One IMMEDIATE transaction, so two
+/// processes opening the file can't both migrate.
+fn migrate_kind(conn: &mut Connection) -> anyhow::Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let has = tx
+        .prepare("SELECT 1 FROM pragma_table_info('devices') WHERE name = 'kind'")?
+        .exists([])?;
+    if !has {
+        tx.execute(
+            "ALTER TABLE devices ADD COLUMN kind TEXT NOT NULL DEFAULT 'desktop'",
+            [],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Records a phone app sign-in as an app device of `user_id` named
+/// `name`, inside the caller's transaction (the session store's sign-in,
+/// which links the new session to it). It has no usable token: the
+/// digest stored is of a secret nobody is given, and
+/// [`DeviceStore::authenticate`] only accepts desktop devices anyway.
+pub(crate) fn insert_app_device(
+    conn: &Connection,
+    user_id: &str,
+    name: &str,
+    now: i64,
+) -> rusqlite::Result<Device> {
+    let id = uuid::Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO devices
+         (id, user_id, client_device_id, name, token_digest, created_at, last_seen, revoked, kind)
+         VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?5, 0, 'app')",
+        params![id, user_id, name, digest(&new_secret()), now],
+    )?;
+    Ok(Device {
+        client_device_id: id.clone(),
+        id,
+        user_id: user_id.to_string(),
+        kind: DeviceKind::App,
+        name: name.to_string(),
+        created_at: now,
+        last_seen: now,
+        revoked: false,
     })
 }
 
@@ -124,6 +214,7 @@ impl DeviceStore {
              );
              CREATE INDEX IF NOT EXISTS devices_user ON devices (user_id);",
         )?;
+        migrate_kind(&mut conn)?;
         Ok(DeviceStore {
             conn: Mutex::new(conn),
             clock,
@@ -190,7 +281,7 @@ impl DeviceStore {
     /// Pairs a device to `user_id` and returns its token (once; only the
     /// digest is kept). An earlier pairing of the same local install
     /// (`client_device_id`) to the same user is revoked: re-pairing
-    /// replaces it.
+    /// replaces it. Always a desktop device.
     pub fn add(
         &self,
         user_id: &str,
@@ -202,6 +293,7 @@ impl DeviceStore {
         let device = Device {
             id: uuid::Uuid::new_v4().to_string(),
             user_id: user_id.to_string(),
+            kind: DeviceKind::Desktop,
             client_device_id: client_device_id.to_string(),
             name: name.to_string(),
             created_at: now,
@@ -211,13 +303,14 @@ impl DeviceStore {
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
-            "UPDATE devices SET revoked = 1 WHERE user_id = ?1 AND client_device_id = ?2",
+            "UPDATE devices SET revoked = 1
+             WHERE user_id = ?1 AND client_device_id = ?2 AND kind = 'desktop'",
             params![user_id, client_device_id],
         )?;
         tx.execute(
             "INSERT INTO devices
-             (id, user_id, client_device_id, name, token_digest, created_at, last_seen, revoked)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, 0)",
+             (id, user_id, client_device_id, name, token_digest, created_at, last_seen, revoked, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, 0, 'desktop')",
             params![
                 device.id,
                 user_id,
@@ -231,7 +324,7 @@ impl DeviceStore {
         Ok((token, device))
     }
 
-    /// The live (unrevoked) device `token` belongs to. Use moves its
+    /// The live (unrevoked) desktop device `token` belongs to. Use moves its
     /// `last_seen`: on first use, then at most once a minute. Whether its user may
     /// still sync is the caller's question.
     pub fn authenticate(&self, token: &str) -> Result<Option<Device>, DeviceError> {
@@ -240,7 +333,8 @@ impl DeviceStore {
         let device = conn
             .query_row(
                 &format!(
-                    "SELECT {DEVICE_COLUMNS} FROM devices WHERE token_digest = ?1 AND revoked = 0"
+                    "SELECT {DEVICE_COLUMNS} FROM devices
+                     WHERE token_digest = ?1 AND revoked = 0 AND kind = 'desktop'"
                 ),
                 [digest(token)],
                 device_row,
@@ -261,7 +355,7 @@ impl DeviceStore {
         Ok(Some(device))
     }
 
-    /// The user's devices, live ones first, newest first.
+    /// The user's devices of both kinds, live ones first, newest first.
     pub fn list(&self, user_id: &str) -> Result<Vec<Device>, DeviceError> {
         let conn = self.conn();
         let mut stmt = conn.prepare(&format!(
@@ -274,13 +368,25 @@ impl DeviceStore {
         Ok(rows)
     }
 
-    /// Revokes `device_id` if it is `user_id`'s; `false` when it is not
-    /// theirs (or does not exist). Revoking twice is fine.
+    /// Revokes `device_id` if it is `user_id`'s, and deletes the sessions
+    /// linked to it (an app device's sign-in), in one transaction; `false`
+    /// when it is not theirs (or does not exist). Revoking twice is fine.
     pub fn revoke(&self, user_id: &str, device_id: &str) -> Result<bool, DeviceError> {
-        let n = self.conn().execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let n = tx.execute(
             "UPDATE devices SET revoked = 1 WHERE id = ?1 AND user_id = ?2",
             params![device_id, user_id],
         )?;
+        // The sessions table is the session store's; it may not be open
+        // on this file, or not yet migrated.
+        let linked = tx
+            .prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'device_id'")?
+            .exists([])?;
+        if n == 1 && linked {
+            tx.execute("DELETE FROM sessions WHERE device_id = ?1", [device_id])?;
+        }
+        tx.commit()?;
         Ok(n == 1)
     }
 }

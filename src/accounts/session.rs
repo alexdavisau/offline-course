@@ -1,10 +1,18 @@
 //! Login sessions (design §3.11). The browser holds a random secret in the
 //! `trainer_session` cookie; the table keeps only its SHA-256 digest.
+//!
+//! Two kinds share the table. A browser session lives 30 days after it was
+//! last used. A phone app's session (PWA design section 3.4) is linked to
+//! an app device (`device_id`) and never expires through use: it ends when
+//! the person signs out, the device is revoked, or the account is
+//! disabled or its password reset (which delete every session of the
+//! user). For an app session `last_seen` is when its cookie was last sent,
+//! which is how [`SessionStore::renew_app_cookie`] knows to send it again.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::token::{digest, new_secret};
 use super::{unix_seconds, AccountStore, Clock, User};
@@ -13,14 +21,22 @@ use super::{unix_seconds, AccountStore, Clock, User};
 pub const SESSION_TTL_SECS: i64 = 30 * 24 * 60 * 60;
 /// Sliding the expiry writes to the database at most this often per session.
 const SLIDE_EVERY_SECS: i64 = 60 * 60;
+/// An app session's `expires_at`: never reached, and never slid.
+pub const APP_SESSION_EXPIRES_AT: i64 = i64::MAX;
+/// The app session cookie's `Max-Age`: 400 days, the browsers' cap.
+pub const APP_COOKIE_MAX_AGE_SECS: i64 = 34_560_000;
+/// The app cookie is sent again once it has less than this left.
+pub const APP_COOKIE_RENEW_UNDER_SECS: i64 = 200 * 24 * 60 * 60;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub user_id: String,
     /// Unix seconds.
     pub created_at: i64,
-    /// Unix seconds.
+    /// Unix seconds; [`APP_SESSION_EXPIRES_AT`] for an app session.
     pub expires_at: i64,
+    /// The app device this session signs in, if it is one.
+    pub device_id: Option<String>,
 }
 
 pub struct SessionStore {
@@ -30,7 +46,8 @@ pub struct SessionStore {
 }
 
 impl SessionStore {
-    /// Opens `progress.db` through `db::open` and creates the sessions table.
+    /// Opens `progress.db` through `db::open` and creates the sessions
+    /// table, adding `device_id` to one made before the phone app.
     pub fn open(
         path: &Path,
         accounts: Arc<AccountStore>,
@@ -48,6 +65,7 @@ impl SessionStore {
              );
              CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);",
         )?;
+        migrate_device_id(&mut conn)?;
         Ok(SessionStore {
             conn: Mutex::new(conn),
             accounts,
@@ -72,6 +90,7 @@ impl SessionStore {
             user_id: user_id.to_string(),
             created_at: now,
             expires_at: now + SESSION_TTL_SECS,
+            device_id: None,
         };
         let conn = self.conn();
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now])?;
@@ -99,6 +118,7 @@ impl SessionStore {
             user_id: user_id.to_string(),
             created_at: now,
             expires_at: now + SESSION_TTL_SECS,
+            device_id: None,
         };
         let conn = self.conn();
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now])?;
@@ -117,25 +137,81 @@ impl SessionStore {
         Ok((n == 1).then_some((secret, session)))
     }
 
+    /// The phone app's sign-in: like [`Self::create_if_password`], but
+    /// also records an app device named `device_name` and links the
+    /// session to it, a session that never expires. The password check,
+    /// the device and the session are one IMMEDIATE transaction, so a
+    /// reset or a disable either lands first (and this is `None`) or
+    /// after (and deletes the session and revokes the device).
+    pub fn create_app_if_password(
+        &self,
+        user_id: &str,
+        password_hash: &str,
+        device_name: &str,
+    ) -> anyhow::Result<Option<(String, Session)>> {
+        let now = self.now();
+        let secret = new_secret();
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now])?;
+        let still = tx
+            .prepare("SELECT 1 FROM users WHERE id = ?1 AND password_hash = ?2 AND disabled = 0")?
+            .exists(params![user_id, password_hash])?;
+        if !still {
+            return Ok(None);
+        }
+        let device = super::devices::insert_app_device(&tx, user_id, device_name, now)?;
+        tx.execute(
+            "INSERT INTO sessions (id_digest, user_id, created_at, last_seen, expires_at, device_id)
+             VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
+            params![
+                digest(&secret),
+                user_id,
+                now,
+                APP_SESSION_EXPIRES_AT,
+                device.id
+            ],
+        )?;
+        tx.commit()?;
+        Ok(Some((
+            secret,
+            Session {
+                user_id: user_id.to_string(),
+                created_at: now,
+                expires_at: APP_SESSION_EXPIRES_AT,
+                device_id: Some(device.id),
+            },
+        )))
+    }
+
     /// The signed-in user, when `secret` names a live session of an
-    /// enabled user. Use slides the expiry to 30 days from now, written at
-    /// most once an hour. An expired session, or one whose user is gone
-    /// or disabled, is deleted.
+    /// enabled user. A browser session's use slides its expiry to 30 days
+    /// from now, written at most once an hour; an app session's never
+    /// moves. An expired session, an app session whose device is revoked
+    /// or gone, or one whose user is gone or disabled, is deleted.
     pub fn resolve(&self, secret: &str) -> anyhow::Result<Option<User>> {
         let id = digest(secret);
         let now = self.now();
-        let row: Option<(String, i64, i64)> = self
+        let row: Option<(String, i64, i64, Option<String>)> = self
             .conn()
             .query_row(
-                "SELECT user_id, last_seen, expires_at FROM sessions WHERE id_digest = ?1",
+                "SELECT user_id, last_seen, expires_at, device_id FROM sessions
+                 WHERE id_digest = ?1",
                 [&id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let Some((user_id, last_seen, expires_at)) = row else {
+        let Some((user_id, last_seen, expires_at, device_id)) = row else {
             return Ok(None);
         };
-        if expires_at <= now {
+        let device_live = match &device_id {
+            None => true,
+            Some(device) => self
+                .conn()
+                .prepare("SELECT 1 FROM devices WHERE id = ?1 AND user_id = ?2 AND revoked = 0")?
+                .exists(params![device, user_id])?,
+        };
+        if expires_at <= now || !device_live {
             self.conn()
                 .execute("DELETE FROM sessions WHERE id_digest = ?1", [&id])?;
             return Ok(None);
@@ -147,7 +223,7 @@ impl SessionStore {
                 return Ok(None);
             }
         };
-        if now - last_seen >= SLIDE_EVERY_SECS {
+        if device_id.is_none() && now - last_seen >= SLIDE_EVERY_SECS {
             self.conn().execute(
                 "UPDATE sessions SET last_seen = ?2, expires_at = ?3 WHERE id_digest = ?1",
                 params![id, now, now + SESSION_TTL_SECS],
@@ -156,12 +232,42 @@ impl SessionStore {
         Ok(Some(user))
     }
 
-    /// Ends one session (sign out). An unknown secret is not an error.
-    pub fn delete(&self, secret: &str) -> anyhow::Result<()> {
-        self.conn().execute(
-            "DELETE FROM sessions WHERE id_digest = ?1",
-            [digest(secret)],
+    /// Whether the app session `secret` names should have its cookie sent
+    /// again: it has less than [`APP_COOKIE_RENEW_UNDER_SECS`] of its
+    /// [`APP_COOKIE_MAX_AGE_SECS`] left. `true` records it as sent now, so
+    /// it is sent once, not on every request. Always `false` for a browser
+    /// session (its cookie is never re-sent) or an unknown secret.
+    pub fn renew_app_cookie(&self, secret: &str) -> anyhow::Result<bool> {
+        let now = self.now();
+        let sent_before = now - (APP_COOKIE_MAX_AGE_SECS - APP_COOKIE_RENEW_UNDER_SECS);
+        let n = self.conn().execute(
+            "UPDATE sessions SET last_seen = ?2
+             WHERE id_digest = ?1 AND device_id IS NOT NULL AND last_seen < ?3",
+            params![digest(secret), now, sent_before],
         )?;
+        Ok(n == 1)
+    }
+
+    /// Ends one session (sign out). Signing out an app session also
+    /// revokes its device, so the person's device list doesn't keep it. An
+    /// unknown secret is not an error.
+    pub fn delete(&self, secret: &str) -> anyhow::Result<()> {
+        let id = digest(secret);
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let device: Option<Option<String>> = tx
+            .query_row(
+                "SELECT device_id FROM sessions WHERE id_digest = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        tx.execute("DELETE FROM sessions WHERE id_digest = ?1", [&id])?;
+        if let Some(Some(device)) = device {
+            tx.execute("UPDATE devices SET revoked = 1 WHERE id = ?1", [&device])?;
+            tx.execute("DELETE FROM sessions WHERE device_id = ?1", [&device])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -171,4 +277,23 @@ impl SessionStore {
             .execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
         Ok(())
     }
+}
+
+/// Adds `sessions.device_id` to a table made before the phone app: every
+/// row there is a browser session. One IMMEDIATE transaction, so two
+/// processes opening the file can't both migrate.
+fn migrate_device_id(conn: &mut Connection) -> anyhow::Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let has = tx
+        .prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'device_id'")?
+        .exists([])?;
+    if !has {
+        tx.execute("ALTER TABLE sessions ADD COLUMN device_id TEXT", [])?;
+    }
+    tx.execute(
+        "CREATE INDEX IF NOT EXISTS sessions_device ON sessions (device_id)",
+        [],
+    )?;
+    tx.commit()?;
+    Ok(())
 }

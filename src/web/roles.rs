@@ -42,6 +42,13 @@ pub const ADMIN_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/admin/users/{id}/invite"),
     (Method::POST, "/api/admin/users/{id}/reset"),
     (Method::PATCH, "/api/admin/users/{id}"),
+    // A person's devices, both kinds (Phase 17 Task 6): 404 for no such
+    // user, or a device that isn't theirs.
+    (Method::GET, "/api/admin/users/{id}/devices"),
+    (
+        Method::POST,
+        "/api/admin/users/{id}/devices/{device}/revoke",
+    ),
 ];
 
 /// Facilitator controls (design §3.10, Plan 2d): the `facilitator` role,

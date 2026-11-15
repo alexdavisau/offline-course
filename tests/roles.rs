@@ -220,6 +220,9 @@ struct Params<'a> {
     /// `{key}`: a lesson of the `{id}` course (Plan 2g Task 7: the
     /// Insights lesson route answers only for a real one).
     key: &'a str,
+    /// `{device}`: a device of the `{id}` user (Phase 17 Task 6: revoking
+    /// answers only for a real one).
+    device: &'a str,
 }
 
 /// `path` with each parameter replaced by a value: the test theme, `id`
@@ -240,6 +243,7 @@ fn concrete(path: &str, id: &str) -> String {
             a: "x",
             g: "x",
             key: "k",
+            device: "x",
         },
     )
 }
@@ -260,6 +264,7 @@ fn concrete_with(path: &str, p: &Params<'_>) -> String {
         .replace("{src}", p.src)
         .replace("{a}", p.a)
         .replace("{g}", p.g)
+        .replace("{device}", p.device)
 }
 
 #[tokio::test]
@@ -292,8 +297,31 @@ async fn every_admin_route_rejects_learner_and_anonymous() {
 async fn every_admin_route_admits_admin() {
     let s = Server::new();
     let admin = s.cookie(&s.admin);
+    // A real device of the admin's, so revoking one answers 204.
+    let (_, device) = s
+        .state
+        .server
+        .as_deref()
+        .unwrap()
+        .devices
+        .add(&s.admin.id, "mac", "Mac")
+        .unwrap();
     for (method, path) in ADMIN_ROUTES {
-        let uri = concrete(path, &s.admin.id);
+        let uri = concrete_with(
+            path,
+            &Params {
+                id: &s.admin.id,
+                team: "x",
+                user: "x",
+                award: "x",
+                job: "x",
+                src: "x",
+                a: "x",
+                g: "x",
+                key: "k",
+                device: &device.id,
+            },
+        );
         let (status, _) = s.send(method, &uri, Some(&admin)).await;
         assert!(
             ![
@@ -375,6 +403,7 @@ impl Server {
                 a: "x",
                 g: "x",
                 key: "k",
+                device: "x",
             },
         )
     }
@@ -893,6 +922,7 @@ impl Server {
                 a: &f.assignment,
                 g: &f.group,
                 key: &f.lesson,
+                device: "x",
             },
         )
         // The version of `notes` with an answer saved (Phase 17).

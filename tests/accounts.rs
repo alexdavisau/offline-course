@@ -283,3 +283,68 @@ fn tokens_are_random_url_safe_and_digest_to_hex() {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
 }
+
+/// A database from before the phone app (Phase 17 Task 6): opening the
+/// stores adds `devices.kind` (old rows are desktop pairings) and
+/// `sessions.device_id` (old rows are browser sessions, still good).
+#[test]
+fn old_devices_and_sessions_tables_gain_device_columns() {
+    use std::sync::Arc;
+    use std::time::{Duration, SystemTime};
+    use trainer::accounts::devices::DeviceStore;
+    use trainer::accounts::session::SessionStore;
+    use trainer::accounts::token::digest;
+    use trainer::accounts::ManualClock;
+
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("progress.db");
+    let accounts = Arc::new(store(&d));
+    let sam = accounts
+        .create_user("sam", "Sam", Some(&generated()), &[UserRole::Learner])
+        .unwrap();
+    let now = 1_800_000_000_i64;
+    let secret = generated();
+    {
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE sessions (
+                 id_digest TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+                 created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+                 expires_at INTEGER NOT NULL);
+             CREATE TABLE devices (
+                 id TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+                 client_device_id TEXT NOT NULL, name TEXT NOT NULL,
+                 token_digest TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+                 last_seen INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO sessions VALUES (?1, ?2, ?3, ?3, ?4)",
+            rusqlite::params![digest(&secret), sam.id, now, now + 1000],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO devices VALUES ('d1', ?1, 'mac', 'Mac', 'x', ?2, ?2, 0)",
+            rusqlite::params![sam.id, now],
+        )
+        .unwrap();
+    }
+    let clock = Arc::new(ManualClock::new(
+        SystemTime::UNIX_EPOCH + Duration::from_secs(now as u64 + 10),
+    ));
+    // Twice: the migration runs once and then finds the columns there.
+    for _ in 0..2 {
+        let sessions = SessionStore::open(&path, accounts.clone(), clock.clone()).unwrap();
+        let devices = DeviceStore::open(&path, clock.clone()).unwrap();
+        let list = devices.list(&sam.id).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].kind.as_str(), "desktop");
+        let user = sessions.resolve(&secret).unwrap();
+        assert_eq!(user.map(|u| u.id), Some(sam.id.clone()));
+    }
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let device: Option<String> = db
+        .query_row("SELECT device_id FROM sessions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(device, None);
+}

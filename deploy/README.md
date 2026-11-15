@@ -236,6 +236,24 @@ live: revoke it under **Pair a device** on the old account's page.
 Browsers are unchanged: the LAN `http://` origins still serve them, and
 nothing in the compose changes beyond the image tag.
 
+### Phone app sign-in and `SameSite=Strict`
+
+The installed phone app (Phase 17) signs in once with a device name and
+stays signed in: its session never expires through use, its cookie lasts
+400 days (the browsers' cap) and `/api/me` sends it again once it has under
+200 days left. It ends when the person signs out in the app, removes the
+device from their device list, or an admin disables the account, resets its
+password, or revokes the device under the person's devices
+(`/api/admin/users/{id}/devices`). A browser sign-in keeps the 30-day
+session.
+
+The session cookie stays `SameSite=Strict`. On iOS a link from another app
+(Slack, email) opens Safari, not the installed app, so the cross-site
+navigation that `Strict` holds the cookie back from never reaches the app,
+and its cookie, in its own storage, is unaffected. Opening the app from its
+home-screen icon is a same-site navigation. The Origin check is still the
+CSRF protection; nothing here loosens it.
+
 ## Rollback
 
 **Rolling back from the no-courses image (Plan 2e.1) to a 2e image** (one

@@ -1,7 +1,8 @@
 //! User management for admins (design §3.11): list, create (with an
-//! invite link), invite and reset links, and changes to display name,
-//! roles and disabled. Mounted only from `roles::admin_handlers`, behind
-//! the admin role.
+//! invite link), invite and reset links, changes to display name,
+//! roles and disabled, and a person's devices (desktop pairings and phone
+//! app sign-ins, PWA design section 3.4), each of which can be revoked.
+//! Mounted only from `roles::admin_handlers`, behind the admin role.
 
 use std::sync::Arc;
 
@@ -38,6 +39,16 @@ pub(super) fn admin_handlers() -> Vec<(Method, &'static str, MethodRouter<AppSta
             post(issue_reset),
         ),
         (Method::PATCH, "/api/admin/users/{id}", patch(update_user)),
+        (
+            Method::GET,
+            "/api/admin/users/{id}/devices",
+            get(list_user_devices),
+        ),
+        (
+            Method::POST,
+            "/api/admin/users/{id}/devices/{device}/revoke",
+            post(revoke_user_device),
+        ),
     ]
 }
 
@@ -246,4 +257,30 @@ async fn update_user(
     // 1), and a new name shows at once.
     server.insights.invalidate();
     Ok(Json(user_json(&server, &user)?).into_response())
+}
+
+/// The user's devices of both kinds, as their own account page lists
+/// them; 404 for no such user.
+async fn list_user_devices(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    let server = accounts_of(&state)?;
+    server
+        .accounts
+        .get(&id)
+        .map_err(internal)?
+        .ok_or_else(|| account_error(AccountError::NotFound))?;
+    let devices = server.devices.list(&id).map_err(internal)?;
+    Ok(Json(devices).into_response())
+}
+
+/// Revokes one of the user's devices: a desktop pairing stops syncing, a
+/// phone app is signed out. 204, or 404 when the device isn't theirs.
+async fn revoke_user_device(
+    State(state): State<AppState>,
+    Path((id, device)): Path<(String, String)>,
+) -> ApiResult {
+    let server = accounts_of(&state)?;
+    if !server.devices.revoke(&id, &device).map_err(internal)? {
+        return Err(error(StatusCode::NOT_FOUND, "No such device"));
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
