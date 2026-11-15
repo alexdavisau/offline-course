@@ -75,8 +75,20 @@ fn bundled(root: &Path) {
     lesson(
         &ch.join("02-say"),
         "key = \"say\"\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\nexpected = \"red\"\nhint = \"think\"",
-        "\n![a dot](assets/dot.png)\n",
+        "\n![a dot](assets/dot.png)\n\nProse may name `/module-assets/bnd/notes.txt` or `/module-assets/bnd/..` without it being a file.\n",
     );
+    // A second image, shown only in the hint.
+    std::fs::write(bnd.join("assets/hint.png"), PNG).unwrap();
+    let say = ch.join("02-say/lesson.md");
+    let text = std::fs::read_to_string(&say).unwrap();
+    std::fs::write(
+        &say,
+        text.replace(
+            "Look at the **colour**.",
+            "Look at the **colour**.\n\n![h](assets/hint.png)",
+        ),
+    )
+    .unwrap();
     lesson(
         &ch.join("03-cmd"),
         "key = \"cmd\"\nwork_area = \"editor\"\neditable = [\"main.py\"]\n\n[check]\ntype = \"command\"\nrun = [\"sh\", \"-c\", \"true\"]",
@@ -392,7 +404,18 @@ async fn bundle_holds_only_offline_open_lessons() {
     }
     assert!(!route.to_string().contains("\"correct\""));
     // Every image the lessons show.
-    assert_eq!(v["assets"], json!(["/module-assets/bnd/dot.png"]));
+    assert_eq!(
+        v["assets"],
+        json!(["/module-assets/bnd/dot.png", "/module-assets/bnd/hint.png"]),
+        "{v}"
+    );
+    // Only choice items get rendered choice parts.
+    assert!(say["spec"].get("question_html").is_none(), "{say}");
+    let text = say["spec"].to_string();
+    assert!(
+        !text.contains("question_html") && !text.contains("text_html"),
+        "{text}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

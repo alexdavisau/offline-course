@@ -23,7 +23,7 @@ use super::{error, resolve_learner, ApiError, AppState};
 use crate::check::CheckSpec;
 use crate::courses::assign;
 use crate::eventmode::gate::ModuleView;
-use crate::image::lesson_image;
+use crate::image::{lesson_image, valid_asset_name, ImageKind};
 use crate::module::{learner_sections, Lesson, Module};
 use crate::offline::{offline_solution, offline_spec};
 use crate::progress::{done_keys, Event, Learner};
@@ -188,10 +188,10 @@ fn bundle(
 /// `text_html` (the lesson route's [`choice_items`]), and `why_html` for its
 /// `why` (as the choice check route renders it).
 fn with_rendered_choice(mut spec: Value, l: &Lesson, module_id: &str) -> Value {
-    let shown = match &l.check {
-        CheckSpec::Choice { items } => choice_items(items, module_id),
-        _ => Value::Null,
+    let CheckSpec::Choice { items } = &l.check else {
+        return spec;
     };
+    let shown = choice_items(items, module_id);
     let items = spec.get_mut("items").and_then(Value::as_array_mut);
     for (i, item) in items.into_iter().flatten().enumerate() {
         item["question_html"] = shown[i]["question_html"].clone();
@@ -214,8 +214,10 @@ fn assets_in(text: &str, module_id: &str, out: &mut BTreeSet<String>) {
         let end = tail
             .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')))
             .unwrap_or(tail.len());
-        if end > 0 {
-            out.insert(format!("{prefix}{}", &tail[..end]));
+        // Only a real image name: prose may mention the path.
+        let name = &tail[..end];
+        if valid_asset_name(name) && ImageKind::from_file_name(name).is_some() {
+            out.insert(format!("{prefix}{name}"));
         }
         rest = tail;
     }
