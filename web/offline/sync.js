@@ -12,6 +12,13 @@
 //      no longer listed, or replaced by a newer version, and the images
 //      none of this person's remaining courses uses;
 //   5. reports the result.
+// A course the person took off this phone (store.markRemoved) is never
+// downloaded again; its mark clears once the listing says it's finished
+// or no longer lists it.
+// `sameUser()` (optional) is asked before every request and before each
+// answer is acted on: once it says no (someone else signed in meanwhile),
+// the sync stops at once, and nothing more is settled or stored, so one
+// person's answers never go with another's session.
 // A lost, failed or timed-out upload stops the sync with every change
 // kept: the next sync sends them again and the server records each once
 // (it dedupes on change_id). A 401 means sign in again; nothing is marked
@@ -114,7 +121,7 @@ export function oneAtATime(run) {
     })();
     return current;
   };
-  return (opts = {}) => {
+  const trigger = (opts = {}) => {
     if (next) {
       if (opts.manual) nextOpts.manual = true;
       return next;
@@ -131,6 +138,11 @@ export function oneAtATime(run) {
       });
     return next;
   };
+  /** Resolves once nothing runs or waits to run (failures included). */
+  trigger.idle = async () => {
+    while (next || current) await (next || current).catch(() => {});
+  };
+  return trigger;
 }
 
 /** A request that took longer than allowed: a network failure. */
@@ -156,30 +168,48 @@ async function timed(ms, start) {
  * One sync. `userId` names this person's images cache. `manual`: the
  * person pressed Sync my courses, so answers the server refused are sent
  * again first. `caches` and `fetch` default to the browser's; `timeouts`
- * to TIMEOUTS. Resolves {ok, courses, lessons, bytes, waiting, problems,
- * signIn}; `ok` is false when anything was left undone.
+ * to TIMEOUTS. `sameUser()`: whether the person this store belongs to is
+ * still the one signed in (see the top). Resolves {ok, courses, lessons,
+ * bytes, waiting, problems, signIn, otherUser}; `ok` is false when
+ * anything was left undone, `otherUser` when the sync stopped because
+ * someone else signed in.
  */
-export async function syncNow({ api, store, userId, now = Date.now, caches = globalThis.caches, fetch = globalThis.fetch, manual = false, timeouts = TIMEOUTS }) {
-  const state = { ok: true, signIn: false, problems: [] };
-  const deps = { api, store, now, caches, fetch, timeouts, cacheName: assetCacheName(userId) };
+export async function syncNow({ api, store, userId, now = Date.now, caches = globalThis.caches, fetch = globalThis.fetch, manual = false, timeouts = TIMEOUTS, sameUser = () => true }) {
+  const state = { ok: true, signIn: false, otherUser: false, problems: [] };
+  const still = () => {
+    if (!state.otherUser && !sameUser()) {
+      state.otherUser = true;
+      state.ok = false;
+    }
+    return !state.otherUser;
+  };
+  const deps = { api, store, now, caches, fetch, timeouts, cacheName: assetCacheName(userId), still };
+  if (!still()) return report(store, state);
   if (manual) await store.retryRefused();
   if (await sendChanges(deps, state)) await refreshCourses(deps, state);
   return report(store, state);
 }
 
+/** Thrown to stop a sync at once when someone else signed in. */
+const OTHER_USER = Symbol("another person signed in");
+
 /** Step 1. Stops at the first failed upload, keeping every unsettled
  * change. Each batch is settled, and its notices written, before the
  * next is sent. Resolves whether to carry on. */
-async function sendChanges({ api, store, now, timeouts }, state) {
+async function sendChanges({ api, store, now, timeouts, still }, state) {
   const notices = new Map(); // notice id -> {count, ours}: this sync's saved_deleted notices
   for (const batch of batches(await store.pendingChanges())) {
+    if (!still()) return false;
     let res;
     try {
       res = await timed(timeouts.answers, (timeoutMs) => api.offlineAnswers(batch, { timeoutMs }));
     } catch (e) {
+      if (!still()) return false;
       stopped(state, e);
       return false;
     }
+    // Answered for someone no longer signed in: settle nothing.
+    if (!still()) return false;
     const results = res && Array.isArray(res.results) ? res.results : null;
     if (!results) {
       stopped(state, null);
@@ -239,23 +269,35 @@ function changed(stored, row) {
 }
 
 /** Steps 2 to 4. */
-async function refreshCourses({ api, store, caches, fetch, timeouts, cacheName }, state) {
+async function refreshCourses({ api, store, caches, fetch, timeouts, cacheName, still }, state) {
+  if (!still()) return;
   let listing;
   try {
     listing = (await timed(timeouts.listing, (timeoutMs) => api.offlineCourses({ timeoutMs }))).courses || [];
   } catch (e) {
-    stopped(state, e);
+    if (still()) stopped(state, e);
     return;
+  }
+  if (!still()) return;
+  // Taken off this phone: not downloaded again. The mark goes once the
+  // course is finished or no longer listed (nothing left to keep off).
+  const live = new Map(listing.filter((r) => !r.finished).map((r) => [r.id, r]));
+  const removed = new Set();
+  for (const r of await store.removedCourses()) {
+    if (live.has(r.id)) removed.add(r.id);
+    else await store.unmarkRemoved(r.id);
   }
   const assets = caches ? await caches.open(cacheName) : null;
   const stored = new Map((await store.courses()).map((b) => [b.id, b]));
   for (const row of listing) {
     const old = stored.get(row.id);
-    if (row.finished || !changed(old, row)) continue;
+    if (row.finished || removed.has(row.id) || !changed(old, row)) continue;
+    if (!still()) return;
     let bundle;
     try {
       bundle = await timed(timeouts.bundle, (timeoutMs) => api.offlineCourse(row.id, { timeoutMs }));
     } catch (e) {
+      if (!still()) return;
       if (e && e.status === 401) {
         stopped(state, e);
         return;
@@ -264,19 +306,27 @@ async function refreshCourses({ api, store, caches, fetch, timeouts, cacheName }
       state.problems.push(`Couldn't download ${row.title}.`);
       continue;
     }
+    if (!still()) return;
     bundle = { ...bundle, listed: { version: row.version, etag: row.etag, window: row.window, bytes: row.bytes } };
     try {
       // Images first: if they don't fit, the old bundle stays as it was.
-      if (assets) await fetchAssets(assets, fetch, timeouts.image, bundle, old);
+      if (assets) await fetchAssets(assets, fetch, timeouts.image, bundle, old, still);
+      // Removed from the phone while it downloaded: not put back.
+      if ((await store.removedCourses()).some((r) => r.id === row.id)) {
+        removed.add(row.id);
+        continue;
+      }
       await store.putCourse(bundle);
     } catch (e) {
+      if (e === OTHER_USER || !still()) return;
       state.ok = false;
       const title = bundle.title || row.title;
       state.problems.push(isQuota(e) ? `Not enough space on this phone for ${title}.` : `Couldn't download ${title}.`);
     }
   }
+  if (!still()) return;
   // Courses replaced by a newer version are gone already (one bundle per id).
-  const keep = new Set(listing.filter((r) => !r.finished).map((r) => r.id));
+  const keep = new Set([...live.keys()].filter((id) => !removed.has(id)));
   for (const b of await store.courses()) {
     if (!keep.has(b.id)) await store.removeCourse(b.id);
   }
@@ -286,15 +336,17 @@ async function refreshCourses({ api, store, caches, fetch, timeouts, cacheName }
 /** Puts `bundle`'s images in the cache: the ones it lacks, or all of them
  * for a new version (the same path may hold a different image). An image
  * the server no longer has (404) is skipped; the lesson shows without it. */
-async function fetchAssets(cache, fetch, ms, bundle, old) {
+async function fetchAssets(cache, fetch, ms, bundle, old, still = () => true) {
   const sameVersion = old && old.version === bundle.version;
   for (const path of bundle.assets || []) {
     if (sameVersion && (await cache.match(path))) continue;
+    if (!still()) throw OTHER_USER;
     const ctl = new AbortController();
     const res = await timed(ms, () => fetch(path, { signal: ctl.signal })).catch((e) => {
       ctl.abort(); // a timed-out fetch stops too
       throw e;
     });
+    if (!still()) throw OTHER_USER;
     if (res.status === 404) continue;
     if (!res.ok) throw new Error(`${path}: ${res.status}`);
     await cache.put(path, res);
@@ -331,5 +383,6 @@ async function report(store, state) {
     waiting: pending.length + refused.length,
     problems: state.problems,
     signIn: state.signIn,
+    otherUser: state.otherUser,
   };
 }

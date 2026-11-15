@@ -2473,11 +2473,11 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 :root, .theme-preview { --calm-tint: color-mix(in srgb, var(--muted) 10%, var(--surface)); }
 
 .phone-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--raised); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
-.tag-calm { background: var(--calm-tint); border-color: var(--line); color: var(--muted); }
-.where.phone-ready, .where.calm { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
+.phone-tag-calm { background: var(--calm-tint); border-color: var(--line); color: var(--muted); }
+.where.phone-ready, .where.phone-calm { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
 .where.phone-ready .icon { color: var(--accent); flex: none; }
-.where.calm, .where.calm .icon { color: var(--muted); }
-.where.calm .icon { flex: none; }
+.where.phone-calm, .where.phone-calm .icon { color: var(--muted); }
+.where.phone-calm .icon { flex: none; }
 .page-head .phone-sync, .page-head .phone-chip { flex: none; }
 .phone-sync { min-height: 40px; padding: 0 14px; font-size: 14px; }
 
@@ -2497,8 +2497,8 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 /* The course page: the lesson for the computer (or that needs signal), then the locked ones. */
 .lessons .phone-away-li a { background: var(--calm-tint); }
 .lessons .phone-away-li small { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }
-.lessons .lesson-locked { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 12px; color: var(--muted); }
-.lessons .locked .lesson-title { opacity: 0.85; }
+.lessons .phone-lesson-locked { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 12px; color: var(--muted); }
+.lessons .phone-locked .lesson-title { opacity: 0.85; }
 
 /* A lesson on the phone: one column, Check and Next in thumb reach at the bottom. */
 body:has(.phone-lesson) { padding-bottom: 0; }
@@ -2509,7 +2509,7 @@ body:has(.phone-lesson) { padding-bottom: 0; }
 .phone-lesson-text h1 { font-size: 26px; margin: 4px 0 8px; }
 .phone-lesson-text pre { overflow-x: auto; max-width: 100%; }
 .phone-lesson-text img { max-width: 100%; height: auto; }
-.lesson-meta { margin: 0; font-size: 13px; color: var(--muted); font-weight: 500; }
+.phone-lesson-meta { margin: 0; font-size: 13px; color: var(--muted); font-weight: 500; }
 .phone-done-note { display: inline-flex; align-items: center; gap: 4px; color: var(--pass); }
 .phone-work { display: flex; flex-direction: column; gap: 14px; border-top: 1px solid var(--line); padding-top: 18px; }
 .phone-work-items { display: flex; flex-direction: column; gap: 14px; }

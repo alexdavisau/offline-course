@@ -43,6 +43,13 @@ export function onPhone(win = globalThis) {
   return isStandalone(win) || !!(win.matchMedia && win.matchMedia("(max-width: 800px)").matches);
 }
 
+/** Whether the phone rules apply for `me` (/api/me): only in the server
+ * role, and only on a phone (onPhone). The local app keeps its own pages
+ * at any width, even though its modules carry a phone window too. */
+export function phoneRules(me, win = globalThis) {
+  return !!me && me.role === "server" && onPhone(win);
+}
+
 /** The name a computer's sign-in gets: an app installed on a desktop. */
 export const COMPUTER_NAME = "Computer";
 

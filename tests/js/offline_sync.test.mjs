@@ -575,3 +575,149 @@ test("report_counts_offline_lessons_only", async () => {
   const r = await run();
   assert.equal(r.lessons, 2);
 });
+
+test("sync_stops_when_person_changes", async () => {
+  // Someone else signs in while the answers are on their way: the server's
+  // answer settles nothing, and nothing more is sent, listed or stored.
+  const m1 = course("m1", { assets: ["/module-assets/m1/a.png"] });
+  const { store, api, caches, fetch, run } = setup({ courses: [m1] });
+  await store.saveChange(change("a"));
+  await store.saveChange(change("b"));
+  let same = true;
+  const realAnswers = api.offlineAnswers;
+  api.offlineAnswers = async (changes, opts) => {
+    const res = await realAnswers(changes, opts);
+    same = false; // the person changed while this request was out
+    return res;
+  };
+  const r = await run({ sameUser: () => same });
+  assert.equal(r.otherUser, true);
+  assert.equal(r.ok, false);
+  assert.deepEqual(api.log, ["answers"], "no listing or download after the change");
+  assert.deepEqual((await store.pendingChanges()).map((c) => c.change_id), ["a", "b"], "nothing settled");
+  assert.deepEqual(await store.courses(), []);
+  assert.deepEqual(fetch.fetched, []);
+  assert.deepEqual(cached(caches), []);
+
+  // Already someone else before it starts: no request at all.
+  const s2 = setup({ courses: [m1] });
+  await s2.store.saveChange(change("a"));
+  const r2 = await s2.run({ sameUser: () => false });
+  assert.equal(r2.otherUser, true);
+  assert.deepEqual(s2.api.log, []);
+
+  // Between batches: the second batch never goes.
+  const s3 = setup({ courses: [m1] });
+  for (let i = 0; i < MAX_CHANGES + 1; i++) await s3.store.saveChange(change(`c${i}`));
+  let calls = 0;
+  const r3 = await s3.run({ sameUser: () => calls++ < 3 });
+  assert.equal(r3.otherUser, true);
+  assert.equal(s3.api.answerBodies.length, 1);
+  assert.equal((await s3.store.pendingChanges()).length, 1, "the first batch settled before the change; the rest kept");
+  assert.ok(!s3.api.log.includes("courses"));
+
+  // During the downloads: the bundle isn't stored, and its images aren't fetched.
+  const s4 = setup({ courses: [m1] });
+  let ok = true;
+  const realCourse = s4.api.offlineCourse;
+  s4.api.offlineCourse = async (id, opts) => {
+    const b = await realCourse(id, opts);
+    ok = false;
+    return b;
+  };
+  const r4 = await s4.run({ sameUser: () => ok });
+  assert.equal(r4.otherUser, true);
+  assert.deepEqual(await s4.store.courses(), []);
+  assert.deepEqual(s4.fetch.fetched, []);
+
+  // Between images: the bundle isn't stored.
+  const m2 = course("m2", { assets: ["/module-assets/m2/a.png", "/module-assets/m2/b.png"] });
+  const s5 = setup({ courses: [m2] });
+  let fine = true;
+  const realFetch = s5.fetch;
+  const fetchOne = async (path, opts) => {
+    const res = await realFetch(path, opts);
+    fine = false;
+    return res;
+  };
+  const r5 = await syncNow({ api: s5.api, store: s5.store, userId: USER, caches: s5.caches, fetch: fetchOne, sameUser: () => fine });
+  assert.equal(r5.otherUser, true);
+  assert.deepEqual(realFetch.fetched, ["/module-assets/m2/a.png"]);
+  assert.deepEqual(await s5.store.courses(), []);
+  assert.deepEqual(cached(s5.caches), []);
+});
+
+test("removed_course_not_downloaded_again", async () => {
+  const m1 = course("m1");
+  const m2 = course("m2");
+  const { store, api, run } = setup({ courses: [m1, m2] });
+  await run();
+  assert.equal((await store.courses()).length, 2);
+  // Removed from the phone: syncs, manual ones too, leave it off.
+  await store.markRemoved("m1", "Course m1");
+  await store.removeCourse("m1");
+  api.log.length = 0;
+  m1.row.etag = "etag:changed"; // even a changed course stays off
+  await run();
+  await run({ manual: true });
+  assert.ok(!api.log.includes("course:m1"));
+  assert.deepEqual((await store.courses()).map((b) => b.id), ["m2"]);
+  assert.deepEqual((await store.removedCourses()).map((r) => r.id), ["m1"]);
+  // A copy that survived a failed remove goes on the next sync.
+  await store.putCourse(m1.bundle);
+  await run();
+  assert.deepEqual((await store.courses()).map((b) => b.id), ["m2"]);
+  // Put back: downloaded again.
+  await store.unmarkRemoved("m1");
+  await run();
+  assert.deepEqual((await store.courses()).map((b) => b.id).sort(), ["m1", "m2"]);
+});
+
+test("removed_mark_clears_when_finished_or_unlisted", async () => {
+  const m1 = course("m1");
+  const m2 = course("m2");
+  const { store, api, run } = setup({ courses: [m1, m2] });
+  await store.markRemoved("m1");
+  await store.markRemoved("m2");
+  await run();
+  assert.deepEqual((await store.removedCourses()).map((r) => r.id).sort(), ["m1", "m2"], "still listed: kept off");
+  api.courses = [course("m1", { finished: true })];
+  await run();
+  assert.deepEqual(await store.removedCourses(), [], "finished (m1) and no longer listed (m2) clear");
+  assert.deepEqual(await store.courses(), []);
+});
+
+test("removed_while_downloading_not_put_back", async () => {
+  const m1 = course("m1");
+  const { store, api, run } = setup({ courses: [m1] });
+  const realCourse = api.offlineCourse;
+  api.offlineCourse = async (id, opts) => {
+    const b = await realCourse(id, opts);
+    await store.markRemoved(id); // Remove from phone pressed meanwhile
+    return b;
+  };
+  await run();
+  assert.deepEqual(await store.courses(), []);
+});
+
+test("idle_waits_for_runs_in_flight_and_queued", async () => {
+  const gates = [];
+  const order = [];
+  const serial = oneAtATime(async () => {
+    order.push("start");
+    await new Promise((r) => gates.push(r));
+    order.push("end");
+  });
+  await serial.idle(); // nothing running: at once
+  serial();
+  serial(); // queued behind it
+  let idle = false;
+  const waiting = serial.idle().then(() => (idle = true));
+  await new Promise((r) => setTimeout(r, 0));
+  gates.shift()();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(idle, false, "the queued run still has to finish");
+  gates.shift()();
+  await waiting;
+  assert.deepEqual(order, ["start", "end", "start", "end"]);
+});

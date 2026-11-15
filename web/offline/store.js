@@ -1,9 +1,11 @@
 // Phone storage for offline lessons and waiting answers (Plan 17 Task 8;
 // PWA design sections 3.5 and 3.6).
 //
-// The store holds three things for one person: the downloaded course
+// The store holds four things for one person: the downloaded course
 // bundles, the answers waiting to sync ("changes", exactly as the server's
-// POST /api/offline/answers takes them), and one-off phone notices. All
+// POST /api/offline/answers takes them), one-off phone notices, and the
+// courses the person took off this phone (Remove from phone), which a
+// sync doesn't download again. All
 // durability lives in the backend (idb.js on the phone, memory.js in tests):
 // a write method resolves only after the backend has committed, and rejects
 // if it could not. Nothing here swallows a failure, so a pass is shown only
@@ -17,6 +19,7 @@
 //   putCourse(bundle)           replace the bundle with that id, atomically
 //   getCourse(id) / allCourses() / deleteCourse(id)
 //   putNotice(n) / allNotices() / deleteNotice(id)
+//   putRemoved({id, title}) / allRemoved() / deleteRemoved(id)
 
 /** Results that mean the server has dealt with the change for good. */
 const FINISHED = new Set(["recorded", "duplicate", "saved_deleted", "discarded"]);
@@ -133,6 +136,22 @@ export function createStore(backend) {
 
     async dismissNotice(id) {
       await backend.deleteNotice(id);
+    },
+
+    /** Courses taken off this phone, [{id, title}]: syncs skip them. */
+    async removedCourses() {
+      return backend.allRemoved();
+    },
+
+    /** Keeps course `id` off this phone until unmarkRemoved (or until the
+     * listing says it's finished or drops it). `title` is for Storage. */
+    async markRemoved(id, title = null) {
+      await backend.putRemoved({ id, title: title || String(id) });
+    },
+
+    /** Lets syncs download course `id` again. */
+    async unmarkRemoved(id) {
+      await backend.deleteRemoved(id);
     },
   };
 }

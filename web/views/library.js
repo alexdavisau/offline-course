@@ -13,9 +13,9 @@ import { h, icon, progressBar, moduleTile, moduleStatus, moduleHref, lessonHref,
 import { offlineBanner } from "./offline.js";
 import { liveEvent, eventHome, memberLeaderboardHref } from "./event_bar.js";
 import { dueLabel, localToday, isFinished, statusTag, missingText } from "./reminders.js";
-import { onPhone } from "../offline/install.js";
+import { phoneRules } from "../offline/install.js";
 import { waitingText } from "../offline/sync.js";
-import { phonePassed, phoneWaiting, syncButton, offlineChip } from "./phone.js";
+import { phonePassed, phoneWaiting, syncButton, offlineChip, stopState } from "./phone.js";
 import { AWAY_LINE } from "./module.js";
 
 const lessonsWord = (n) => `${n} ${n === 1 ? "lesson" : "lessons"}`;
@@ -27,16 +27,17 @@ const offlineReady = (bundle) => (bundle.lessons || []).filter((l) => l.spec != 
  * with a phone window (`phone_ready`, the lessons open on a phone now),
  * either "Start on your computer" or how many lessons are ready on this
  * phone. `bundle` is the installed app's stored copy of the course, if
- * any: its lessons are the ones ready with no signal. Null elsewhere.
+ * any: its lessons are the ones ready with no signal. `me` (/api/me):
+ * the phone rules are the server role's only (phoneRules). Null elsewhere.
  */
-export function phoneLines(m, bundle = null) {
-  if (!onPhone() || typeof m.phone_ready !== "number") return null;
+export function phoneLines(m, bundle = null, me = null) {
+  if (!phoneRules(me) || typeof m.phone_ready !== "number") return null;
   if (m.phone_ready === 0 && m.total > 0) {
-    return { tag: h("span", { class: "tag tag-calm" }, "Start on your computer"), lines: [h("p", { class: "where calm" }, icon("laptop"), "The first lesson needs your computer. Once it's done there, the next lessons open here.")] };
+    return { tag: h("span", { class: "tag phone-tag-calm" }, "Start on your computer"), lines: [h("p", { class: "where phone-calm" }, icon("laptop"), "The first lesson needs your computer. Once it's done there, the next lessons open here.")] };
   }
   const ready = bundle ? offlineReady(bundle) : m.phone_ready;
   const lines = [h("p", { class: "where phone-ready" }, icon("phone"), `${lessonsWord(ready)} ready on this phone`)];
-  if (bundle && m.phone_ready > ready) lines.push(h("p", { class: "where calm" }, icon("cloud"), "The rest work here with signal"));
+  if (bundle && m.phone_ready > ready) lines.push(h("p", { class: "where phone-calm" }, icon("cloud"), "The rest work here with signal"));
   return { tag: null, lines };
 }
 
@@ -110,7 +111,7 @@ export async function offlineLibraryView(_params, ctx) {
     const done = (b.lessons || []).filter((l) => l.done || passed.has(l.key)).length;
     const status = moduleStatus(done, total);
     const w = b.window || {};
-    const stop = w.blocked_offline ? (w.blocked_offline === w.blocked_online ? "computer" : "signal") : null;
+    const stop = stopState(w);
     cards.push(
       h(
         "article",
@@ -121,7 +122,7 @@ export async function offlineLibraryView(_params, ctx) {
           { class: "card-text" },
           h("h2", {}, h("a", { href: moduleHref(b.id) }, b.title)),
           h("p", { class: "where phone-ready" }, icon("phone"), `${lessonsWord(offlineReady(b))} ready on this phone`),
-          stop ? h("p", { class: "where calm" }, icon(stop === "signal" ? "cloud" : "laptop"), `Next: ${AWAY_LINE[stop]}`) : null,
+          stop ? h("p", { class: "where phone-calm" }, icon(stop === "signal" ? "cloud" : "laptop"), `Next: ${AWAY_LINE[stop]}`) : null,
         ),
         h("div", { class: "card-foot" }, progressBar(done, total, `${b.title}: ${done} of ${total} lessons done`), h("span", { class: "count" }, `${done} / ${total}`)),
       ),
@@ -232,8 +233,9 @@ function loadProblems(errors) {
   );
 }
 
-/** One module's card. `bundle`: the installed app's stored copy of it. */
-export function moduleCard(m, index, inEvent = false, update = null, onInstalled = null, bundle = null) {
+/** One module's card. `bundle`: the installed app's stored copy of it;
+ * `me`: who is looking (/api/me), for the phone lines. */
+export function moduleCard(m, index, inEvent = false, update = null, onInstalled = null, bundle = null, me = null) {
   // `false` on the server for a module none of whose lessons run here.
   // A member's event module counts the event's lessons, which all play here.
   const here = m.runs_here !== false || inEvent;
@@ -241,7 +243,7 @@ export function moduleCard(m, index, inEvent = false, update = null, onInstalled
   const local = here && !inEvent ? m.local_lessons || 0 : 0;
   const status = here ? moduleStatus(m.done, m.total) : { key: "local", label: "Local app" };
   // On a phone: what this phone can do of it (never for an event's module).
-  const phone = here && !inEvent ? phoneLines(m, bundle) : null;
+  const phone = here && !inEvent ? phoneLines(m, bundle, me) : null;
   return h(
     "article",
     { class: `card module-card is-${status.key}`, "data-module": m.id },
@@ -387,7 +389,7 @@ export async function libraryView(_params, ctx) {
       return;
     }
     cards.replaceChildren(
-      local.length ? h("div", { class: "cards" }, local.map((m, i) => moduleCard(m, i, m.id === eventModule(), updates.get(m.id), refresh, bundles.get(m.id) || null))) : "",
+      local.length ? h("div", { class: "cards" }, local.map((m, i) => moduleCard(m, i, m.id === eventModule(), updates.get(m.id), refresh, bundles.get(m.id) || null, ctx.me))) : "",
       remote.length
         ? h(
             "section",

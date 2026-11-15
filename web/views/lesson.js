@@ -1728,8 +1728,8 @@ function lockedLesson(l, id, key, m, ctx) {
  * computer" in place of the work area; one after it is locked. Null when
  * the phone rules don't apply or the lesson is open on the phone.
  */
-function phoneBlocked(l, id, key, m) {
-  const phone = phoneState(m, false);
+function phoneBlocked(l, id, key, m, me) {
+  const phone = phoneState(m, false, me);
   if (!phone) return null;
   const state = phoneLessonState(phone.window, key, false);
   if (state === "open") return null;
@@ -1742,7 +1742,7 @@ export async function lessonView({ id, key, preview }, ctx) {
   // Navigated away meanwhile: open no session and bind no keys for a stale view.
   if (!ctx.live()) return null;
   if (l.locked) return lockedLesson(l, id, key, m, ctx);
-  const away = preview ? null : phoneBlocked(l, id, key, m);
+  const away = preview ? null : phoneBlocked(l, id, key, m, ctx.me);
   if (away) return away;
   // A member of a live event playing this module: the JSON has `hint`
   // (whether and when it opens) in place of the hint itself.

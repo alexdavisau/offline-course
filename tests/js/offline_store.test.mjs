@@ -153,3 +153,71 @@ test("settle_failure_changes_nothing", async () => {
   assert.deepEqual((await store.pendingChanges()).map((c) => c.change_id), ["a", "b"]);
   assert.deepEqual(await store.refused(), []);
 });
+
+test("removed_courses_mark_and_unmark", async () => {
+  const store = createStore(memoryBackend());
+  assert.deepEqual(await store.removedCourses(), []);
+  await store.markRemoved("m1", "Shell");
+  await store.markRemoved("m2");
+  assert.deepEqual(await store.removedCourses(), [{ id: "m1", title: "Shell" }, { id: "m2", title: "m2" }]);
+  // Marking again keeps one entry.
+  await store.markRemoved("m1", "Shell");
+  assert.equal((await store.removedCourses()).length, 2);
+  await store.unmarkRemoved("m1");
+  assert.deepEqual((await store.removedCourses()).map((r) => r.id), ["m2"]);
+  // Per person, like everything else in the store.
+  const alice = createStore(openMemory("u-removed-alice"));
+  await alice.markRemoved("m1");
+  assert.deepEqual(await createStore(openMemory("u-removed-bob")).removedCourses(), []);
+  // A full phone: the mark fails loudly and nothing changes.
+  const full = memoryBackend();
+  const fullStore = createStore(full);
+  full.failWrites = true;
+  await assert.rejects(fullStore.markRemoved("m1"));
+  assert.deepEqual(await fullStore.removedCourses(), []);
+});
+
+/** A stand-in for indexedDB.open that runs one upgrade from `oldVersion`. */
+function fakeIndexedDb(oldVersion) {
+  const made = [];
+  const db = {
+    createObjectStore(name) {
+      made.push(name);
+      return { createIndex() {} };
+    },
+    close() {},
+  };
+  return {
+    made,
+    asked: null,
+    open(_name, version) {
+      this.asked = version;
+      const req = { result: db };
+      setTimeout(() => {
+        req.onupgradeneeded({ oldVersion, newVersion: version });
+        req.onsuccess();
+      }, 0);
+      return req;
+    },
+  };
+}
+
+test("idb_upgrade_adds_removed_store_only", async () => {
+  const { openIdb } = await import("../../web/offline/idb.js");
+  const real = globalThis.indexedDB;
+  try {
+    // A phone with version 1's data: only the new store is made.
+    const old = fakeIndexedDb(1);
+    globalThis.indexedDB = old;
+    await openIdb("u-upgrade");
+    assert.equal(old.asked, 2);
+    assert.deepEqual(old.made, ["removed"]);
+    // A new phone: every store.
+    const fresh = fakeIndexedDb(0);
+    globalThis.indexedDB = fresh;
+    await openIdb("u-new");
+    assert.deepEqual(fresh.made, ["changes", "courses", "notices", "removed"]);
+  } finally {
+    globalThis.indexedDB = real;
+  }
+});

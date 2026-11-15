@@ -7,14 +7,14 @@ import * as api from "./api.js";
 import { h, icon, errorBox, xpChip, streakChip, compactChip } from "./ui.js";
 import { libraryView, offlineLibraryView } from "./views/library.js";
 import { moduleView, offlineModuleView } from "./views/module.js";
-import { phoneLessonView, phoneWaiting } from "./views/phone.js";
+import { phoneLessonView, phoneWaiting, keptAtSignInText } from "./views/phone.js";
 import { lessonView } from "./views/lesson.js";
 import { progressView } from "./views/progress.js";
 import { certificateView } from "./views/certificate.js";
 import { settingsView } from "./views/settings.js";
 import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
-import { accountView, confirmSignOut } from "./views/account.js";
+import { accountView, confirmSignOut, endSession } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
 import { profilesView } from "./views/profiles.js";
 import { pairView } from "./views/pair.js";
@@ -42,7 +42,7 @@ import { appName, showAppName } from "./theme_choice.js";
 import { offerInstall } from "./offline/install.js";
 import { createStore } from "./offline/store.js";
 import { openIdb } from "./offline/idb.js";
-import { oneAtATime, syncNow, waitingText } from "./offline/sync.js";
+import { oneAtATime, syncNow } from "./offline/sync.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -185,17 +185,26 @@ let lastSync = null;
  * server shows the sign-in page through api.js's handler.
  */
 const syncCourses = oneAtATime(async (opts = {}) => {
-  if (!standalone() || !isServer() || !me || !me.id) return null;
+  if (signingOut || !standalone() || !isServer() || !me || !me.id) return null;
+  // The store is this person's: the sync stops the moment someone else
+  // (or nobody) is signed in, so their answers never go with another's
+  // session (Task 10 review I4).
+  const userId = me.id;
+  const sameUser = () => !!me && me.id === userId;
+  let result;
   try {
-    lastSync = await syncNow({ api, store: await phoneStoreFor(me.id), userId: me.id, manual: !!opts.manual });
+    result = await syncNow({ api, store: await phoneStoreFor(userId), userId, manual: !!opts.manual, sameUser });
   } catch (e) {
     console.error("Sync my courses failed:", e);
     return null;
   }
+  if (result.otherUser) return null;
+  lastSync = result;
   // Signed out (the device removed, or the session ended): every answer
-  // stays on the phone and goes after signing in again (review focus 3).
+  // stays on the phone and goes after that person signs in again (review
+  // focus 3).
   if (lastSync.signIn) {
-    waitingAtSignIn = lastSync.waiting;
+    waitingAtSignIn = { n: lastSync.waiting, name: me.display_name || me.username || null };
     if (isServer() && me.id) signedOut(true);
     else if (location.hash === "#/login") route();
   }
@@ -445,7 +454,9 @@ async function loadMe() {
 let signInNotice = null;
 /** Answers on the phone when a sync was told to sign in: the sign-in page
  * says they're kept, until someone signs in. */
-let waitingAtSignIn = 0;
+let waitingAtSignIn = null; // {n, name}
+/** Signing out is under way: no sync starts meanwhile. */
+let signingOut = false;
 
 /**
  * Forget who was signed in and show the sign-in page, then come back here.
@@ -482,7 +493,7 @@ api.setUnauthorisedHandler(() => {
 });
 
 async function signedIn() {
-  waitingAtSignIn = 0;
+  waitingAtSignIn = null;
   stopEventPoll();
   reminder.reset();
   me = await api.me();
@@ -539,13 +550,19 @@ async function signOut() {
   }
   // Typing not on the server yet would be lost from this device: ask first (M3).
   if ((unsavedWork() || hasKeptDrafts(storage(), me && me.id)) && !confirm("Some of your typing isn't saved to the server yet, and signing out removes it from this device.\n\nPress OK to sign out anyway, or Cancel to stay.")) return;
+  // A sync in flight finishes first, and none starts until this is done;
+  // with no signal the session can't end (its cookie would stay live), so
+  // the person stays signed in and nothing is cleared (review I3, I4).
+  signingOut = true;
+  let ended;
+  try {
+    ended = await endSession({ logout: () => api.logout(), refuse: (msg) => alert(msg), syncIdle: () => syncCourses.idle() });
+  } finally {
+    signingOut = false;
+  }
+  if (!ended) return;
   // Nothing typed is sent, or kept, once the person chose to leave (N4).
   discardOpenDrafts();
-  try {
-    await api.logout();
-  } catch {
-    // The cookie is cleared or already gone; show the sign-in page either way.
-  }
   afterLogin = null;
   signedOut();
 }
@@ -665,7 +682,7 @@ async function route() {
       }
       renderHeader();
       setNav(null);
-      const kept = waitingAtSignIn ? `${waitingText(waitingAtSignIn)}, kept on this phone; they go to the server once you're signed in.` : null;
+      const kept = waitingAtSignIn ? keptAtSignInText(waitingAtSignIn.n, waitingAtSignIn.name) : null;
       const notice = [signInNotice, kept].filter(Boolean).join(" ") || null;
       signInNotice = null;
       return show(loginView({ onSignedIn: signedIn, notice }));

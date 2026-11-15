@@ -13,8 +13,8 @@
 import * as api from "../api.js";
 import { h, icon, progressBar, projectBadge, moduleTile, moduleStatus, lessonHref, bestOnComputer, lessonsHere } from "../ui.js";
 import { certificateBanner } from "./certificate.js";
-import { onPhone } from "../offline/install.js";
-import { phonePassed, offlineChip } from "./phone.js";
+import { phoneRules } from "../offline/install.js";
+import { phonePassed, offlineChip, stopState } from "./phone.js";
 
 /**
  * Where lesson `key` stands on the phone, from the module's phone window:
@@ -25,7 +25,7 @@ import { phonePassed, offlineChip } from "./phone.js";
 export function phoneLessonState(w, key, offline) {
   if (offline) {
     if ((w.offline_open || []).includes(key)) return "open";
-    if (key === w.blocked_offline) return key === w.blocked_online ? "computer" : "signal";
+    if (key === w.blocked_offline) return stopState(w, key);
     return "locked";
   }
   if ((w.online_open || []).includes(key)) return "open";
@@ -34,9 +34,10 @@ export function phoneLessonState(w, key, offline) {
 }
 
 /** The phone rules for module `m` (`{window, offline}`), or null where they
- * don't apply: not a phone, or no window (an event, or someone else's view). */
-export function phoneState(m, offline) {
-  return m && m.phone && onPhone() ? { window: m.phone, offline } : null;
+ * don't apply: not the server role on a phone (`me`: /api/me; phoneRules),
+ * or no window (an event, or someone else's view). */
+export function phoneState(m, offline, me) {
+  return m && m.phone && phoneRules(me) ? { window: m.phone, offline } : null;
 }
 
 /** What the phone says about a lesson it can't do now. */
@@ -58,10 +59,10 @@ function awayRow(id, l, state) {
 function lockedRow(l) {
   return h(
     "li",
-    { class: "locked", "data-lesson": l.key },
+    { class: "phone-locked", "data-lesson": l.key },
     h(
       "span",
-      { class: "lesson-locked" },
+      { class: "phone-lesson-locked" },
       h("span", { class: "tick" }, icon("lock")),
       h("span", { class: "visually-hidden" }, "Locked on this phone: "),
       h("span", { class: "lesson-title" }, l.title),
@@ -130,7 +131,7 @@ export async function offlineModuleView({ id }, ctx) {
   const done = lessons.filter((l) => l.done).length;
   const w = bundle.window || {};
   const stop = w.blocked_offline;
-  const stopState = stop ? (stop === w.blocked_online ? "computer" : "signal") : null;
+  const stopAs = stopState(w);
   const status = moduleStatus(done, total);
   return h(
     "section",
@@ -161,11 +162,11 @@ export async function offlineModuleView({ id }, ctx) {
         h("ol", { class: "lessons" }, c.lessons.map((l) => lessonRow(id, l))),
       ),
     ),
-    stopState
+    stopAs
       ? h(
           "section",
           { class: "chapter card" },
-          h("ol", { class: "lessons" }, awayRow(id, { key: stop, title: "The next lesson", done: false }, stopState)),
+          h("ol", { class: "lessons" }, awayRow(id, { key: stop, title: "The next lesson", done: false }, stopAs)),
         )
       : null,
   );
@@ -204,7 +205,7 @@ export async function moduleView({ id }, ctx) {
     const here = m.runs_here !== false || inEvent;
     const local = here && !inEvent ? m.local_lessons || 0 : 0;
     const status = here ? moduleStatus(done, lessons.length) : { key: "local", label: "Local app" };
-    const phone = phoneState(m, false);
+    const phone = phoneState(m, false, ctx.me);
     page.replaceChildren(
       h("p", { class: "crumbs" }, h("a", { href: "#/" }, "Library"), " › ", m.title),
       h(

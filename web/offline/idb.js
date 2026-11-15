@@ -16,7 +16,7 @@ import { sameBody, conflict } from "./store.js";
 
 function open(name) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(name, 1);
+    const req = indexedDB.open(name, 2);
     let gaveUp = false;
     req.onupgradeneeded = (e) => {
       const db = req.result;
@@ -25,6 +25,8 @@ function open(name) {
         db.createObjectStore("courses", { keyPath: "id" });
         db.createObjectStore("notices", { keyPath: "id" });
       }
+      // Version 2: the courses taken off this phone (Remove from phone).
+      if (e.oldVersion < 2) db.createObjectStore("removed", { keyPath: "id" });
     };
     req.onsuccess = () => {
       // After a block we already rejected: don't leave a stray connection.
@@ -154,6 +156,15 @@ export async function openIdb(userId) {
     },
     deleteNotice(id) {
       return tx(["notices"], "readwrite", ({ notices }) => { notices.delete(id); });
+    },
+    putRemoved(r) {
+      return tx(["removed"], "readwrite", ({ removed }) => { removed.put(r); });
+    },
+    allRemoved() {
+      return tx(["removed"], "readonly", ({ removed }) => result(removed.getAll()));
+    },
+    deleteRemoved(id) {
+      return tx(["removed"], "readwrite", ({ removed }) => { removed.delete(id); });
     },
   };
 }

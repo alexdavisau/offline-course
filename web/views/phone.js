@@ -56,6 +56,17 @@ export function lessonHtml(el, html) {
   return el;
 }
 
+/**
+ * Why the phone stops at `key` (by default the window's `blocked_offline`,
+ * the first lesson it can't do with no signal): "computer" when it is also
+ * the lesson that stops it with signal, else "signal". Null for no stop.
+ * A guess from the window, which names lessons, not their reasons.
+ */
+export function stopState(w, key = w && w.blocked_offline) {
+  if (!w || !key) return null;
+  return key === w.blocked_online ? "computer" : "signal";
+}
+
 const AWAY = {
   computer: { icon: "laptop", title: "Do this one on your computer", text: "When it's done on your computer, the next lessons open here." },
   signal: { icon: "cloud", title: "Needs signal", text: "This lesson is checked on the server. It opens as soon as you're back online; nothing you've done is lost." },
@@ -70,7 +81,7 @@ export function phoneAwayPage({ moduleId, moduleTitle, title, chapter = null, ht
     "section",
     { class: "page phone-lesson phone-away-page" },
     phoneCrumbs(moduleId, moduleTitle),
-    h("div", { class: "phone-lesson-text" }, chapter ? h("p", { class: "lesson-meta" }, chapter) : null, title ? h("h1", {}, title) : null),
+    h("div", { class: "phone-lesson-text" }, chapter ? h("p", { class: "phone-lesson-meta" }, chapter) : null, title ? h("h1", {}, title) : null),
     h(
       "div",
       { class: "phone-away", role: "note" },
@@ -225,7 +236,7 @@ export function phoneLessonPage({ bundle, lesson, passed, store, waiting = 0, sy
       "section",
       { class: "page phone-lesson" },
       phoneCrumbs(bundle.id, bundle.title),
-      h("div", { class: "phone-lesson-text" }, h("p", { class: "lesson-meta" }, lesson.chapter), h("h1", {}, lesson.title), body),
+      h("div", { class: "phone-lesson-text" }, h("p", { class: "phone-lesson-meta" }, lesson.chapter), h("h1", {}, lesson.title), body),
       h("p", { class: "meta phone-done-note" }, icon("check", 14), " Done"),
       h("div", { class: "phone-actions" }, h("span", { class: "sp" }), nextLink),
     );
@@ -245,9 +256,12 @@ export function phoneLessonPage({ bundle, lesson, passed, store, waiting = 0, sy
       return;
     }
     const out = checkOffline(spec, given);
-    // Nothing given: say so, as the server would, and store nothing.
+    // Nothing given: say so, as the server would, and store nothing. Never
+    // a pass here (every goal optional checks as passed, but nothing was
+    // stored), so the usual blank prompt stands in when there's no failure.
     if (blank(given)) {
-      showVerdict(out);
+      const failures = out.failures && out.failures.length ? out.failures : [spec.type === "choice" ? "pick an answer first" : "type an answer first"];
+      showVerdict({ ...out, passed: false, failures });
       return;
     }
     busy = true;
@@ -319,7 +333,7 @@ export function phoneLessonPage({ bundle, lesson, passed, store, waiting = 0, sy
     "section",
     { class: "page phone-lesson", "data-lesson": lesson.key },
     phoneCrumbs(bundle.id, bundle.title),
-    h("div", { class: "phone-lesson-text" }, h("p", { class: "lesson-meta" }, lesson.chapter), h("h1", {}, lesson.title), passed ? h("p", { class: "meta phone-done-note" }, icon("check", 14), " Passed") : null, body),
+    h("div", { class: "phone-lesson-text" }, h("p", { class: "phone-lesson-meta" }, lesson.chapter), h("h1", {}, lesson.title), passed ? h("p", { class: "meta phone-done-note" }, icon("check", 14), " Passed") : null, body),
     h("div", { class: "phone-work" }, work.el, verdict, h("div", { class: "phone-help" }, showAnswer), solution, hintText),
     h("div", { class: "phone-actions" }, hintBtn, saved, h("span", { class: "sp" }), check, nextLink),
   );
@@ -341,12 +355,21 @@ export async function phoneLessonView({ id, key }, ctx, { needSpec = false } = {
   if (needSpec && !(lesson && lesson.spec)) return null;
   if (!lesson) {
     const w = bundle.window || {};
-    const state = key === w.blocked_offline ? (key === w.blocked_online ? "computer" : "signal") : "locked";
+    const state = key === w.blocked_offline ? stopState(w, key) : "locked";
     return phoneAwayPage({ moduleId: id, moduleTitle: bundle.title, title: null, state });
   }
   const passed = lesson.done || (await phonePassed(store, id)).has(key);
   const waiting = await phoneWaiting(store);
   return phoneLessonPage({ bundle, lesson, passed, store, waiting, sync: ctx.syncCourses ? () => ctx.syncCourses() : null });
+}
+
+/** The sign-in page's line for answers a sync left on the phone when the
+ * session ended: they're that person's, so they go only once the same
+ * person (`name`, if known) signs in here again, never for someone else. */
+export function keptAtSignInText(n, name = null) {
+  if (!n) return null;
+  const who = name ? name : "the same person";
+  return `${waitingText(n)}, kept on this phone. They go to the server once ${who} signs in here again.`;
 }
 
 /** "Sync my courses": runs `ctx.syncCourses({manual: true})` and shows the

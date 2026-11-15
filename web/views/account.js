@@ -321,10 +321,43 @@ export async function confirmSignOut({ waiting, confirm, sync }) {
   return false;
 }
 
+/** Shown, and nothing cleared, when signing out can't reach the server. */
+export const SIGN_OUT_NEEDS_SIGNAL = "Signing out needs signal.";
+
+/**
+ * Ends the session on the server: first waits for a sync in flight
+ * (`syncIdle()`, bounded by the sync's time limits), so no answer goes
+ * with the next person's session, then `logout()`. With no signal
+ * (`online()` false, or the request never reached the server) it refuses
+ * with `refuse(SIGN_OUT_NEEDS_SIGNAL)` and resolves false: the person
+ * stays signed in and nothing is cleared, as the cookie would stay live.
+ * Resolves true otherwise (any answer from the server ends the session).
+ */
+export async function endSession({ logout, refuse, syncIdle = async () => {}, online = () => !(globalThis.navigator && globalThis.navigator.onLine === false) }) {
+  if (!online()) {
+    refuse(SIGN_OUT_NEEDS_SIGNAL);
+    return false;
+  }
+  await syncIdle();
+  try {
+    await logout();
+  } catch (e) {
+    if (!e || e.status === 0) {
+      refuse(SIGN_OUT_NEEDS_SIGNAL);
+      return false;
+    }
+    // The server answered (the cookie is cleared or already gone).
+  }
+  return true;
+}
+
 /** Removes a course's download (and its images no other stored course
- * uses) from the phone. Its waiting answers are never touched. */
+ * uses) from the phone, and keeps it off: syncs skip it until it's put
+ * back. Its waiting answers are never touched. */
 export async function removeFromPhone(store, id, { userId = null, caches = globalThis.caches } = {}) {
   const bundle = await store.course(id);
+  // Marked first: a sync running now doesn't put it back.
+  await store.markRemoved(id, bundle && bundle.title);
   await store.removeCourse(id);
   if (!bundle || !caches || userId === null) return;
   const used = new Set((await store.courses()).flatMap((b) => b.assets || []));
@@ -342,15 +375,18 @@ export function storageCard({ store, userId = null, ctx = null, caches = globalT
   const total = h("span", { class: "count" });
   const list = h("ul", { class: "phone-storage-list" });
   const refusedBox = h("div", { class: "phone-refused" });
+  const removedBox = h("div", { class: "phone-removed" });
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   async function show() {
     let s;
     let courses;
     let refused;
+    let removed;
     try {
       s = await store();
       courses = await s.courses();
       refused = await s.refused();
+      removed = await s.removedCourses();
     } catch (e) {
       list.replaceChildren(h("li", { class: "meta" }, `Couldn't read this phone's storage: ${e.message}`));
       return;
@@ -380,6 +416,36 @@ export function storageCard({ store, userId = null, ctx = null, caches = globalT
           })
         : [h("li", { class: "meta" }, "Nothing on this phone yet. Sync my courses downloads the courses you're working on.")]),
     );
+    removedBox.replaceChildren(
+      ...(removed.length
+        ? [
+            h("h3", {}, "Not on this phone"),
+            h(
+              "ul",
+              { class: "phone-storage-list" },
+              removed.map((r) => {
+                const back = h("button", { type: "button", class: "outline small", onclick: async () => {
+                  back.disabled = true;
+                  try {
+                    await s.unmarkRemoved(r.id);
+                  } catch (e) {
+                    status.textContent = `Not put back: ${e.message}`;
+                    await show();
+                    return;
+                  }
+                  status.textContent = `${r.title} goes back on this phone with the next sync.`;
+                  await show();
+                  if (ctx && ctx.syncCourses && !(globalThis.navigator && globalThis.navigator.onLine === false)) {
+                    await ctx.syncCourses({ manual: true });
+                    await show();
+                  }
+                } }, "Put back on phone");
+                return h("li", { class: "phone-storage-item phone-removed-item", "data-course": r.id }, h("span", { class: "device-text" }, h("span", { class: "device-name" }, r.title)), back);
+              }),
+            ),
+          ]
+        : []),
+    );
     const byId = new Map(courses.map((b) => [b.id, b]));
     refusedBox.replaceChildren(
       ...(refused.length
@@ -405,6 +471,7 @@ export function storageCard({ store, userId = null, ctx = null, caches = globalT
     h("h2", {}, "Storage ", total),
     h("p", { class: "meta" }, "Courses kept on this phone for when there's no signal."),
     list,
+    removedBox,
     status,
     refusedBox,
     ctx ? h("p", {}, syncButton(ctx, () => show())) : null,

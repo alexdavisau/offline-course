@@ -5,12 +5,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { walk } from "./fake_dom.mjs";
+import { readFileSync } from "node:fs";
 import { createStore } from "../../web/offline/store.js";
 import { memoryBackend } from "../../web/offline/memory.js";
 import { chapterCard, phoneState, phoneLessonState, offlineModuleView } from "../../web/views/module.js";
 import { moduleCard, waitingBanner, phoneNotices } from "../../web/views/library.js";
-import { phoneLessonPage, phoneWaiting, phoneAwayPage, SAVE_FAILED } from "../../web/views/phone.js";
-import { storageCard, confirmSignOut } from "../../web/views/account.js";
+import { phoneLessonPage, phoneWaiting, phoneAwayPage, SAVE_FAILED, stopState, keptAtSignInText } from "../../web/views/phone.js";
+import { storageCard, confirmSignOut, endSession, SIGN_OUT_NEEDS_SIGNAL } from "../../web/views/account.js";
+import { phoneRules } from "../../web/offline/install.js";
+import { oneAtATime } from "../../web/offline/sync.js";
 
 const text = (el) => el.textContent;
 const find = (root, pred) => walk(root).find(pred);
@@ -37,6 +40,11 @@ const CHAPTER = { title: "Reading the signs", lessons: ["o1", "o2", "n1", "c1", 
 const WINDOW = { online_open: ["o1", "o2", "n1"], offline_open: ["o1", "o2"], blocked_online: "c1", blocked_offline: "n1", start_on_computer: false };
 const MODULE = { id: "sec", title: "Security", chapters: [CHAPTER], phone: WINDOW, runs_here: true, local_lessons: 0, certificate: null };
 
+// Who is looking: the phone rules are the server role's only.
+const SERVER = { role: "server", id: "u1" };
+const LOCAL = { role: "local" };
+const card0 = (m, me = SERVER) => moduleCard(m, 0, false, null, null, null, me);
+
 const rowOf = (card, key) => find(card, (n) => n.tag === "li" && n.attrs["data-lesson"] === key);
 const linkIn = (row) => find(row, (n) => n.tag === "a");
 
@@ -50,7 +58,7 @@ test("phone_hides_after_blocker", async () => {
   assert.equal(phoneLessonState(WINDOW, "c1", true), "locked");
 
   // Online: open to n1; c1 is for the computer; o3 is locked.
-  const online = chapterCard("sec", CHAPTER, phoneState(MODULE, false));
+  const online = chapterCard("sec", CHAPTER, phoneState(MODULE, false, SERVER));
   for (const k of ["o1", "o2", "n1"]) assert.ok(linkIn(rowOf(online, k)), `${k} opens`);
   assert.match(text(rowOf(online, "c1")), /Do this one on your computer/);
   assert.ok(linkIn(rowOf(online, "c1")), "the blocker opens to show its text");
@@ -61,7 +69,7 @@ test("phone_hides_after_blocker", async () => {
   assert.match(text(online), /3 of 5 here/);
 
   // Offline: open to o2; n1 needs signal; c1 and o3 are locked.
-  const offline = chapterCard("sec", CHAPTER, phoneState(MODULE, true));
+  const offline = chapterCard("sec", CHAPTER, phoneState(MODULE, true, SERVER));
   assert.match(text(rowOf(offline, "n1")), /Needs signal/);
   assert.ok(rowOf(offline, "c1").className.includes("locked"));
   assert.ok(rowOf(offline, "o3").className.includes("locked"));
@@ -85,35 +93,88 @@ test("phone_hides_after_blocker", async () => {
 
 test("laptop_width_unchanged", () => {
   screen({ standalone: false, narrow: false });
-  assert.equal(phoneState(MODULE, false), null, "no phone rules on a laptop");
+  assert.equal(phoneState(MODULE, false, SERVER), null, "no phone rules on a laptop");
   const { phone: _, ...plain } = MODULE;
-  const withWindow = chapterCard("sec", CHAPTER, phoneState(MODULE, false));
-  const without = chapterCard("sec", CHAPTER, phoneState(plain, false));
+  const withWindow = chapterCard("sec", CHAPTER, phoneState(MODULE, false, SERVER));
+  const without = chapterCard("sec", CHAPTER, phoneState(plain, false, SERVER));
   assert.deepEqual(shape(withWindow), shape(without));
   assert.doesNotMatch(text(withWindow), /computer|signal|Locked|here/);
   // Every lesson is a link, as before.
   for (const l of CHAPTER.lessons) assert.ok(linkIn(rowOf(withWindow, l.key)), l.key);
 
   const card = { id: "sec", title: "Security", summary: "S", total: 5, done: 1, runs_here: true, local_lessons: 0 };
-  assert.deepEqual(shape(moduleCard({ ...card, phone_ready: 0 }, 0)), shape(moduleCard(card, 0)));
-  assert.doesNotMatch(text(moduleCard({ ...card, phone_ready: 0 }, 0)), /computer|phone/);
+  assert.deepEqual(shape(card0({ ...card, phone_ready: 0 })), shape(card0(card)));
+  assert.doesNotMatch(text(card0({ ...card, phone_ready: 0 })), /computer|phone/);
 
   // A narrow window is a phone.
   screen({ narrow: true });
-  assert.notEqual(phoneState(MODULE, false), null);
+  assert.notEqual(phoneState(MODULE, false, SERVER), null);
+
+  // The phone's styles touch only the phone's own classes: a laptop's
+  // lesson header (.lesson-meta) and the settings theme preview keep theirs.
+  const css = readFileSync(new URL("../../web/style.css", import.meta.url), "utf8");
+  const start = css.lastIndexOf("/*", css.indexOf("the phone app (Phase 17 Task 10)"));
+  assert.ok(start > 0, "the phone section is marked");
+  const before = css.slice(0, start);
+  const phoneCss = css.slice(start).replace(/\/\*[\s\S]*?\*\//g, "");
+  const selectors = [...phoneCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map(([, sel, body]) => ({ sel: sel.trim(), body }))
+    .filter(({ sel }) => !sel.startsWith("@"));
+  assert.ok(selectors.length > 20);
+  for (const { sel, body } of selectors) {
+    if (sel === ":root, .theme-preview") {
+      assert.match(body.trim(), /^--[a-z-]+:[^;]+;?$/, "only a new custom property there");
+      continue;
+    }
+    for (const one of sel.split(",")) assert.match(one, /phone-/, `phone-only selector: ${one.trim()}`);
+  }
+  assert.equal([...css.matchAll(/(^|\})\s*\.lesson-meta\s*\{/g)].length, 1, "one .lesson-meta rule, the laptop's");
+  assert.ok(before.includes(".lesson-meta { display: flex;"));
+  const away = phoneAwayPage({ moduleId: "sec", moduleTitle: "Security", title: "T", chapter: "C", state: "computer" });
+  assert.ok(find(away, (n) => n.className === "phone-lesson-meta"));
+  assert.equal(find(away, (n) => n.className === "lesson-meta"), undefined);
+});
+
+test("local_app_narrow_unchanged", () => {
+  // The local app in a narrow window, or even installed: its modules carry
+  // a phone window too, but the phone rules are the server role's only.
+  for (const opts of [{ narrow: true }, { standalone: true }]) {
+    screen(opts);
+    assert.equal(phoneRules(LOCAL), false);
+    assert.equal(phoneRules(SERVER), true);
+    assert.equal(phoneRules(null), false);
+    assert.equal(phoneState(MODULE, false, LOCAL), null);
+    assert.equal(phoneState(MODULE, true, LOCAL), null);
+    const { phone: _, ...plain } = MODULE;
+    const local = chapterCard("sec", CHAPTER, phoneState(MODULE, false, LOCAL));
+    assert.deepEqual(shape(local), shape(chapterCard("sec", CHAPTER, phoneState(plain, false, LOCAL))));
+    assert.doesNotMatch(text(local), /computer|signal|Locked|here/);
+    for (const l of CHAPTER.lessons) assert.ok(linkIn(rowOf(local, l.key)), l.key);
+    const card = { id: "sec", title: "Security", summary: "S", total: 5, done: 1, runs_here: true, local_lessons: 0 };
+    assert.deepEqual(shape(card0({ ...card, phone_ready: 0 }, LOCAL)), shape(card0(card, LOCAL)));
+    assert.doesNotMatch(text(card0({ ...card, phone_ready: 3 }, LOCAL)), /computer|phone/);
+  }
+});
+
+test("stop_state_shared_guess", () => {
+  assert.equal(stopState(WINDOW), "signal");
+  assert.equal(stopState(WINDOW, "c1"), "computer");
+  assert.equal(stopState({ ...WINDOW, blocked_offline: "c1" }), "computer");
+  assert.equal(stopState({ ...WINDOW, blocked_offline: null }), null);
+  assert.equal(stopState(null), null);
 });
 
 test("start_on_computer_card", () => {
   screen({ narrow: true });
   const card = { id: "sh", title: "Shell", summary: "Terminals.", total: 12, done: 0, runs_here: true, local_lessons: 0 };
-  const first = moduleCard({ ...card, phone_ready: 0 }, 0);
+  const first = card0({ ...card, phone_ready: 0 });
   assert.match(text(first), /Start on your computer/);
   assert.doesNotMatch(text(first), /ready on this phone/);
-  const some = moduleCard({ ...card, phone_ready: 5 }, 0);
+  const some = card0({ ...card, phone_ready: 5 });
   assert.match(text(some), /5 lessons ready on this phone/);
-  assert.match(text(moduleCard({ ...card, phone_ready: 1 }, 0)), /1 lesson ready on this phone/);
+  assert.match(text(card0({ ...card, phone_ready: 1 })), /1 lesson ready on this phone/);
   // No phone window (another person's view, an event): nothing added.
-  assert.doesNotMatch(text(moduleCard(card, 0)), /computer|phone/);
+  assert.doesNotMatch(text(card0(card)), /computer|phone/);
 });
 
 // ---------- a lesson on the phone ----------
@@ -332,4 +393,101 @@ test("storage_remove_from_phone", async () => {
   assert.equal((await store.refused()).length, 1);
   assert.match(text(card.el), /1\.2 MB on this phone/);
   assert.match(text(card.el), /sec, o2: course changed/);
+});
+
+test("blank_answer_never_passes", async () => {
+  screen({ standalone: true, online: false });
+  // Every box a stretch: the check would pass a blank, but nothing is stored.
+  const stretch = {
+    ...answerLesson, key: "o9",
+    spec: { type: "answers", items: [
+      { label: "First", expected: "a", match: "exact", hint: null, optional: true },
+      { label: "Second", expected: "b", match: "exact", hint: null, optional: true },
+    ] },
+    solution: ["a", "b"],
+  };
+  for (const l of [stretch, answerLesson, choiceLesson]) {
+    const store = createStore(memoryBackend());
+    const page = phoneLessonPage({ bundle: BUNDLE, lesson: l, passed: false, store, waiting: 0 });
+    button(page, "Check").fire("click");
+    await settle();
+    await settle();
+    assert.doesNotMatch(text(page), /Passed/, `${l.key}: no pass for a blank`);
+    assert.match(text(page), /Not yet/);
+    assert.match(text(page), l.spec.type === "choice" ? /Pick an answer first|pick an answer first/i : /answer first/i);
+    assert.deepEqual(await store.pendingChanges(), [], "nothing stored");
+    assert.equal(find(page, (n) => n.className && n.className.includes("phone-next")).hidden, true, "no Next");
+  }
+});
+
+test("offline_sign_out_refused", async () => {
+  const refused = [];
+  const refuse = (m) => refused.push(m);
+  let logouts = 0;
+  // No signal: refused before anything is asked of the server.
+  assert.equal(await endSession({ logout: async () => logouts++, refuse, online: () => false }), false);
+  assert.equal(logouts, 0);
+  assert.deepEqual(refused, ["Signing out needs signal."]);
+  assert.equal(SIGN_OUT_NEEDS_SIGNAL, "Signing out needs signal.");
+  // The request never reached the server (status 0): refused too.
+  const unreachable = Object.assign(new Error("offline"), { status: 0 });
+  assert.equal(await endSession({ logout: async () => { throw unreachable; }, refuse, online: () => true }), false);
+  assert.deepEqual(refused, [SIGN_OUT_NEEDS_SIGNAL, SIGN_OUT_NEEDS_SIGNAL]);
+  // The server answered: the session is over either way.
+  assert.equal(await endSession({ logout: async () => { throw Object.assign(new Error("gone"), { status: 401 }); }, refuse, online: () => true }), true);
+  assert.equal(await endSession({ logout: async () => {}, refuse, online: () => true }), true);
+  assert.equal(refused.length, 2);
+});
+
+test("sign_out_waits_for_sync", async () => {
+  // A sync in flight finishes before the logout goes, so A's answers never
+  // go with B's cookie.
+  const order = [];
+  let release;
+  const sync = oneAtATime(async () => {
+    order.push("sync start");
+    await new Promise((r) => (release = r));
+    order.push("sync end");
+  });
+  sync();
+  const ending = endSession({ logout: async () => order.push("logout"), refuse: () => assert.fail("refused"), syncIdle: () => sync.idle(), online: () => true });
+  await settle();
+  assert.deepEqual(order, ["sync start"], "logout waits");
+  release();
+  assert.equal(await ending, true);
+  assert.deepEqual(order, ["sync start", "sync end", "logout"]);
+});
+
+test("sign_in_notice_names_the_same_person", () => {
+  assert.equal(keptAtSignInText(0), null);
+  const named = keptAtSignInText(3, "Sam");
+  assert.match(named, /3 answers waiting to sync, kept on this phone/);
+  assert.match(named, /once Sam signs in here again/);
+  assert.match(keptAtSignInText(1), /once the same person signs in here again/);
+  assert.doesNotMatch(keptAtSignInText(2), /once you're signed in/);
+});
+
+test("storage_remove_sticks", async () => {
+  screen({ standalone: true });
+  const store = createStore(memoryBackend());
+  await store.putCourse(BUNDLE);
+  const synced = [];
+  const ctx = { syncCourses: async (o) => { synced.push(o); await store.putCourse(BUNDLE); return { ok: true, courses: 1, lessons: 2, bytes: 1, waiting: 0, problems: [] }; } };
+  const card = storageCard({ store: async () => store, userId: "u1", ctx });
+  await card.show();
+  assert.doesNotMatch(text(card.el), /Not on this phone/);
+  button(card.el, "Remove from phone").fire("click");
+  await settle();
+  await settle();
+  assert.equal(await store.course("sec"), null);
+  assert.deepEqual(await store.removedCourses(), [{ id: "sec", title: "Security" }], "kept off for later syncs");
+  assert.match(text(card.el), /Not on this phone/);
+  const back = button(card.el, "Put back on phone");
+  assert.ok(back);
+  back.fire("click");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.deepEqual(await store.removedCourses(), []);
+  assert.deepEqual(synced, [{ manual: true }], "put back syncs at once");
+  assert.ok(await store.course("sec"));
+  assert.doesNotMatch(text(card.el), /Not on this phone/);
 });

@@ -13,6 +13,7 @@ export function memoryBackend() {
   const changes = new Map(); // Map keeps first-insert order; set() on an existing key keeps its place
   const courses = new Map();
   const notices = new Map();
+  const removed = new Map();
   const backend = {
     failWrites: false,
     _check() {
@@ -66,6 +67,17 @@ export function memoryBackend() {
     async deleteNotice(id) {
       backend._check();
       notices.delete(id);
+    },
+    async putRemoved(r) {
+      backend._check();
+      removed.set(r.id, structuredClone(r));
+    },
+    async allRemoved() {
+      return structuredClone([...removed.values()]);
+    },
+    async deleteRemoved(id) {
+      backend._check();
+      removed.delete(id);
     },
   };
   return backend;
