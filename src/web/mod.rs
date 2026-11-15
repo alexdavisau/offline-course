@@ -38,7 +38,9 @@ pub use health::APP_MARKER;
 mod insights;
 pub(crate) mod leaderboard;
 mod offline;
-pub use offline::{replay_logged, replay_saved};
+pub use offline::{
+    replay_loaded, replay_logged, replay_saved, MAX_ANSWERS_BYTES, MAX_CHANGES, MAX_GIVEN_BYTES,
+};
 mod prefs;
 #[cfg(feature = "local")]
 mod pty;
@@ -300,11 +302,15 @@ impl AppState {
         let state = Self::open(modules, &data_dir, port, AppRole::Server, None)?;
         let server = ServerState::open(config, hooks)
             .with_context(|| format!("cannot open accounts in {}", data_dir.display()))?;
-        Ok(AppState {
+        let state = AppState {
             work: WorkStore::Db(server.files.clone()),
             server: Some(server),
             ..state
-        })
+        };
+        // Saved offline answers for a version loaded now: a stop between a
+        // course change and its replay left them (fix round 1, M2).
+        replay_loaded(&state);
+        Ok(state)
     }
 
     fn open(

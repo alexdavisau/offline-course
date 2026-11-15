@@ -857,7 +857,7 @@ impl Server {
             received_at: 1_800_000_000,
         };
         let server = self.state.server.as_deref().unwrap();
-        server.offline_saved.save(&saved).unwrap();
+        server.offline_saved.save(&saved, None).unwrap();
         let set = self.state.modules.snapshot();
         let notes = set.modules.iter().find(|m| m.id == "notes").unwrap();
         let lesson = notes.lessons().next().unwrap().key.clone();

@@ -211,16 +211,123 @@ async fn reimport_clears_purge_marker() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn first_import_of_the_version_replays() {
-    // An id this server never had (a `--modules` folder's, say): its
-    // answers are saved, and its first import records them.
-    let env = Env::new();
-    let made = now() - 3600;
-    let results = env.statuses(&env.lee, lee_changes(made)).await;
-    assert_eq!(status_of(&results), ["saved_deleted"; 2], "{results:?}");
-    env.import(&larch("1.0.0", "blue")).await;
-    assert_eq!(env.passes(&env.lee).len(), 2);
+async fn unknown_course_refused_not_saved() {
+    // A course this server never had, and a version the deleted course
+    // never had: refused, so junk never reaches the admin notice.
+    let env = deleted().await;
+    let mut ghost = change("g1", "1.0.0", "colour", json!("blue"), true, now() - 60);
+    ghost["module_id"] = json!("ghost");
+    let results = env
+        .statuses(
+            &env.lee,
+            json!([
+                ghost,
+                change("g2", "5.0.0", "colour", json!("blue"), true, now() - 60)
+            ]),
+        )
+        .await;
+    assert_eq!(status_of(&results), ["refused"; 2], "{results:?}");
+    assert_eq!(results[0]["reason"], "unknown course version");
+    assert_eq!(results[1]["reason"], "unknown course version");
     assert!(notice_rows(&env).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn marker_older_than_activation_is_ignored() {
+    let env = deleted().await;
+    let made = now() - 3600;
+    env.statuses(&env.lee, lee_changes(made)).await;
+    let (status, _) = env.purge(&env.fay, "1.0.0").await;
+    assert_eq!(status, StatusCode::OK);
+    env.import(&larch("1.0.0", "blue")).await;
+    // As if clearing the mark had failed: it is still there, from before
+    // the version came back.
+    let db = rusqlite::Connection::open(env.data.join("progress.db")).unwrap();
+    db.execute(
+        "INSERT INTO offline_purged (module_id, module_version, purged_by, purged_at) \
+         VALUES ('larch', '1.0.0', 'someone', 1)",
+        [],
+    )
+    .unwrap();
+    env.remove().await;
+    let results = env
+        .statuses(
+            &env.kim,
+            json!([change("k1", "1.0.0", "colour", json!("blue"), true, made)]),
+        )
+        .await;
+    assert_eq!(status_of(&results), ["saved_deleted"], "{results:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reimport_without_activating_clears_the_marker() {
+    // Saved at 1.0.0, the course back at 2.0.0, 1.0.0's answers purged;
+    // then 1.0.0 imported again (already kept: nothing to activate).
+    let env = deleted().await;
+    let made = now() - 3600;
+    env.statuses(&env.lee, lee_changes(made)).await;
+    env.import(&larch("2.0.0", "blue")).await;
+    let (status, _) = env.purge(&env.fay, "1.0.0").await;
+    assert_eq!(status, StatusCode::OK);
+    let outcomes = env.import_as(&env.fay, &larch("1.0.0", "blue")).await;
+    assert_eq!(outcomes, [trainer::courses::vet::Outcome::Noop]);
+    env.remove().await;
+    let results = env
+        .statuses(
+            &env.kim,
+            json!([change("k1", "1.0.0", "colour", json!("blue"), true, made)]),
+        )
+        .await;
+    assert_eq!(status_of(&results), ["saved_deleted"], "{results:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn loaded_version_is_never_shown_as_deleted_and_replays_on_start() {
+    let env = Env::new();
+    env.import(&larch("1.0.0", "blue")).await;
+    // A saved answer whose replay never ran (the server stopped first).
+    let saved = trainer::offline::saved::SavedAnswer {
+        change_id: "c1".into(),
+        user_id: env.lee.id.clone(),
+        module_id: "larch".into(),
+        module_version: "1.0.0".into(),
+        lesson_key: "colour".into(),
+        revision: 1,
+        given: json!("blue"),
+        phone_passed: true,
+        at: now() - 3600,
+        received_at: now() - 3000,
+    };
+    env.server().offline_saved.save(&saved, None).unwrap();
+    assert!(
+        notice_rows(&env).await.is_empty(),
+        "1.0.0 is loaded, not deleted"
+    );
+    let env = env.restart();
+    assert_eq!(env.passes(&env.lee).len(), 1);
+    let db = rusqlite::Connection::open(env.data.join("progress.db")).unwrap();
+    let left: i64 = db
+        .query_row("SELECT COUNT(*) FROM offline_saved", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scoped_facilitators_see_only_their_courses() {
+    let env = Env::with_scope(trainer::courses::policy::FacilitatorScope::Own);
+    env.import(&larch("1.0.0", "blue")).await;
+    env.remove().await;
+    env.statuses(&env.lee, lee_changes(now() - 3600)).await;
+    assert_eq!(notice_rows(&env).await.len(), 1, "Fay imported it");
+    let (status, v) = env.notice(&env.gus).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v, json!([]), "Gus may not manage it");
+    let (_, v) = env.notice(&env.ada).await;
+    assert_eq!(
+        v.as_array().unwrap().len(),
+        1,
+        "an admin manages every course"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -242,4 +349,29 @@ async fn roll_back_to_the_saved_version_replays() {
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(env.passes(&env.lee).len(), 2);
     assert!(notice_rows(&env).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_answers_are_audited_when_a_later_one_fails() {
+    let env = deleted().await;
+    let db = rusqlite::Connection::open(env.data.join("progress.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER boom BEFORE INSERT ON offline_saved WHEN NEW.change_id = 'boom' \
+         BEGIN SELECT RAISE(ABORT, 'disk on fire'); END;",
+    )
+    .unwrap();
+    let made = now() - 60;
+    let (status, _) = env
+        .upload(
+            &env.lee,
+            json!([
+                change("c1", "1.0.0", "colour", json!("blue"), true, made),
+                change("boom", "1.0.0", "colour", json!("blue"), true, made),
+            ]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    let lines = env.log_lines("courses: offline answers saved");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains(": 1 from user"), "{}", lines[0]);
 }

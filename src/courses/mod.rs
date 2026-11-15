@@ -939,6 +939,26 @@ impl CourseStore {
         Ok(Some(m))
     }
 
+    /// When `course` at `version` was last committed or made active: the
+    /// later of its `cm_versions.installed_at` and the newest successful
+    /// `activate` or `restore` to it in `cm_log`. `None` with neither. A
+    /// saved answers' permanently deleted mark older than this is stale.
+    pub fn version_since(&self, course: &str, version: &str) -> anyhow::Result<Option<i64>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT MAX(COALESCE((SELECT installed_at FROM cm_versions \
+                                  WHERE course_id = ?1 AND version = ?2), -1), \
+                        COALESCE((SELECT MAX(at) FROM cm_log \
+                                  WHERE course_id = ?1 AND action IN ('activate', 'restore') \
+                                    AND outcome = 'ok' \
+                                    AND json_extract(data_json, '$.to') = ?2), -1))",
+                params![course, version],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|at| (at >= 0).then_some(at))?)
+    }
+
     /// Whether `course` has a `cm_versions` row for `version`.
     pub fn has_version(&self, course: &str, version: &str) -> anyhow::Result<bool> {
         Ok(self

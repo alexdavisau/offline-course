@@ -45,7 +45,7 @@ use crate::offline::saved::{SaveOutcome, SavedAnswer};
 use crate::offline::{offline_solution, offline_spec, phone_tier, PhoneTier};
 use crate::progress::{done_keys, event_owner, events_in, insert_event, Event, EventKind, Learner};
 use crate::validate::run_in_with;
-use crate::work_store::{Draft, DraftContent};
+use crate::work_store::DraftContent;
 
 type ApiResult = Result<axum::response::Response, ApiError>;
 
@@ -54,7 +54,10 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/offline/courses", get(courses))
         .route("/api/offline/courses/{id}", get(course))
-        .route("/api/offline/answers", post(answers))
+        .route(
+            "/api/offline/answers",
+            post(answers).layer(axum::extract::DefaultBodyLimit::max(MAX_ANSWERS_BYTES)),
+        )
 }
 
 /// `{"courses": [{id, version, title, bytes, lessons}]}`: the visible
@@ -245,12 +248,22 @@ fn assets_in(text: &str, module_id: &str, out: &mut BTreeSet<String>) {
 
 // ---------- the answers upload ----------
 
-/// The most changes one upload takes; the phone sends more in batches.
-pub const MAX_CHANGES: usize = 500;
+/// The phone's batch budget (Task 9's sync batches against these): at
+/// most [`MAX_CHANGES`] changes and [`MAX_ANSWERS_BYTES`] of request body
+/// per upload, each change's answer at most [`MAX_GIVEN_BYTES`]. A full
+/// batch of the largest answers fits the byte budget even with every
+/// character JSON-escaped, so a phone batching by count alone never hits
+/// 413; one batching by bytes sends more small answers at once.
+pub const MAX_CHANGES: usize = 100;
+/// The largest upload body, as a sync push's (`MAX_PUSH_BYTES`): 413 over it.
+pub const MAX_ANSWERS_BYTES: usize = 16 * 1024 * 1024;
+/// The most text one change's answer holds, all boxes together.
+pub const MAX_GIVEN_BYTES: usize = 16 * 1024;
 /// The longest change id: the phone's own unique id for one answer.
 const MAX_CHANGE_ID: usize = 128;
-/// The most text one change's answer holds, all boxes together.
-const MAX_GIVEN_BYTES: usize = 64 * 1024;
+// A full batch of the largest answers fits the body limit, every
+// character JSON-escaped (`\u00XX`, six bytes) plus each change's fields.
+const _: () = assert!(MAX_CHANGES * (6 * MAX_GIVEN_BYTES + 1024) <= MAX_ANSWERS_BYTES);
 /// The most boxes one change holds.
 const MAX_GIVEN_ITEMS: usize = 100;
 /// A phone clock before this (2020-01-01) is wrong: the answer is
@@ -352,6 +365,9 @@ impl Status {
 
 /// Why a change id isn't this person's to use.
 const TAKEN: &str = "This change id belongs to someone else's answer";
+/// Why an answer for a course version this server never had is refused
+/// (fix round 1, ruling (a)): so junk never reaches the admin notice.
+const UNKNOWN_VERSION: &str = "unknown course version";
 
 /// `POST /api/offline/answers` with `{changes: [{change_id, module_id,
 /// module_version, lesson_key, revision, given, phone_passed, at}]}`:
@@ -361,7 +377,8 @@ const TAKEN: &str = "This change id belongs to someone else's answer";
 /// `discarded` (that version was permanently deleted) or `refused` (with
 /// the reason; the phone keeps it and shows it). A store failure is a 500
 /// for the whole upload: what was recorded before it is recorded once
-/// when the phone sends them all again.
+/// when the phone sends them all again, and the answers saved before it
+/// are still audited.
 async fn answers(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -381,6 +398,7 @@ async fn answers(
         let mut versions = Versions::default();
         let mut saved: HashMap<(String, String), usize> = HashMap::new();
         let mut results = Vec::with_capacity(body.changes.len());
+        let mut failed = None;
         for raw in body.changes {
             let id = raw
                 .get("change_id")
@@ -388,19 +406,28 @@ async fn answers(
                 .map(str::to_string);
             let status = match parse_change(raw) {
                 Err(why) => Status::Refused(why),
-                Ok(c) => {
-                    let status = take(&state, &who.id, &c, &mut versions).map_err(internal)?;
-                    if let Status::SavedDeleted { new: true } = &status {
-                        *saved
-                            .entry((c.module_id.clone(), c.module_version.clone()))
-                            .or_default() += 1;
+                Ok(c) => match take(&state, &who.id, &c, &mut versions) {
+                    Ok(status) => {
+                        if let Status::SavedDeleted { new: true } = &status {
+                            *saved
+                                .entry((c.module_id.clone(), c.module_version.clone()))
+                                .or_default() += 1;
+                        }
+                        status
                     }
-                    status
-                }
+                    Err(e) => {
+                        failed = Some(e);
+                        break;
+                    }
+                },
             };
             results.push(status.json(id.as_deref(), game));
         }
+        // Before any failure is answered: those rows are kept.
         after_saving(&state, &who.id, saved);
+        if let Some(e) = failed {
+            return Err(internal(e));
+        }
         Ok(Json(json!({ "results": results })).into_response())
     })
     .await
@@ -417,13 +444,7 @@ fn after_saving(state: &AppState, user_id: &str, saved: HashMap<(String, String)
         (server.log)(format!(
             "courses: offline answers saved for {id:?} {version}: {n} from user {user_id}"
         ));
-        let loaded = state
-            .modules
-            .snapshot()
-            .modules
-            .iter()
-            .any(|m| m.id == id && m.version == version);
-        if loaded {
+        if is_loaded(state, &id, &version) {
             replay_logged(state, &id, &version);
         }
     }
@@ -512,14 +533,20 @@ fn take(
     versions: &mut Versions,
 ) -> anyhow::Result<Status> {
     // Recorded before, perhaps before its course was deleted.
-    match state.store.write(|conn| event_owner(conn, &c.change_id))? {
-        Some(owner) if owner == learner_id => return Ok(Status::Duplicate),
+    let sent_before = match state.store.write(|conn| event_owner(conn, &c.change_id))? {
+        Some(owner) if owner == learner_id => true,
         Some(_) => return Ok(Status::Refused(TAKEN.into())),
-        None => {}
-    }
+        None => false,
+    };
     let set = state.modules.snapshot();
     // Whoever may see it now: an answer made while they could is theirs.
     let Some(loaded) = set.modules.iter().find(|m| m.id == c.module_id) else {
+        if sent_before {
+            return Ok(Status::Duplicate);
+        }
+        if !version_known(state, &c.module_id, &c.module_version)? {
+            return Ok(Status::Refused(UNKNOWN_VERSION.into()));
+        }
         return save_deleted(state, learner_id, c);
     };
     let when = phone_time(state, c.at);
@@ -530,20 +557,47 @@ fn take(
         kept = versions.get(state, &c.module_id, &c.module_version);
         kept.as_deref()
     };
-    match at_version {
-        Some(m) => {
-            let Some(l) = m.lesson(&c.lesson_key) else {
-                return Ok(Status::Refused(format!(
-                    "{} {} has no lesson {}",
-                    c.module_id, c.module_version, c.lesson_key
-                )));
-            };
-            record_checked(state, learner_id, m, l, &c.change_id, &c.given, when)
+    let status = match at_version {
+        Some(m) => match m.lesson(&c.lesson_key) {
+            Some(l) => record_checked(state, learner_id, m, l, &c.change_id, &c.given, when)?,
+            None => Status::Refused(format!(
+                "{} {} has no lesson {}",
+                c.module_id, c.module_version, c.lesson_key
+            )),
+        },
+        None if sent_before => Status::Duplicate,
+        // Ruling (a): only a version this server had (or any version of a
+        // `--modules` course, which keeps none).
+        None if !version_known(state, &c.module_id, &c.module_version)? => {
+            Status::Refused(UNKNOWN_VERSION.into())
         }
         // Claude's call (design section 3.6): the course is here but not
         // that version, so the phone's own verdict is recorded for it.
-        None => record_phone_verdict(state, learner_id, c, when),
+        None => record_phone_verdict(state, learner_id, c, when)?,
+    };
+    // A change recorded before is never refused afterwards.
+    Ok(match status {
+        Status::Refused(_) if sent_before => Status::Duplicate,
+        s => s,
+    })
+}
+
+/// Whether `id` at `version` is a course version this server had: a
+/// `cm_versions` row (installed, kept or not, the course removed or not),
+/// or any version of a course its `--modules` folder claims, which keeps
+/// no versions.
+fn version_known(state: &AppState, id: &str, version: &str) -> anyhow::Result<bool> {
+    if let Some(store) = swap::course_store(state) {
+        if store.has_version(id, version)? {
+            return Ok(true);
+        }
     }
+    Ok(match state.modules.source() {
+        Some(super::LibrarySource::Server { modules_dir, .. }) => {
+            crate::module::bundled_ids(modules_dir.as_deref()).contains(id)
+        }
+        _ => false,
+    })
 }
 
 /// When a change happened: the phone's time, unless the phone's clock is
@@ -634,28 +688,34 @@ fn record_checked(
     let written = write_once(state, learner_id, &attempt, pass.as_ref(), |history| {
         game::xp_for_new_pass(history, m, l)
     })?;
-    let xp = match written {
-        Ok(Some(xp)) => xp,
-        Ok(None) => return Ok(Status::Duplicate),
+    let status = match written {
+        Ok(Some(xp)) => Status::Recorded {
+            passed: outcome.passed,
+            xp: Some(xp),
+        },
+        // Saved again below: the first time may have stopped between the
+        // events and the draft (M4).
+        Ok(None) => Status::Duplicate,
         Err(refused) => return Ok(refused),
     };
-    let draft = Draft {
-        base_seq: None,
-        content: draft,
-    };
-    if let Err(e) = state.work.save_draft(learner_id, m, l, &draft) {
+    // Ruling (b): the boxes replace the draft only when they were made at
+    // or after its last change, and carry that time.
+    match state
+        .work
+        .save_draft_made_at(learner_id, m, l, &draft, when, &state.device_id)
+    {
+        Ok(_) => {}
         // The pass stands; only the boxes shown next time are missing.
-        if let Some(server) = state.server.as_deref() {
-            (server.log)(format!(
-                "offline: the answer to {} {} {} wasn't kept as a draft: {e}",
-                m.id, m.version, l.key
-            ));
+        Err(e) => {
+            if let Some(server) = state.server.as_deref() {
+                (server.log)(format!(
+                    "offline: the answer to {} {} {} wasn't kept as a draft: {e}",
+                    m.id, m.version, l.key
+                ));
+            }
         }
     }
-    Ok(Status::Recorded {
-        passed: outcome.passed,
-        xp: Some(xp),
-    })
+    Ok(status)
 }
 
 /// Records the phone's own verdict on `c`, whose version this server
@@ -762,7 +822,13 @@ fn save_deleted(state: &AppState, learner_id: &str, c: &Change) -> anyhow::Resul
         at: phone_time(state, c.at),
         received_at: event_time(state),
     };
-    Ok(match server.offline_saved.save(&row)? {
+    // A mark from before this version was last installed or activated
+    // is stale (fix round 1, I1): it never discards.
+    let since = match swap::course_store(state) {
+        Some(store) => store.version_since(&c.module_id, &c.module_version)?,
+        None => None,
+    };
+    Ok(match server.offline_saved.save(&row, since)? {
         SaveOutcome::New => Status::SavedDeleted { new: true },
         SaveOutcome::Already => Status::SavedDeleted { new: false },
         SaveOutcome::Discarded => Status::Discarded,
@@ -776,20 +842,29 @@ fn save_deleted(state: &AppState, learner_id: &str, c: &Change) -> anyhow::Resul
 /// 3.6), called once that version is imported again or activated: each
 /// is checked against it and recorded as a pass as normal, at the time it
 /// was made, then deleted. The version's permanently deleted mark goes
-/// first. An answer that can't be recorded stays saved, and is logged.
-/// How many were recorded (not counting ones already recorded).
+/// first, under the store's mark hold, so a purge can't interleave. An
+/// answer that can't be recorded stays saved and is logged; one failing
+/// never stops the rest (M2). How many were recorded (not counting ones
+/// already recorded); the first failure, after all were tried.
 pub fn replay_saved(state: &AppState, module_id: &str, version: &str) -> anyhow::Result<usize> {
     let Some(server) = state.server.as_deref() else {
         return Ok(0);
     };
-    if server.offline_saved.clear_purge(module_id, version)? {
-        (server.log)(format!(
+    let saved = &server.offline_saved;
+    let hold = saved.hold_marks();
+    let mut first_error: Option<anyhow::Error> = None;
+    match saved.clear_purge(&hold, module_id, version) {
+        Ok(true) => (server.log)(format!(
             "courses: {module_id:?} {version} was imported again, so its offline answers are kept again"
-        ));
+        )),
+        Ok(false) => {}
+        // Not swallowed: returned below. The mark is older than this
+        // import, so it discards nothing meanwhile (I1).
+        Err(e) => first_error = Some(e.context("the permanently deleted mark wasn't cleared")),
     }
-    let rows = server.offline_saved.answers_for(module_id, version)?;
+    let rows = saved.answers_for(module_id, version)?;
     if rows.is_empty() {
-        return Ok(0);
+        return first_error.map_or(Ok(0), Err);
     }
     let loaded = {
         let set = state.modules.snapshot();
@@ -800,7 +875,7 @@ pub fn replay_saved(state: &AppState, module_id: &str, version: &str) -> anyhow:
             .map(Arc::new)
     };
     let Some(m) = loaded.or_else(|| kept_version(state, module_id, version)) else {
-        return Ok(0);
+        return first_error.map_or(Ok(0), Err);
     };
     let (mut recorded, mut kept) = (0, 0);
     for row in rows {
@@ -809,40 +884,91 @@ pub fn replay_saved(state: &AppState, module_id: &str, version: &str) -> anyhow:
             serde_json::from_value::<Given>(row.given.clone()),
         ) {
             (Some(l), Ok(given)) => {
-                record_checked(state, &row.user_id, &m, l, &row.change_id, &given, row.at)?
+                record_checked(state, &row.user_id, &m, l, &row.change_id, &given, row.at)
             }
-            (None, _) => Status::Refused(format!("no lesson {}", row.lesson_key)),
-            (_, Err(e)) => Status::Refused(format!("the saved answer doesn't read: {e}")),
+            (None, _) => Ok(Status::Refused(format!("no lesson {}", row.lesson_key))),
+            (_, Err(e)) => Ok(Status::Refused(format!(
+                "the saved answer doesn't read: {e}"
+            ))),
         };
-        match status {
-            Status::Recorded { .. } => {
+        let done = match status {
+            Ok(Status::Recorded { .. }) => {
                 recorded += 1;
-                server.offline_saved.forget(&row.change_id)?;
+                true
             }
-            Status::Duplicate => server.offline_saved.forget(&row.change_id)?,
-            other => {
+            Ok(Status::Duplicate) => true,
+            Ok(other) => {
                 kept += 1;
                 (server.log)(format!(
                     "courses: the offline answer {} for {module_id:?} {version} stays saved: {other:?}",
                     row.change_id
                 ));
+                false
+            }
+            Err(e) => {
+                kept += 1;
+                (server.log)(format!(
+                    "courses: the offline answer {} for {module_id:?} {version} stays saved: {e:#}",
+                    row.change_id
+                ));
+                first_error.get_or_insert(e);
+                false
+            }
+        };
+        if done {
+            if let Err(e) = saved.forget(&row.change_id) {
+                first_error.get_or_insert(e);
             }
         }
     }
+    drop(hold);
     (server.log)(format!(
         "courses: offline answers recorded for {module_id:?} {version}: {recorded} ({kept} still saved)"
     ));
-    Ok(recorded)
+    first_error.map_or(Ok(recorded), Err)
 }
 
 /// [`replay_saved`], logging a failure: a course change has already
-/// committed, so the answers wait for the next import or activation.
+/// committed, so the answers wait for the next import, activation or
+/// start.
 pub fn replay_logged(state: &AppState, module_id: &str, version: &str) {
     if let Err(e) = replay_saved(state, module_id, version) {
         if let Some(server) = state.server.as_deref() {
             (server.log)(format!(
-                "courses: the offline answers for {module_id:?} {version} weren't recorded: {e:#}"
+                "courses: the offline answers for {module_id:?} {version} weren't all recorded: {e:#}"
             ));
         }
     }
+}
+
+/// On start (M2): records the saved answers for every version that is
+/// loaded, which a stop between a course change and its replay left.
+pub fn replay_loaded(state: &AppState) {
+    let Some(server) = state.server.as_deref() else {
+        return;
+    };
+    let rows = match server.offline_saved.summary() {
+        Ok(rows) => rows,
+        Err(e) => {
+            (server.log)(format!(
+                "courses: the saved offline answers couldn't be read: {e:#}"
+            ));
+            return;
+        }
+    };
+    for r in rows {
+        if is_loaded(state, &r.module_id, &r.module_version) {
+            replay_logged(state, &r.module_id, &r.module_version);
+        }
+    }
+}
+
+/// Whether the library loads `id` at `version` now.
+pub(super) fn is_loaded(state: &AppState, id: &str, version: &str) -> bool {
+    state
+        .modules
+        .snapshot()
+        .modules
+        .iter()
+        .any(|m| m.id == id && m.version == version)
 }

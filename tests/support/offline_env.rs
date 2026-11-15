@@ -5,6 +5,7 @@
 //! `two`).
 #![allow(dead_code)]
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
@@ -15,6 +16,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use trainer::accounts::{SystemClock, User, UserRole};
+use trainer::courses::policy::FacilitatorScope;
 use trainer::courses::vet::JobState;
 use trainer::courses::CourseStore;
 use trainer::progress::{Event, EventKind};
@@ -62,7 +64,9 @@ pub fn larch(version: &str, colour: &str) -> Files {
 }
 
 pub struct Env {
-    _tmp: tempfile::TempDir,
+    tmp: tempfile::TempDir,
+    pub data: PathBuf,
+    scope: FacilitatorScope,
     pub store: Arc<CourseStore>,
     pub state: AppState,
     pub app: Router,
@@ -72,43 +76,99 @@ pub struct Env {
     pub lee: User,
     pub kim: User,
     pub ada: User,
+    /// A second facilitator.
+    pub gus: User,
+}
+
+/// A bundled course (`--modules`): `fir` 1.0.0, one answer lesson.
+fn fir(modules: &Path) {
+    let ch = modules.join("fir/01-ch/01-say");
+    std::fs::create_dir_all(&ch).unwrap();
+    std::fs::write(
+        modules.join("fir/module.toml"),
+        "id = \"fir\"\nversion = \"1.0.0\"\ntitle = \"Fir\"\nkind = \"tech\"\nsummary = \"s\"\n",
+    )
+    .unwrap();
+    std::fs::write(modules.join("fir/01-ch/_chapter.md"), "# Ch\n").unwrap();
+    std::fs::write(
+        ch.join("lesson.md"),
+        "+++\nkey = \"say\"\nwork_area = \"answer\"\nproject = true\n\n[check]\ntype = \"answer\"\nexpected = \"red\"\n+++\n\
+         # Say\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nChecked.\n",
+    )
+    .unwrap();
+}
+
+struct Started {
+    store: Arc<CourseStore>,
+    state: AppState,
+    app: Router,
+    log: Arc<Mutex<Vec<String>>>,
+}
+
+fn start(tmp: &Path, scope: FacilitatorScope) -> Started {
+    let data = tmp.join("data");
+    let modules = tmp.join("modules");
+    std::fs::create_dir_all(&data).unwrap();
+    let modules_dir = modules.is_dir().then_some(modules);
+    let store =
+        Arc::new(CourseStore::open(&data.join("progress.db"), Arc::new(SystemClock)).unwrap());
+    let (shared, errors) = SharedModules::library(LibrarySource::Server {
+        modules_dir: modules_dir.clone(),
+        data_dir: data.clone(),
+        courses: store.clone(),
+    });
+    assert!(shared.snapshot().load_errors.is_empty(), "{errors:?}");
+    let config = ServerConfig {
+        bind: "0.0.0.0:8747".parse().unwrap(),
+        public_origins: vec![ORIGIN.parse().unwrap()],
+        trusted_proxies: Vec::new(),
+        cookie_secure: Default::default(),
+        data_dir: data,
+        modules_dir,
+        facilitator_course_scope: scope,
+        update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
+        downloads_dir: None,
+    };
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = log.clone();
+    let hooks = ServerHooks {
+        clock: Arc::new(SystemClock),
+        log: Arc::new(move |line| sink.lock().unwrap().push(line)),
+        ..ServerHooks::default()
+    };
+    let state = AppState::server_with(Arc::new(shared), config, hooks).unwrap();
+    let peer: std::net::SocketAddr = "192.168.1.50:50000".parse().unwrap();
+    let app = app(state.clone()).layer(MockConnectInfo(peer));
+    Started {
+        store,
+        state,
+        app,
+        log,
+    }
 }
 
 impl Env {
     pub fn new() -> Self {
+        Self::build(FacilitatorScope::default(), false)
+    }
+
+    /// With `--facilitator-course-scope`.
+    pub fn with_scope(scope: FacilitatorScope) -> Self {
+        Self::build(scope, false)
+    }
+
+    /// With a `--modules` folder holding `fir`.
+    pub fn with_bundled() -> Self {
+        Self::build(FacilitatorScope::default(), true)
+    }
+
+    fn build(scope: FacilitatorScope, bundled: bool) -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let data = tmp.path().join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let store =
-            Arc::new(CourseStore::open(&data.join("progress.db"), Arc::new(SystemClock)).unwrap());
-        let (shared, errors) = SharedModules::library(LibrarySource::Server {
-            modules_dir: None,
-            data_dir: data.clone(),
-            courses: store.clone(),
-        });
-        assert!(shared.snapshot().load_errors.is_empty(), "{errors:?}");
-        let config = ServerConfig {
-            bind: "0.0.0.0:8747".parse().unwrap(),
-            public_origins: vec![ORIGIN.parse().unwrap()],
-            trusted_proxies: Vec::new(),
-            cookie_secure: Default::default(),
-            data_dir: data,
-            modules_dir: None,
-            facilitator_course_scope: Default::default(),
-            update_check_hours: trainer::server::DEFAULT_UPDATE_CHECK_HOURS,
-            downloads_dir: None,
-        };
-        let log = Arc::new(Mutex::new(Vec::<String>::new()));
-        let sink = log.clone();
-        let hooks = ServerHooks {
-            clock: Arc::new(SystemClock),
-            log: Arc::new(move |line| sink.lock().unwrap().push(line)),
-            ..ServerHooks::default()
-        };
-        let state = AppState::server_with(Arc::new(shared), config, hooks).unwrap();
-        let peer: std::net::SocketAddr = "192.168.1.50:50000".parse().unwrap();
-        let app = app(state.clone()).layer(MockConnectInfo(peer));
-        let server = state.server.clone().unwrap();
+        if bundled {
+            fir(&tmp.path().join("modules"));
+        }
+        let s = start(tmp.path(), scope);
+        let server = s.state.server.clone().unwrap();
         let user = |name: &str, roles: &[UserRole]| {
             server
                 .accounts
@@ -120,11 +180,26 @@ impl Env {
             lee: user("lee", &[UserRole::Learner]),
             kim: user("kim", &[UserRole::Learner]),
             ada: user("ada", &[UserRole::Admin]),
-            _tmp: tmp,
-            store,
-            state,
-            app,
-            log,
+            gus: user("gus", &[UserRole::Learner, UserRole::Facilitator]),
+            data: tmp.path().join("data"),
+            tmp,
+            scope,
+            store: s.store,
+            state: s.state,
+            app: s.app,
+            log: s.log,
+        }
+    }
+
+    /// The server started again on the same data, as after a restart.
+    pub fn restart(self) -> Self {
+        let s = start(self.tmp.path(), self.scope);
+        Env {
+            store: s.store,
+            state: s.state,
+            app: s.app,
+            log: s.log,
+            ..self
         }
     }
 
@@ -185,16 +260,26 @@ impl Env {
         )
     }
 
-    /// Imports `files` as Fay and waits for the job to finish.
+    /// Imports `files` as Fay and waits for the job to finish: each
+    /// course installed (loaded).
     pub async fn import(&self, files: &Files) {
+        for o in self.import_as(&self.fay, files).await {
+            assert!(
+                matches!(o, trainer::courses::vet::Outcome::Installed),
+                "{o:?}"
+            );
+        }
+    }
+
+    /// Imports `files` as `user`: each course's outcome.
+    pub async fn import_as(
+        &self,
+        user: &User,
+        files: &Files,
+    ) -> Vec<trainer::courses::vet::Outcome> {
         let body = Some(("application/zip", zip_course("larch/", files)));
         let (status, bytes) = self
-            .call(
-                Method::POST,
-                "/api/manage/courses/upload",
-                Some(&self.fay),
-                body,
-            )
+            .call(Method::POST, "/api/manage/courses/upload", Some(user), body)
             .await;
         let v: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(status, StatusCode::ACCEPTED, "{v}");
@@ -205,12 +290,7 @@ impl Env {
             .await
             .unwrap();
         assert_eq!(job.state, JobState::Done, "{job:#?}");
-        for c in &job.report.courses {
-            assert!(
-                matches!(c.outcome, trainer::courses::vet::Outcome::Installed),
-                "{job:#?}"
-            );
-        }
+        job.report.courses.iter().map(|c| c.outcome).collect()
     }
 
     /// Removes `larch` as Fay.

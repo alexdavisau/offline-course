@@ -80,6 +80,9 @@ pub struct SavedSummary {
 
 pub struct SavedStore {
     conn: Mutex<Connection>,
+    /// Serialises the permanently deleted marks (fix round 1, I1): a purge
+    /// and an import's clear-and-replay never interleave.
+    marks: Mutex<()>,
 }
 
 impl std::fmt::Debug for SavedStore {
@@ -95,6 +98,7 @@ impl SavedStore {
         crate::db::create_schema(&mut conn, SCHEMA)?;
         Ok(SavedStore {
             conn: Mutex::new(conn),
+            marks: Mutex::new(()),
         })
     }
 
@@ -102,14 +106,27 @@ impl SavedStore {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Holds the marks: [`purge`](Self::purge) and
+    /// [`clear_purge`](Self::clear_purge) need it, so a purge and an
+    /// import's clear and replay (or the purge route's "is it loaded"
+    /// check and its purge) happen one after the other.
+    pub fn hold_marks(&self) -> MarksHold<'_> {
+        MarksHold {
+            _guard: self.marks.lock().unwrap_or_else(|e| e.into_inner()),
+        }
+    }
+
     /// Keeps `a` unless its version is marked permanently deleted, in one
     /// IMMEDIATE transaction, so a purge can never land between the check
-    /// and the write.
-    pub fn save(&self, a: &SavedAnswer) -> anyhow::Result<SaveOutcome> {
+    /// and the write. `since` is when that version was last installed or
+    /// activated: a mark from before then is stale and discards nothing.
+    pub fn save(&self, a: &SavedAnswer, since: Option<i64>) -> anyhow::Result<SaveOutcome> {
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if purged(&tx, &a.module_id, &a.module_version)? {
-            return Ok(SaveOutcome::Discarded);
+        if let Some(at) = purged_at(&tx, &a.module_id, &a.module_version)? {
+            if since.is_none_or(|s| at >= s) {
+                return Ok(SaveOutcome::Discarded);
+            }
         }
         let owner: Option<String> = tx
             .query_row(
@@ -210,6 +227,7 @@ impl SavedStore {
     /// nothing is marked.
     pub fn purge(
         &self,
+        _hold: &MarksHold<'_>,
         module_id: &str,
         version: &str,
         by: &str,
@@ -235,12 +253,17 @@ impl SavedStore {
 
     /// Whether `module_id` at `version` is marked permanently deleted.
     pub fn is_purged(&self, module_id: &str, version: &str) -> anyhow::Result<bool> {
-        Ok(purged(&self.conn(), module_id, version)?)
+        Ok(purged_at(&self.conn(), module_id, version)?.is_some())
     }
 
     /// Removes the permanently deleted mark (that version was imported
     /// again): `true` when there was one.
-    pub fn clear_purge(&self, module_id: &str, version: &str) -> anyhow::Result<bool> {
+    pub fn clear_purge(
+        &self,
+        _hold: &MarksHold<'_>,
+        module_id: &str,
+        version: &str,
+    ) -> anyhow::Result<bool> {
         let n = self.conn().execute(
             "DELETE FROM offline_purged WHERE module_id = ?1 AND module_version = ?2",
             params![module_id, version],
@@ -249,15 +272,19 @@ impl SavedStore {
     }
 }
 
-fn purged(conn: &Connection, module_id: &str, version: &str) -> rusqlite::Result<bool> {
-    Ok(conn
-        .query_row(
-            "SELECT 1 FROM offline_purged WHERE module_id = ?1 AND module_version = ?2",
-            params![module_id, version],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some())
+/// Proof the marks are held: see [`SavedStore::hold_marks`].
+pub struct MarksHold<'a> {
+    _guard: std::sync::MutexGuard<'a, ()>,
+}
+
+/// When `module_id` at `version` was marked permanently deleted, if it is.
+fn purged_at(conn: &Connection, module_id: &str, version: &str) -> rusqlite::Result<Option<i64>> {
+    conn.query_row(
+        "SELECT purged_at FROM offline_purged WHERE module_id = ?1 AND module_version = ?2",
+        params![module_id, version],
+        |r| r.get(0),
+    )
+    .optional()
 }
 
 #[cfg(test)]
@@ -284,13 +311,22 @@ mod tests {
     fn saves_once_and_purges_for_good() {
         let dir = tempfile::tempdir().unwrap();
         let s = SavedStore::open(&dir.path().join("progress.db")).unwrap();
-        assert_eq!(s.save(&answer("c1", "u1", 10)).unwrap(), SaveOutcome::New);
         assert_eq!(
-            s.save(&answer("c1", "u1", 10)).unwrap(),
+            s.save(&answer("c1", "u1", 10), None).unwrap(),
+            SaveOutcome::New
+        );
+        assert_eq!(
+            s.save(&answer("c1", "u1", 10), None).unwrap(),
             SaveOutcome::Already
         );
-        assert_eq!(s.save(&answer("c1", "u2", 10)).unwrap(), SaveOutcome::Taken);
-        assert_eq!(s.save(&answer("c2", "u2", 30)).unwrap(), SaveOutcome::New);
+        assert_eq!(
+            s.save(&answer("c1", "u2", 10), None).unwrap(),
+            SaveOutcome::Taken
+        );
+        assert_eq!(
+            s.save(&answer("c2", "u2", 30), None).unwrap(),
+            SaveOutcome::New
+        );
         assert_eq!(
             s.answers_for("larch", "1.0.0").unwrap()[0],
             answer("c1", "u1", 10)
@@ -306,17 +342,28 @@ mod tests {
                 last: 30,
             }]
         );
-        assert_eq!(s.purge("larch", "2.0.0", "admin", 50).unwrap(), 0);
+        assert_eq!(
+            s.purge(&s.hold_marks(), "larch", "2.0.0", "admin", 50)
+                .unwrap(),
+            0
+        );
         assert!(!s.is_purged("larch", "2.0.0").unwrap());
-        assert_eq!(s.purge("larch", "1.0.0", "admin", 50).unwrap(), 2);
+        assert_eq!(
+            s.purge(&s.hold_marks(), "larch", "1.0.0", "admin", 50)
+                .unwrap(),
+            2
+        );
         assert!(s.is_purged("larch", "1.0.0").unwrap());
         assert!(s.summary().unwrap().is_empty());
         assert_eq!(
-            s.save(&answer("c3", "u1", 60)).unwrap(),
+            s.save(&answer("c3", "u1", 60), None).unwrap(),
             SaveOutcome::Discarded
         );
-        assert!(s.clear_purge("larch", "1.0.0").unwrap());
-        assert_eq!(s.save(&answer("c3", "u1", 60)).unwrap(), SaveOutcome::New);
+        assert!(s.clear_purge(&s.hold_marks(), "larch", "1.0.0").unwrap());
+        assert_eq!(
+            s.save(&answer("c3", "u1", 60), None).unwrap(),
+            SaveOutcome::New
+        );
         s.forget("c3").unwrap();
         assert!(s.answers_for("larch", "1.0.0").unwrap().is_empty());
     }

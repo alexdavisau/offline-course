@@ -1139,7 +1139,7 @@ async fn every_course_mutation_logged() {
                 at: 1_800_000_000,
                 received_at: 1_800_000_000,
             };
-            env.server().offline_saved.save(&saved).unwrap();
+            env.server().offline_saved.save(&saved, None).unwrap();
         }
         let rows_before = env.rows().len();
         let lines_before = env.lines().len();

@@ -173,26 +173,194 @@ async fn offline_upload_server_verdict_wins() {
 #[tokio::test(flavor = "multi_thread")]
 async fn offline_upload_version_gone_uses_phone_verdict() {
     let env = two_versions().await;
-    // 0.9.0 was never kept here; the course still is.
+    // 1.0.0 was installed here, but its folder is gone; the course is still loaded.
+    std::fs::remove_dir_all(env.data.join("courses/larch/1.0.0")).unwrap();
     let results = env
         .statuses(
             &env.lee,
             json!([
-                change("c1", "0.9.0", "colour", json!("whatever"), true, now() - 60),
-                change("c2", "0.9.0", "boxes", json!(["x", "y"]), false, now() - 50),
+                change("c1", "1.0.0", "colour", json!("whatever"), true, now() - 60),
+                change("c2", "1.0.0", "boxes", json!(["x", "y"]), false, now() - 50),
             ]),
         )
         .await;
     assert_eq!(status_of(&results), ["recorded", "recorded"], "{results:?}");
     let events = env.events(&env.lee);
     let attempt = events.iter().find(|e| e.event_id == "c1").unwrap();
-    assert_eq!(attempt.module_version, "0.9.0");
+    assert_eq!(attempt.module_version, "1.0.0");
     assert_eq!(attempt.detail["passed"], true);
     assert_eq!(attempt.detail["phone_verdict"], true);
     let pass = events.iter().find(|e| e.event_id == "c1:passed").unwrap();
-    assert_eq!(pass.module_version, "0.9.0");
+    assert_eq!(pass.module_version, "1.0.0");
     assert_eq!(pass.lesson_id, "larch/colour");
     assert!(events.iter().all(|e| e.event_id != "c2:passed"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_unknown_version_refused() {
+    let env = two_versions().await;
+    // 0.9.0 was never installed here: nobody's phone had it from us.
+    let results = env
+        .statuses(
+            &env.lee,
+            json!([change(
+                "c1",
+                "0.9.0",
+                "colour",
+                json!("blue"),
+                true,
+                now() - 60
+            )]),
+        )
+        .await;
+    assert_eq!(status_of(&results), ["refused"], "{results:?}");
+    assert_eq!(results[0]["reason"], "unknown course version");
+    assert!(env.events(&env.lee).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_bundled_course_other_version_uses_phone_verdict() {
+    // A `--modules` course has no kept versions: another version of it
+    // is taken on the phone's word.
+    let env = Env::with_bundled();
+    let c = json!({
+        "change_id": "f1", "module_id": "fir", "module_version": "0.5.0",
+        "lesson_key": "say", "revision": 1, "given": "red", "phone_passed": true,
+        "at": now() - 60,
+    });
+    let results = env.statuses(&env.lee, json!([c])).await;
+    assert_eq!(status_of(&results), ["recorded"], "{results:?}");
+    let pass = env.passes(&env.lee);
+    assert_eq!(pass.len(), 1);
+    assert_eq!(pass[0].module_version, "0.5.0");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_keeps_a_newer_draft() {
+    let env = two_versions().await;
+    // Typed on the laptop after the phone's answer was made.
+    let (status, v) = env
+        .json(
+            Method::PUT,
+            "/api/lessons/larch/boxes/answers",
+            Some(&env.lee),
+            Some(json!({"answers": ["laptop", "typing"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let read = || async {
+        let (_, v) = env
+            .json(
+                Method::GET,
+                "/api/lessons/larch/boxes/answers",
+                Some(&env.lee),
+                None,
+            )
+            .await;
+        v["answers"].clone()
+    };
+    let results = env
+        .statuses(
+            &env.lee,
+            json!([change(
+                "c1",
+                "2.0.0",
+                "boxes",
+                json!(["one", "two"]),
+                true,
+                now() - 3600
+            )]),
+        )
+        .await;
+    assert_eq!(status_of(&results), ["recorded"], "{results:?}");
+    assert_eq!(
+        env.passes(&env.lee).len(),
+        1,
+        "the pass is recorded either way"
+    );
+    assert_eq!(
+        read().await,
+        json!(["laptop", "typing"]),
+        "the newer draft stays"
+    );
+    // An answer made after the typing replaces it.
+    let results = env
+        .statuses(
+            &env.lee,
+            json!([change(
+                "c2",
+                "2.0.0",
+                "boxes",
+                json!(["one", "later"]),
+                false,
+                now() + 60
+            )]),
+        )
+        .await;
+    assert_eq!(status_of(&results), ["recorded"], "{results:?}");
+    assert_eq!(read().await, json!(["one", "later"]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_duplicate_saves_the_boxes() {
+    // The events were committed but the draft never saved (the server
+    // stopped in between): sending it again saves the boxes.
+    let env = two_versions().await;
+    let made = now() - 60;
+    let body = json!([change(
+        "c1",
+        "2.0.0",
+        "boxes",
+        json!(["one", "two"]),
+        true,
+        made
+    )]);
+    env.statuses(&env.lee, body.clone()).await;
+    // Lose the draft as the crash would have.
+    let db = rusqlite::Connection::open(env.data.join("progress.db")).unwrap();
+    db.execute("DELETE FROM work_files WHERE name = 'answers.toml'", [])
+        .unwrap();
+    let again = env.statuses(&env.lee, body).await;
+    assert_eq!(status_of(&again), ["duplicate"], "{again:?}");
+    let (_, v) = env
+        .json(
+            Method::GET,
+            "/api/lessons/larch/boxes/answers",
+            Some(&env.lee),
+            None,
+        )
+        .await;
+    assert_eq!(v["answers"], json!(["one", "two"]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_body_has_a_byte_budget() {
+    let env = two_versions().await;
+    let big = "x".repeat(trainer::web::MAX_ANSWERS_BYTES + 1);
+    let (status, bytes) = env
+        .call(
+            Method::POST,
+            "/api/offline/answers",
+            Some(&env.lee),
+            Some((
+                "application/json",
+                format!("{{\"changes\": [], \"pad\": \"{big}\"}}").into_bytes(),
+            )),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    // A full batch of the largest answers fits the budget, even with
+    // every character JSON-escaped (`\\u00XX`, six bytes) and the fields.
+    // The budget the phone batches against: checked as this test builds.
+    const _: () = assert!(
+        trainer::web::MAX_CHANGES * (6 * trainer::web::MAX_GIVEN_BYTES + 1024)
+            <= trainer::web::MAX_ANSWERS_BYTES
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

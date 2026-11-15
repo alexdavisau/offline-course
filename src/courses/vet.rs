@@ -812,6 +812,11 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
     });
     if plan == InstallPlan::NoOp {
         if !removed {
+            // Imported again, the same files (M3): its permanently deleted
+            // mark goes and its saved answers are recorded.
+            if !ctx.dry_run {
+                crate::web::replay_logged(&ctx.app, &report.id, &report.version);
+            }
             return Ok((done(report, Outcome::Noop, vec![]), false));
         }
         if ctx.dry_run {
@@ -888,6 +893,9 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
             false,
         ));
     }
+    // Committed, activated or not (M3): the version's permanently deleted
+    // mark goes and its saved answers are recorded at it.
+    crate::web::replay_logged(&ctx.app, &report.id, &report.version);
     if would == Outcome::Ready {
         // An upload is the explicit act: its update activates now, unless
         // a live event uses the course. A source's update waits for Update.

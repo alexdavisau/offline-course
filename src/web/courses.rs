@@ -932,14 +932,34 @@ async fn set_visibility(
 /// courses this server no longer loads (PWA design section 3.6), per
 /// course version: `[{module_id, module_version, answers, people, first,
 /// last}]`, `first` and `last` when the earliest and latest were made.
-/// Manage, Courses shows each as a notice.
-async fn offline_saved(State(state): State<AppState>) -> ApiResult {
-    let (server, _) = stores(&state)?;
+/// Manage, Courses shows each as a notice. Only courses this person may
+/// manage (M5), and never a version loaded now: its answers are being
+/// recorded, not waiting (M2).
+async fn offline_saved(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+) -> ApiResult {
+    let (server, store) = stores(&state)?;
     let rows = server
         .offline_saved
         .summary()
         .map_err(|e| store_failed(&server, e))?;
-    Ok(Json(json!(rows)).into_response())
+    let mut shown = Vec::with_capacity(rows.len());
+    for r in rows {
+        if super::offline::is_loaded(&state, &r.module_id, &r.module_version) {
+            continue;
+        }
+        let row = store
+            .course(&r.module_id)
+            .map_err(|e| store_failed(&server, e))?;
+        let what = row
+            .as_ref()
+            .map_or(Managed::Imported { imported_by: None }, managed);
+        if server.course_policy.can_manage(&actor, what) {
+            shown.push(r);
+        }
+    }
+    Ok(Json(json!(shown)).into_response())
 }
 
 /// `POST /api/manage/courses/offline-saved/{id}/{version}/purge`: **I've
@@ -980,13 +1000,25 @@ async fn purge_saved(
     if !server.course_policy.can_manage(&actor, what) {
         return refuse("forbidden", forbidden(&id));
     }
-    let loaded = state
-        .modules
-        .snapshot()
-        .modules
-        .iter()
-        .any(|m| m.id == id && m.version == version);
-    if loaded {
+    // Under the mark hold (I1): an import's clear and replay of this
+    // version runs wholly before or after the check and the purge.
+    let now = crate::accounts::unix_seconds(server.clock.now());
+    let purged = {
+        let (state, id, version, by) =
+            (state.clone(), id.clone(), version.clone(), actor.id.clone());
+        tokio::task::spawn_blocking(move || {
+            let saved = &state.server.as_deref().expect("server state").offline_saved;
+            let hold = saved.hold_marks();
+            if super::offline::is_loaded(&state, &id, &version) {
+                return Ok(None);
+            }
+            saved.purge(&hold, &id, &version, &by, now).map(Some)
+        })
+        .await
+        .map_err(|e| store_failed(&server, anyhow::anyhow!("the purge stopped: {e}")))?
+        .map_err(|e| store_failed(&server, e))?
+    };
+    let Some(n) = purged else {
         return refuse(
             "refused",
             error(
@@ -994,12 +1026,7 @@ async fn purge_saved(
                 format!("{target} is loaded, so its saved answers are recorded, not deleted"),
             ),
         );
-    }
-    let now = crate::accounts::unix_seconds(server.clock.now());
-    let n = server
-        .offline_saved
-        .purge(&id, &version, &actor.id, now)
-        .map_err(|e| store_failed(&server, e))?;
+    };
     if n == 0 {
         return refuse(
             "not_found",
