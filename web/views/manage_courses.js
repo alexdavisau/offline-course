@@ -189,6 +189,67 @@ export function refusalView(e) {
   return h("div", { class: "job-report" }, errorBox(e), diagnosticsList(e.diagnostics));
 }
 
+// ---------- saved answers for deleted courses (Phase 17) ----------
+
+/** The button on a saved-answers notice (PWA design section 3.6). */
+export const PURGE_LABEL = "I've permanently deleted it";
+
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** The notice's sentence for one course version, around the course id. */
+function savedParts(row) {
+  const verb = row.answers === 1 ? "is" : "are";
+  return [`${count(row.answers, "answer", "answers")} from ${count(row.people, "person", "people")} ${verb} saved for `, row.module_id, ` ${row.module_version}, which was deleted.`];
+}
+
+/** The notice's sentence for one course version. */
+export function offlineSavedText(row) {
+  return savedParts(row).join("");
+}
+
+/** What the confirmation asks before the saved answers go for good. */
+export function purgeQuestion(row) {
+  return `Delete the ${count(row.answers, "saved answer", "saved answers")} for ${row.module_id} ${row.module_version} for good? Answers that arrive for it later are thrown away, unless that version is imported again.`;
+}
+
+/**
+ * Asks, then deletes the saved answers for `row`'s course version. `d`:
+ * `confirm(question)`, `purge(id, version)` (the request), `done()` and
+ * `failed(error)`. Resolves true once they are deleted.
+ */
+export async function purgeSaved(row, d) {
+  if (!d.confirm(purgeQuestion(row))) return false;
+  try {
+    await d.purge(row.module_id, row.module_version);
+  } catch (e) {
+    d.failed(e);
+    return false;
+  }
+  d.done();
+  return true;
+}
+
+/** One notice per course version with saved answers, each with its button. */
+export function offlineSavedNotices(rows, d) {
+  return (rows || []).map((row) => {
+    const problem = h("div", { class: "purge-problem", "aria-live": "polite" });
+    const button = h("button", { type: "button", class: "outline" }, PURGE_LABEL);
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      const gone = await purgeSaved(row, { ...d, failed: (e) => problem.replaceChildren(errorBox(e)) });
+      if (!gone) button.disabled = false;
+    });
+    return h(
+      "section",
+      { class: "manage-card offline-saved-notice", role: "status", "data-course": row.module_id, "data-version": row.module_version },
+      // As offlineSavedText, with the course id in bold.
+      h("p", {}, ...savedParts(row).map((part, i) => (i === 1 ? h("strong", {}, part) : part))),
+      h("div", { class: "card-actions" }, button),
+      problem,
+    );
+  });
+}
+
 // ---------- the list ----------
 
 /** Where a course came from. A deployed server ships with no courses; a
@@ -235,12 +296,33 @@ export const EMPTY_LIBRARY = {
 };
 
 export async function manageCoursesView(_params, ctx) {
-  const [{ courses }, srcs, groupList, names] = await Promise.all([
+  const [{ courses }, srcs, groupList, names, saved] = await Promise.all([
     api.manageCourses(),
     api.sources().then((s) => s.sources).catch(() => []),
     api.groups().then((g) => g.groups).catch(() => []),
     knownPeople(),
+    api.offlineSaved().catch(() => []),
   ]);
+
+  // Answers phones sent for deleted courses, each with its button.
+  const savedArea = h("div", { class: "offline-saved" });
+  const drawSaved = (rows) =>
+    savedArea.replaceChildren(
+      ...offlineSavedNotices(rows, {
+        confirm: (q) => window.confirm(q),
+        purge: api.purgeOfflineSaved,
+        done: refreshSaved,
+      }),
+    );
+  async function refreshSaved() {
+    try {
+      const fresh = await api.offlineSaved();
+      if (ctx.live()) drawSaved(fresh);
+    } catch {
+      // Keep the notices shown.
+    }
+  }
+  drawSaved(saved);
 
   // The import form.
   const file = h("input", { id: "course-zip", type: "file", accept: ".zip,application/zip", required: true });
@@ -312,6 +394,7 @@ export async function manageCoursesView(_params, ctx) {
     { class: "page manage-page" },
     manageNav("courses"),
     h("div", { class: "page-head" }, h("h1", {}, "Courses")),
+    savedArea,
     form,
     h("h2", {}, "In the library"),
     listArea,

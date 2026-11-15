@@ -1464,16 +1464,40 @@ fn now() -> i64 {
 
 /// When a progress event happens: on the server, by `ServerState.clock`,
 /// as the event log is (P9); in the local app, the system clock.
-fn event_time(state: &AppState) -> i64 {
+pub(super) fn event_time(state: &AppState) -> i64 {
     match server_state(state) {
         Some(server) => unix_seconds(server.clock.now()),
         None => now(),
     }
 }
 
-/// A progress event for the acting learner. One written for a table
-/// names the real person as `detail.actor_user_id`.
-fn event(state: &AppState, g: &Gate, t: &Target, kind: EventKind, mut detail: Value) -> Event {
+/// A progress event for the acting learner on `t`'s lesson ([`new_event`]).
+fn event(state: &AppState, g: &Gate, t: &Target, kind: EventKind, detail: Value) -> Event {
+    let m = t.module();
+    new_event(
+        state,
+        g,
+        &m.id,
+        &m.version,
+        m.lesson_id(t.lesson()),
+        kind,
+        detail,
+    )
+}
+
+/// A progress event for the acting learner on lesson `lesson_id` of
+/// `module_id` at `module_version`, now, under a new id. One written for
+/// a table names the real person as `detail.actor_user_id`. The phone's
+/// answers ([`super::offline`]) name their own id and time.
+pub(super) fn new_event(
+    state: &AppState,
+    g: &Gate,
+    module_id: &str,
+    module_version: &str,
+    lesson_id: String,
+    kind: EventKind,
+    mut detail: Value,
+) -> Event {
     if let Some(actor) = g.actor_user_id() {
         detail["actor_user_id"] = json!(actor);
     }
@@ -1481,13 +1505,39 @@ fn event(state: &AppState, g: &Gate, t: &Target, kind: EventKind, mut detail: Va
         event_id: uuid::Uuid::new_v4().to_string(),
         learner_id: g.learner_id().to_string(),
         device_id: state.device_id.clone(),
-        module_id: t.module().id.clone(),
-        module_version: t.module().version.clone(),
-        lesson_id: t.module().lesson_id(t.lesson()),
+        module_id: module_id.to_string(),
+        module_version: module_version.to_string(),
+        lesson_id,
         kind,
         detail,
         at: event_time(state),
     }
+}
+
+/// An attempt's `detail` for `outcome` on `l`, before its `failures`.
+pub(super) fn attempt_detail(
+    outcome: &CheckOutcome,
+    l: &Lesson,
+    blank: bool,
+    fault: bool,
+) -> Value {
+    let tally = outcome.tally_for(&l.check);
+    json!({
+        "passed": outcome.passed,
+        "right": tally.right,
+        "of": tally.of,
+        "optional_met": tally.optional_met,
+        "blank": blank,
+        "fault": fault,
+        // Read only by Insights, to tell attempts at an older version
+        // of the lesson from current ones. Older apps keep it as sent.
+        "revision": l.revision,
+    })
+}
+
+/// A pass's `detail` on `l`.
+pub(super) fn pass_detail(l: &Lesson) -> Value {
+    json!({"revision": l.revision})
 }
 
 /// Why a check that ran while its member was moved, removed or the event
@@ -1652,17 +1702,7 @@ async fn check_and_record(
         &g,
         &t,
         EventKind::Attempt,
-        json!({
-            "passed": outcome.passed,
-            "right": tally.right,
-            "of": tally.of,
-            "optional_met": tally.optional_met,
-            "blank": blank,
-            "fault": fault,
-            // Read only by Insights, to tell attempts at an older version
-            // of the lesson from current ones. Older apps keep it as sent.
-            "revision": t.lesson().revision,
-        }),
+        attempt_detail(&outcome, t.lesson(), blank, fault),
     );
     // In an event the check's hint text waits for the lesson's hint to
     // open, this attempt counted (P6); the accusation says only how many
@@ -1708,8 +1748,7 @@ async fn check_and_record(
     let mut xp_awarded = 0;
     let mut new_avatars = Vec::new();
     if outcome.passed {
-        let passed = json!({"revision": t.lesson().revision});
-        let pass = event(&state, &g, &t, EventKind::Passed, passed);
+        let pass = event(&state, &g, &t, EventKind::Passed, pass_detail(t.lesson()));
         (xp_awarded, new_avatars) = state
             .store
             .append_after(&pass, |history| {

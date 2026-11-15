@@ -135,6 +135,18 @@ pub const COURSE_ROUTES: &[(Method, &str)] = &[
     // Unloads and marks removed (versions, files and progress stay); 409
     // while a live event uses it.
     (Method::DELETE, "/api/manage/courses/{id}"),
+    // Saved answers for deleted courses (Phase 17, PWA design section
+    // 3.6): per course version, how many from how many people, first and
+    // last made. Every admin and facilitator sees them.
+    (Method::GET, "/api/manage/courses/offline-saved"),
+    // "I've permanently deleted it": deletes them and marks the version, so
+    // late answers for it are discarded until it is imported again.
+    // Audited with the actor. 403 for a course this person may not
+    // manage, 409 while the version is loaded, 404 with none saved.
+    (
+        Method::POST,
+        "/api/manage/courses/offline-saved/{id}/{version}/purge",
+    ),
     // GitHub sources (Task 5): each with its last check, its courses and
     // `secret: {set, set_at, set_by}`, never the token.
     (Method::GET, "/api/manage/sources"),
@@ -313,6 +325,11 @@ pub const LEARNER_MUTATIONS: &[(Method, &str)] = &[
     // A member picks their table (Plan 2d, server role, session): in a
     // `self_select` event, until it starts running; 409 otherwise.
     (Method::POST, "/api/event/team"),
+    // The answers a phone made offline (Phase 17, server role, session):
+    // each checked again at the course version it was made in and
+    // recorded once, at the time it was made; saved for a deleted course.
+    // A malformed change is refused alone; 413 over `MAX_CHANGES`.
+    (Method::POST, "/api/offline/answers"),
 ];
 
 /// Server-role `/api/sync/*`: device token in `Authorization`, never a cookie.

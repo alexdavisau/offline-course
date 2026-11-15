@@ -1015,6 +1015,10 @@ pub fn apply_blocking(state: &AppState, which: &Which, by: &User) -> Result<Appl
         state.modules.reload();
     }
     drop(gate);
+    // Answers a phone sent while a version now loaded was deleted.
+    for a in &out.applied {
+        crate::web::replay_logged(state, &a.course, &a.to);
+    }
     Ok(out)
 }
 

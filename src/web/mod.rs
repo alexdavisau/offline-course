@@ -38,6 +38,7 @@ pub use health::APP_MARKER;
 mod insights;
 pub(crate) mod leaderboard;
 mod offline;
+pub use offline::{replay_logged, replay_saved};
 mod prefs;
 #[cfg(feature = "local")]
 mod pty;

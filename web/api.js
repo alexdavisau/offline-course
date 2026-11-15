@@ -276,6 +276,11 @@ export const manageCourse = (id) => request("GET", coursePath(id));
 // Loads a kept version: {course, from, to, drafts_following, boards_kept}.
 export const activateCourse = (id, version) => request("POST", `${coursePath(id)}/activate`, { version });
 export const removeCourse = (id) => request("DELETE", coursePath(id));
+// Answers phones sent for deleted courses (Phase 17): [{module_id,
+// module_version, answers, people, first, last}], `first`/`last` in Unix seconds.
+export const offlineSaved = () => request("GET", "/api/manage/courses/offline-saved");
+// "I've permanently deleted it": {module_id, module_version, deleted}.
+export const purgeOfflineSaved = (id, version) => request("POST", `/api/manage/courses/offline-saved/${seg(id)}/${seg(version)}/purge`);
 // {mode: "all"} or {mode: "only"|"except", targets: [{user}|{group}]}.
 export const setVisibility = (id, rule) => request("PUT", `${coursePath(id)}/visibility`, rule);
 export const starterZipUrl = "/api/manage/starter.zip";

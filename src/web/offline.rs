@@ -8,25 +8,44 @@
 //! answers: the ordinary lesson JSON never does. Everything a phone shows is
 //! rendered here, as the lesson route renders it, so the phone never reads
 //! Markdown.
+//!
+//! `POST /api/offline/answers` takes the answers the phone made offline
+//! (design section 3.6): each is checked again against the course version
+//! it was made in and recorded at the time it was made, under its own
+//! change id, so sending it twice records it once. An answer for a course
+//! the server no longer loads is saved ([`crate::offline::saved`]) until
+//! that version is imported again ([`replay_saved`]) or is permanently
+//! deleted.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::api::{blocking, choice_items, internal, module_view, phone_window_of, render, viewer};
-use super::{error, resolve_learner, ApiError, AppState};
+use super::api::{
+    attempt_detail, blocking, choice_items, event_time, has_sandbox, internal, module_view,
+    new_event, pass_detail, phone_window_of, render, viewer,
+};
+use super::prefs::game_off;
+use super::{error, resolve_learner, ApiError, ApiJson, AppState};
+use crate::check::exec::NoExec;
 use crate::check::CheckSpec;
-use crate::courses::assign;
-use crate::eventmode::gate::ModuleView;
+use crate::courses::{assign, swap};
+use crate::eventmode::gate::{Gate, ModuleView};
+use crate::game;
 use crate::image::{lesson_image, valid_asset_name, ImageKind};
-use crate::module::{learner_sections, Lesson, Module};
-use crate::offline::{offline_solution, offline_spec};
-use crate::progress::{done_keys, Event, Learner};
+use crate::module::{is_identifier, learner_sections, parse_version, Lesson, Module};
+use crate::offline::saved::{SaveOutcome, SavedAnswer};
+use crate::offline::{offline_solution, offline_spec, phone_tier, PhoneTier};
+use crate::progress::{done_keys, event_owner, events_in, insert_event, Event, EventKind, Learner};
+use crate::validate::run_in_with;
+use crate::work_store::{Draft, DraftContent};
 
 type ApiResult = Result<axum::response::Response, ApiError>;
 
@@ -35,6 +54,7 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/offline/courses", get(courses))
         .route("/api/offline/courses/{id}", get(course))
+        .route("/api/offline/answers", post(answers))
 }
 
 /// `{"courses": [{id, version, title, bytes, lessons}]}`: the visible
@@ -220,5 +240,609 @@ fn assets_in(text: &str, module_id: &str, out: &mut BTreeSet<String>) {
             out.insert(format!("{prefix}{name}"));
         }
         rest = tail;
+    }
+}
+
+// ---------- the answers upload ----------
+
+/// The most changes one upload takes; the phone sends more in batches.
+pub const MAX_CHANGES: usize = 500;
+/// The longest change id: the phone's own unique id for one answer.
+const MAX_CHANGE_ID: usize = 128;
+/// The most text one change's answer holds, all boxes together.
+const MAX_GIVEN_BYTES: usize = 64 * 1024;
+/// The most boxes one change holds.
+const MAX_GIVEN_ITEMS: usize = 100;
+/// A phone clock before this (2020-01-01) is wrong: the answer is
+/// recorded at the server's time instead.
+const EARLIEST_AT: i64 = 1_577_836_800;
+/// How far ahead of the server a phone clock may be and still be believed.
+const AHEAD_SECS: i64 = 300;
+
+/// Fields a newer phone adds are ignored, never a reason to refuse an
+/// answer.
+#[derive(Deserialize)]
+struct AnswersBody {
+    /// Read one by one, so a malformed change is refused alone.
+    changes: Vec<Value>,
+}
+
+/// One answer the phone made offline.
+#[derive(Deserialize)]
+struct Change {
+    change_id: String,
+    module_id: String,
+    module_version: String,
+    lesson_key: String,
+    /// The lesson revision the phone showed.
+    revision: u32,
+    given: Given,
+    /// The phone's own verdict, used only when the server can't check.
+    phone_passed: bool,
+    /// When it was made, by the phone's clock (Unix seconds).
+    at: i64,
+}
+
+/// What the person gave: one answer, or one per box or question.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+enum Given {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Given {
+    fn blank(&self) -> bool {
+        match self {
+            Given::One(a) => a.trim().is_empty(),
+            Given::Many(a) => a.iter().all(|x| x.trim().is_empty()),
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        match self {
+            Given::One(a) => a.len(),
+            Given::Many(a) => a.iter().map(String::len).sum(),
+        }
+    }
+}
+
+/// What became of one change.
+#[derive(Debug)]
+enum Status {
+    /// Checked (or, its version gone, taken on the phone's word) and
+    /// recorded; `xp` when the server checked it.
+    Recorded {
+        passed: bool,
+        xp: Option<u32>,
+    },
+    /// Already recorded: sent before.
+    Duplicate,
+    /// Its course is deleted: kept on the server (`new` the first time).
+    SavedDeleted {
+        new: bool,
+    },
+    /// Its course version was permanently deleted: dropped.
+    Discarded,
+    Refused(String),
+}
+
+impl Status {
+    fn json(&self, change_id: Option<&str>, game: bool) -> Value {
+        let (status, reason) = match self {
+            Status::Recorded { .. } => ("recorded", None),
+            Status::Duplicate => ("duplicate", None),
+            Status::SavedDeleted { .. } => ("saved_deleted", None),
+            Status::Discarded => ("discarded", None),
+            Status::Refused(why) => ("refused", Some(why.as_str())),
+        };
+        let mut v = json!({ "change_id": change_id, "status": status });
+        if let Some(why) = reason {
+            v["reason"] = json!(why);
+        }
+        if let Status::Recorded { passed, xp } = self {
+            v["passed"] = json!(passed);
+            if let (true, Some(xp)) = (game, xp) {
+                v["xp_awarded"] = json!(xp);
+            }
+        }
+        v
+    }
+}
+
+/// Why a change id isn't this person's to use.
+const TAKEN: &str = "This change id belongs to someone else's answer";
+
+/// `POST /api/offline/answers` with `{changes: [{change_id, module_id,
+/// module_version, lesson_key, revision, given, phone_passed, at}]}`:
+/// `{results: [{change_id, status, reason?, passed?, xp_awarded?}]}`, one
+/// per change in order. `status` is `recorded`, `duplicate` (sent
+/// before), `saved_deleted` (its course is deleted: saved here),
+/// `discarded` (that version was permanently deleted) or `refused` (with
+/// the reason; the phone keeps it and shows it). A store failure is a 500
+/// for the whole upload: what was recorded before it is recorded once
+/// when the phone sends them all again.
+async fn answers(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ApiJson(body): ApiJson<AnswersBody>,
+) -> ApiResult {
+    blocking(move || {
+        let Some(who) = resolve_learner(&state, &headers).map_err(internal)? else {
+            return Err(super::auth::sign_in_first());
+        };
+        if body.changes.len() > MAX_CHANGES {
+            return Err(error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!("Send at most {MAX_CHANGES} answers at a time"),
+            ));
+        }
+        let game = !game_off(&state, &who)?;
+        let mut versions = Versions::default();
+        let mut saved: HashMap<(String, String), usize> = HashMap::new();
+        let mut results = Vec::with_capacity(body.changes.len());
+        for raw in body.changes {
+            let id = raw
+                .get("change_id")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let status = match parse_change(raw) {
+                Err(why) => Status::Refused(why),
+                Ok(c) => {
+                    let status = take(&state, &who.id, &c, &mut versions).map_err(internal)?;
+                    if let Status::SavedDeleted { new: true } = &status {
+                        *saved
+                            .entry((c.module_id.clone(), c.module_version.clone()))
+                            .or_default() += 1;
+                    }
+                    status
+                }
+            };
+            results.push(status.json(id.as_deref(), game));
+        }
+        after_saving(&state, &who.id, saved);
+        Ok(Json(json!({ "results": results })).into_response())
+    })
+    .await
+}
+
+/// The audit line for answers saved for a deleted course (design section
+/// 3.6), per course version; and a version imported again meanwhile
+/// (after this upload looked) records them now.
+fn after_saving(state: &AppState, user_id: &str, saved: HashMap<(String, String), usize>) {
+    let Some(server) = state.server.as_deref() else {
+        return;
+    };
+    for ((id, version), n) in saved {
+        (server.log)(format!(
+            "courses: offline answers saved for {id:?} {version}: {n} from user {user_id}"
+        ));
+        let loaded = state
+            .modules
+            .snapshot()
+            .modules
+            .iter()
+            .any(|m| m.id == id && m.version == version);
+        if loaded {
+            replay_logged(state, &id, &version);
+        }
+    }
+}
+
+/// A change from the phone, or why it can't be one.
+fn parse_change(raw: Value) -> Result<Change, String> {
+    let c: Change =
+        serde_json::from_value(raw).map_err(|e| format!("This answer can't be read: {e}"))?;
+    let id_ok = !c.change_id.is_empty()
+        && c.change_id.len() <= MAX_CHANGE_ID
+        && c.change_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_');
+    if !id_ok {
+        return Err(format!(
+            "change_id must be 1 to {MAX_CHANGE_ID} letters, digits, `-` or `_`"
+        ));
+    }
+    if !is_identifier(&c.module_id) {
+        return Err(format!("{:?} isn't a course id", c.module_id));
+    }
+    if parse_version(&c.module_version).is_none() {
+        return Err(format!(
+            "{:?} isn't a course version (MAJOR.MINOR.PATCH)",
+            c.module_version
+        ));
+    }
+    if !is_identifier(&c.lesson_key) {
+        return Err(format!("{:?} isn't a lesson key", c.lesson_key));
+    }
+    if let Given::Many(items) = &c.given {
+        if items.len() > MAX_GIVEN_ITEMS {
+            return Err(format!("An answer has at most {MAX_GIVEN_ITEMS} boxes"));
+        }
+    }
+    if c.given.bytes() > MAX_GIVEN_BYTES {
+        return Err(format!(
+            "An answer is at most {} KB",
+            MAX_GIVEN_BYTES / 1024
+        ));
+    }
+    Ok(c)
+}
+
+/// The kept versions one upload has loaded, by id and version: each is
+/// read from disk once however many answers name it.
+#[derive(Default)]
+struct Versions {
+    by_version: HashMap<(String, String), Option<Arc<Module>>>,
+}
+
+impl Versions {
+    /// `id` at `version` from `{data}/courses`, or `None` when it isn't
+    /// kept (or doesn't load, which is logged).
+    fn get(&mut self, state: &AppState, id: &str, version: &str) -> Option<Arc<Module>> {
+        let key = (id.to_string(), version.to_string());
+        self.by_version
+            .entry(key)
+            .or_insert_with(|| kept_version(state, id, version))
+            .clone()
+    }
+}
+
+fn kept_version(state: &AppState, id: &str, version: &str) -> Option<Arc<Module>> {
+    let store = swap::course_store(state)?;
+    match store.load_version(id, version) {
+        Ok(m) => m.map(Arc::new),
+        Err(e) => {
+            if let Some(server) = state.server.as_deref() {
+                (server.log)(format!(
+                    "courses: the kept version {id} {version} couldn't be read for an offline answer: {e:#}"
+                ));
+            }
+            None
+        }
+    }
+}
+
+/// One change for learner `learner_id`: recorded, already recorded,
+/// saved for a deleted course, discarded or refused.
+fn take(
+    state: &AppState,
+    learner_id: &str,
+    c: &Change,
+    versions: &mut Versions,
+) -> anyhow::Result<Status> {
+    // Recorded before, perhaps before its course was deleted.
+    match state.store.write(|conn| event_owner(conn, &c.change_id))? {
+        Some(owner) if owner == learner_id => return Ok(Status::Duplicate),
+        Some(_) => return Ok(Status::Refused(TAKEN.into())),
+        None => {}
+    }
+    let set = state.modules.snapshot();
+    // Whoever may see it now: an answer made while they could is theirs.
+    let Some(loaded) = set.modules.iter().find(|m| m.id == c.module_id) else {
+        return save_deleted(state, learner_id, c);
+    };
+    let when = phone_time(state, c.at);
+    let kept;
+    let at_version = if loaded.version == c.module_version {
+        Some(loaded)
+    } else {
+        kept = versions.get(state, &c.module_id, &c.module_version);
+        kept.as_deref()
+    };
+    match at_version {
+        Some(m) => {
+            let Some(l) = m.lesson(&c.lesson_key) else {
+                return Ok(Status::Refused(format!(
+                    "{} {} has no lesson {}",
+                    c.module_id, c.module_version, c.lesson_key
+                )));
+            };
+            record_checked(state, learner_id, m, l, &c.change_id, &c.given, when)
+        }
+        // Claude's call (design section 3.6): the course is here but not
+        // that version, so the phone's own verdict is recorded for it.
+        None => record_phone_verdict(state, learner_id, c, when),
+    }
+}
+
+/// When a change happened: the phone's time, unless the phone's clock is
+/// plainly wrong (before 2020, or more than five minutes ahead of the
+/// server's), when it is the server's time now.
+fn phone_time(state: &AppState, at: i64) -> i64 {
+    let now = event_time(state);
+    if !(EARLIEST_AT..=now + AHEAD_SECS).contains(&at) {
+        now
+    } else {
+        at
+    }
+}
+
+/// Checks `given` against lesson `l` of `m` (the version it was made in)
+/// as the check route does, and records the attempt and any pass for
+/// `learner_id` at `when`, under `change_id` and `<change_id>:passed`,
+/// both in one transaction; then saves what was given as the check route
+/// saves a draft. Only a lesson the phone checks offline is taken.
+fn record_checked(
+    state: &AppState,
+    learner_id: &str,
+    m: &Module,
+    l: &Lesson,
+    change_id: &str,
+    given: &Given,
+    when: i64,
+) -> anyhow::Result<Status> {
+    if phone_tier(l, has_sandbox(state)) != PhoneTier::Offline {
+        return Ok(Status::Refused(format!(
+            "{} {} lesson {} isn't one a phone checks offline",
+            m.id, m.version, l.key
+        )));
+    }
+    let (answer, answers, draft) = match (given, l.check.stores_answers()) {
+        (Given::One(a), false) => (Some(a.as_str()), None, DraftContent::Answer(a.clone())),
+        (Given::Many(a), true) => {
+            let boxes = l.check.answer_labels().map_or(0, |labels| labels.len());
+            if a.len() > boxes {
+                return Ok(Status::Refused(format!(
+                    "this lesson has {boxes} answer boxes, not {}",
+                    a.len()
+                )));
+            }
+            (None, Some(a.as_slice()), DraftContent::Answers(a.clone()))
+        }
+        (Given::One(_), true) => {
+            return Ok(Status::Refused(
+                "this lesson takes one answer per box, as a list".into(),
+            ))
+        }
+        (Given::Many(_), false) => {
+            return Ok(Status::Refused("this lesson takes one answer".into()))
+        }
+    };
+    // An offline lesson's check runs no code: nothing to execute with.
+    let mut outcome = run_in_with(m, l, &l.dir, answer, answers, &NoExec);
+    let g = Gate::own(learner_id);
+    let lesson_id = m.lesson_id(l);
+    let mut detail = attempt_detail(&outcome, l, given.blank(), false);
+    detail["failures"] = json!(std::mem::take(&mut outcome.failures));
+    detail["offline"] = json!(true);
+    let mut attempt = new_event(
+        state,
+        &g,
+        &m.id,
+        &m.version,
+        lesson_id.clone(),
+        EventKind::Attempt,
+        detail,
+    );
+    attempt.event_id = change_id.to_string();
+    attempt.at = when;
+    let pass = outcome.passed.then(|| {
+        let mut p = new_event(
+            state,
+            &g,
+            &m.id,
+            &m.version,
+            lesson_id,
+            EventKind::Passed,
+            pass_detail(l),
+        );
+        p.event_id = format!("{change_id}:passed");
+        p.at = when;
+        p
+    });
+    let written = write_once(state, learner_id, &attempt, pass.as_ref(), |history| {
+        game::xp_for_new_pass(history, m, l)
+    })?;
+    let xp = match written {
+        Ok(Some(xp)) => xp,
+        Ok(None) => return Ok(Status::Duplicate),
+        Err(refused) => return Ok(refused),
+    };
+    let draft = Draft {
+        base_seq: None,
+        content: draft,
+    };
+    if let Err(e) = state.work.save_draft(learner_id, m, l, &draft) {
+        // The pass stands; only the boxes shown next time are missing.
+        if let Some(server) = state.server.as_deref() {
+            (server.log)(format!(
+                "offline: the answer to {} {} {} wasn't kept as a draft: {e}",
+                m.id, m.version, l.key
+            ));
+        }
+    }
+    Ok(Status::Recorded {
+        passed: outcome.passed,
+        xp: Some(xp),
+    })
+}
+
+/// Records the phone's own verdict on `c`, whose version this server
+/// doesn't keep: the attempt, and a pass when the phone said passed.
+fn record_phone_verdict(
+    state: &AppState,
+    learner_id: &str,
+    c: &Change,
+    when: i64,
+) -> anyhow::Result<Status> {
+    let g = Gate::own(learner_id);
+    let lesson_id = format!("{}/{}", c.module_id, c.lesson_key);
+    let detail = json!({
+        "passed": c.phone_passed,
+        "blank": c.given.blank(),
+        "fault": false,
+        "revision": c.revision,
+        "failures": [],
+        "offline": true,
+        "phone_verdict": true,
+    });
+    let mut attempt = new_event(
+        state,
+        &g,
+        &c.module_id,
+        &c.module_version,
+        lesson_id.clone(),
+        EventKind::Attempt,
+        detail,
+    );
+    attempt.event_id = c.change_id.clone();
+    attempt.at = when;
+    let pass = c.phone_passed.then(|| {
+        let mut p = new_event(
+            state,
+            &g,
+            &c.module_id,
+            &c.module_version,
+            lesson_id,
+            EventKind::Passed,
+            json!({"revision": c.revision}),
+        );
+        p.event_id = format!("{}:passed", c.change_id);
+        p.at = when;
+        p
+    });
+    Ok(
+        match write_once(state, learner_id, &attempt, pass.as_ref(), |_| 0)? {
+            Ok(Some(_)) => Status::Recorded {
+                passed: c.phone_passed,
+                xp: None,
+            },
+            Ok(None) => Status::Duplicate,
+            Err(refused) => refused,
+        },
+    )
+}
+
+/// Writes `attempt` and `pass` in one IMMEDIATE transaction unless
+/// `attempt`'s id is already stored: `Ok(Some(xp))` when written, with
+/// `xp` from `decide` on the learner's history before them;
+/// `Ok(None)` when this learner already has it; `Err(TAKEN)` (as the
+/// inner result) when someone else's event holds the id.
+fn write_once(
+    state: &AppState,
+    learner_id: &str,
+    attempt: &Event,
+    pass: Option<&Event>,
+    decide: impl FnOnce(&[Event]) -> u32,
+) -> anyhow::Result<Result<Option<u32>, Status>> {
+    state.store.write(|conn| {
+        match event_owner(conn, &attempt.event_id)? {
+            Some(owner) if owner == learner_id => return Ok(Ok(None)),
+            Some(_) => return Ok(Err(Status::Refused(TAKEN.into()))),
+            None => {}
+        }
+        let xp = match pass {
+            Some(_) => decide(&events_in(conn, learner_id)?),
+            None => 0,
+        };
+        insert_event(conn, attempt)?;
+        if let Some(p) = pass {
+            insert_event(conn, p)?;
+        }
+        Ok(Ok(Some(xp)))
+    })
+}
+
+/// Keeps `c`, for a course the server doesn't load, as a saved answer;
+/// discarded when that version was permanently deleted.
+fn save_deleted(state: &AppState, learner_id: &str, c: &Change) -> anyhow::Result<Status> {
+    let Some(server) = state.server.as_deref() else {
+        return Ok(Status::Refused(format!("no course {}", c.module_id)));
+    };
+    let row = SavedAnswer {
+        change_id: c.change_id.clone(),
+        user_id: learner_id.to_string(),
+        module_id: c.module_id.clone(),
+        module_version: c.module_version.clone(),
+        lesson_key: c.lesson_key.clone(),
+        revision: c.revision,
+        given: serde_json::to_value(&c.given)?,
+        phone_passed: c.phone_passed,
+        at: phone_time(state, c.at),
+        received_at: event_time(state),
+    };
+    Ok(match server.offline_saved.save(&row)? {
+        SaveOutcome::New => Status::SavedDeleted { new: true },
+        SaveOutcome::Already => Status::SavedDeleted { new: false },
+        SaveOutcome::Discarded => Status::Discarded,
+        SaveOutcome::Taken => Status::Refused(TAKEN.into()),
+    })
+}
+
+// ---------- saved answers, imported again ----------
+
+/// Records the saved answers for `module_id` at `version` (design section
+/// 3.6), called once that version is imported again or activated: each
+/// is checked against it and recorded as a pass as normal, at the time it
+/// was made, then deleted. The version's permanently deleted mark goes
+/// first. An answer that can't be recorded stays saved, and is logged.
+/// How many were recorded (not counting ones already recorded).
+pub fn replay_saved(state: &AppState, module_id: &str, version: &str) -> anyhow::Result<usize> {
+    let Some(server) = state.server.as_deref() else {
+        return Ok(0);
+    };
+    if server.offline_saved.clear_purge(module_id, version)? {
+        (server.log)(format!(
+            "courses: {module_id:?} {version} was imported again, so its offline answers are kept again"
+        ));
+    }
+    let rows = server.offline_saved.answers_for(module_id, version)?;
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let loaded = {
+        let set = state.modules.snapshot();
+        set.modules
+            .iter()
+            .find(|m| m.id == module_id && m.version == version)
+            .cloned()
+            .map(Arc::new)
+    };
+    let Some(m) = loaded.or_else(|| kept_version(state, module_id, version)) else {
+        return Ok(0);
+    };
+    let (mut recorded, mut kept) = (0, 0);
+    for row in rows {
+        let status = match (
+            m.lesson(&row.lesson_key),
+            serde_json::from_value::<Given>(row.given.clone()),
+        ) {
+            (Some(l), Ok(given)) => {
+                record_checked(state, &row.user_id, &m, l, &row.change_id, &given, row.at)?
+            }
+            (None, _) => Status::Refused(format!("no lesson {}", row.lesson_key)),
+            (_, Err(e)) => Status::Refused(format!("the saved answer doesn't read: {e}")),
+        };
+        match status {
+            Status::Recorded { .. } => {
+                recorded += 1;
+                server.offline_saved.forget(&row.change_id)?;
+            }
+            Status::Duplicate => server.offline_saved.forget(&row.change_id)?,
+            other => {
+                kept += 1;
+                (server.log)(format!(
+                    "courses: the offline answer {} for {module_id:?} {version} stays saved: {other:?}",
+                    row.change_id
+                ));
+            }
+        }
+    }
+    (server.log)(format!(
+        "courses: offline answers recorded for {module_id:?} {version}: {recorded} ({kept} still saved)"
+    ));
+    Ok(recorded)
+}
+
+/// [`replay_saved`], logging a failure: a course change has already
+/// committed, so the answers wait for the next import or activation.
+pub fn replay_logged(state: &AppState, module_id: &str, version: &str) {
+    if let Err(e) = replay_saved(state, module_id, version) {
+        if let Some(server) = state.server.as_deref() {
+            (server.log)(format!(
+                "courses: the offline answers for {module_id:?} {version} weren't recorded: {e:#}"
+            ));
+        }
     }
 }

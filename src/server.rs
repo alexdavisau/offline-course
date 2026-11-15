@@ -420,6 +420,9 @@ pub struct ServerState {
     pub github: crate::courses::github::GithubHooks,
     /// Manage → Insights' one cached computation (Plan 2g).
     pub insights: Arc<crate::insights::cache::InsightsCache>,
+    /// Answers a phone sent for a deleted course, and the versions
+    /// permanently deleted (Phase 17, PWA design section 3.6).
+    pub offline_saved: Arc<crate::offline::saved::SavedStore>,
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
 }
@@ -458,6 +461,7 @@ impl ServerState {
         );
         let course_policy =
             crate::courses::policy::CoursePolicy::new(config.facilitator_course_scope);
+        let offline_saved = Arc::new(crate::offline::saved::SavedStore::open(&db)?);
         Ok(Arc::new(ServerState {
             config,
             accounts,
@@ -479,6 +483,7 @@ impl ServerState {
             updates: Default::default(),
             github: hooks.github,
             insights: Default::default(),
+            offline_saved,
             clock: hooks.clock,
             log: hooks.log,
         }))

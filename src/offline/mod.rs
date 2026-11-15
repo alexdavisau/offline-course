@@ -1,6 +1,7 @@
 //! The phone app (Phase 17): what a phone can do offline, and the bundles
 //! and sync that follow from it.
 
+pub mod saved;
 pub mod spec;
 pub mod tier;
 pub mod window;

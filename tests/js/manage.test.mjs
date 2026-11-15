@@ -422,3 +422,56 @@ test("a --modules course is labelled neutrally, never as shipping with the serve
     assert.doesNotMatch(text, /ships with the server/i);
   }
 });
+
+// ---------- saved answers for deleted courses (Phase 17) ----------
+
+test("offline_saved_notice_and_purge", async () => {
+  await import("./fake_dom.mjs");
+  const { walk } = await import("./fake_dom.mjs");
+  const { offlineSavedText, offlineSavedNotices, purgeSaved, purgeQuestion, PURGE_LABEL } = await import("../../web/views/manage_courses.js");
+  const row = { module_id: "security-practitioner-2", module_version: "0.1.0", answers: 5, people: 2, first: 1, last: 2 };
+  assert.equal(offlineSavedText(row), "5 answers from 2 people are saved for security-practitioner-2 0.1.0, which was deleted.");
+  assert.equal(offlineSavedText({ ...row, answers: 1, people: 1 }), "1 answer from 1 person is saved for security-practitioner-2 0.1.0, which was deleted.");
+  assert.equal(PURGE_LABEL, "I've permanently deleted it");
+
+  // The notice says it, with the id in bold, and carries the button.
+  const calls = { asked: [], purged: [], done: 0, failed: [] };
+  const d = {
+    confirm: (q) => (calls.asked.push(q), false),
+    purge: async (id, version) => calls.purged.push([id, version]),
+    done: () => calls.done++,
+    failed: (e) => calls.failed.push(e),
+  };
+  const [notice] = offlineSavedNotices([row], d);
+  assert.equal(walk(notice).find((n) => n.tag === "p").textContent, offlineSavedText(row));
+  assert.ok(walk(notice).some((n) => n.tag === "strong" && n.textContent === "security-practitioner-2"));
+  const button = walk(notice).find((n) => n.tag === "button");
+  assert.equal(button.textContent, PURGE_LABEL);
+
+  // Cancelling the confirmation deletes nothing.
+  assert.equal(await purgeSaved(row, d), false);
+  assert.deepEqual(calls.asked, [purgeQuestion(row)]);
+  assert.match(calls.asked[0], /for good/);
+  assert.deepEqual(calls.purged, []);
+  // Agreeing deletes that course version's answers, then refreshes.
+  d.confirm = (q) => (calls.asked.push(q), true);
+  assert.equal(await purgeSaved(row, d), true);
+  assert.deepEqual(calls.purged, [["security-practitioner-2", "0.1.0"]]);
+  assert.equal(calls.done, 1);
+  // A refusal is shown, and nothing refreshes.
+  const err = Object.assign(new Error("nope"), { status: 409 });
+  d.purge = async () => {
+    throw err;
+  };
+  assert.equal(await purgeSaved(row, d), false);
+  assert.deepEqual(calls.failed, [err]);
+  assert.equal(calls.done, 1);
+  // The button goes through the same steps.
+  d.purge = async (id, version) => calls.purged.push([id, version]);
+  const [again] = offlineSavedNotices([row], d);
+  walk(again).find((n) => n.tag === "button").fire("click");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(calls.purged.length, 2);
+  assert.equal(calls.done, 2);
+  assert.deepEqual(offlineSavedNotices([], d), []);
+});

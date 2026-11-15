@@ -244,6 +244,9 @@ fn concrete(path: &str, id: &str) -> String {
     )
 }
 
+/// The version of the course fixture's `notes` with a saved answer.
+const SAVED_VERSION: &str = "0.9.0";
+
 fn concrete_with(path: &str, p: &Params<'_>) -> String {
     path.replace("{*name}", "main.py")
         .replace("{name}", THEME)
@@ -839,6 +842,22 @@ impl Server {
             .remove(0)
             .id;
         let group = store.create_group("Probe group", Some(&by.id)).unwrap().id;
+        // An answer a phone sent for a version of `notes` not here, for
+        // the purge (Phase 17).
+        let saved = trainer::offline::saved::SavedAnswer {
+            change_id: "probe".into(),
+            user_id: by.id.clone(),
+            module_id: "notes".into(),
+            module_version: SAVED_VERSION.into(),
+            lesson_key: "colour".into(),
+            revision: 1,
+            given: json!("blue"),
+            phone_passed: true,
+            at: 1_800_000_000,
+            received_at: 1_800_000_000,
+        };
+        let server = self.state.server.as_deref().unwrap();
+        server.offline_saved.save(&saved).unwrap();
         let set = self.state.modules.snapshot();
         let notes = set.modules.iter().find(|m| m.id == "notes").unwrap();
         let lesson = notes.lessons().next().unwrap().key.clone();
@@ -875,7 +894,9 @@ impl Server {
                 g: &f.group,
                 key: &f.lesson,
             },
-        );
+        )
+        // The version of `notes` with an answer saved (Phase 17).
+        .replace("{version}", SAVED_VERSION);
         let mut req = Request::builder()
             .method(method.clone())
             .uri(&uri)

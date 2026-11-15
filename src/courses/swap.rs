@@ -19,6 +19,9 @@
 //!    [`CourseStore::restore`], each one transaction with its `cm_log`
 //!    row.
 //! 4. **Reload** the library.
+//! 5. **Saved answers**: answers a phone sent while the version now loaded
+//!    was deleted are recorded ([`crate::web::replay_saved`]), after the
+//!    gate is let go. [`swap_held`]'s callers do this themselves.
 //!
 //! Creating an event, opening its lobby and Start take the same gate to
 //! read across their module snapshot and their write, so none of them can
@@ -136,6 +139,11 @@ pub fn swap_blocking(
     // 4. Reload, still under the gate (gate, then the reload's own lock).
     if report.from != report.to {
         state.modules.reload();
+    }
+    drop(gate);
+    // Answers a phone sent while this version was deleted (Phase 17).
+    if let Some(to) = &report.to {
+        crate::web::replay_logged(state, &report.course, to);
     }
     Ok(report)
 }

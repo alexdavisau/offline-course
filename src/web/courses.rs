@@ -77,6 +77,17 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             get(super::authoring::authoring),
         ),
         (Method::GET, "/api/manage/courses/{id}", get(detail)),
+        // Saved answers for deleted courses (Phase 17).
+        (
+            Method::GET,
+            "/api/manage/courses/offline-saved",
+            get(offline_saved),
+        ),
+        (
+            Method::POST,
+            "/api/manage/courses/offline-saved/{id}/{version}/purge",
+            post(purge_saved),
+        ),
         (
             Method::POST,
             "/api/manage/courses/{id}/activate",
@@ -915,4 +926,100 @@ async fn set_visibility(
             Err(refusal(&server, &r))
         }
     }
+}
+
+/// `GET /api/manage/courses/offline-saved`: the answers phones sent for
+/// courses this server no longer loads (PWA design section 3.6), per
+/// course version: `[{module_id, module_version, answers, people, first,
+/// last}]`, `first` and `last` when the earliest and latest were made.
+/// Manage, Courses shows each as a notice.
+async fn offline_saved(State(state): State<AppState>) -> ApiResult {
+    let (server, _) = stores(&state)?;
+    let rows = server
+        .offline_saved
+        .summary()
+        .map_err(|e| store_failed(&server, e))?;
+    Ok(Json(json!(rows)).into_response())
+}
+
+/// `POST /api/manage/courses/offline-saved/{id}/{version}/purge`: **I've
+/// permanently deleted it**. Deletes the saved answers for `id` at
+/// `version` and marks that version, so later answers for it are
+/// discarded until it is imported again; audited with the actor. 403 for
+/// a course this person may not manage, 409 while that version is loaded
+/// (its answers are recorded, never deleted), 404 when none are saved.
+async fn purge_saved(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path((id, version)): Path<(String, String)>,
+) -> ApiResult {
+    let (server, store) = stores(&state)?;
+    let target = format!("{id} {version}");
+    let data = json!({ "version": version });
+    let refuse = |outcome: &str, e: ApiError| {
+        let mut data = data.clone();
+        data["reason"] = json!(e.message());
+        audit(
+            &server,
+            &store,
+            &actor,
+            "offline_purge",
+            Some(&id),
+            &target,
+            outcome,
+            data,
+        );
+        Err(e)
+    };
+    let row = store.course(&id).map_err(|e| store_failed(&server, e))?;
+    // A course with no row here (an id a `--modules` folder once had) is
+    // weighed as an imported course nobody owns.
+    let what = row
+        .as_ref()
+        .map_or(Managed::Imported { imported_by: None }, managed);
+    if !server.course_policy.can_manage(&actor, what) {
+        return refuse("forbidden", forbidden(&id));
+    }
+    let loaded = state
+        .modules
+        .snapshot()
+        .modules
+        .iter()
+        .any(|m| m.id == id && m.version == version);
+    if loaded {
+        return refuse(
+            "refused",
+            error(
+                StatusCode::CONFLICT,
+                format!("{target} is loaded, so its saved answers are recorded, not deleted"),
+            ),
+        );
+    }
+    let now = crate::accounts::unix_seconds(server.clock.now());
+    let n = server
+        .offline_saved
+        .purge(&id, &version, &actor.id, now)
+        .map_err(|e| store_failed(&server, e))?;
+    if n == 0 {
+        return refuse(
+            "not_found",
+            error(
+                StatusCode::NOT_FOUND,
+                format!("No saved answers for {target}"),
+            ),
+        );
+    }
+    let mut data = data;
+    data["answers"] = json!(n);
+    audit(
+        &server,
+        &store,
+        &actor,
+        "offline_purge",
+        Some(&id),
+        &target,
+        "ok",
+        data,
+    );
+    Ok(Json(json!({ "module_id": id, "module_version": version, "deleted": n })).into_response())
 }

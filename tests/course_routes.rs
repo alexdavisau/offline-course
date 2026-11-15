@@ -1050,6 +1050,7 @@ fn audited_action(method: &Method, path: &str) -> &'static str {
         ("PATCH", "/api/manage/groups/{g}") => "group_change",
         ("DELETE", "/api/manage/groups/{g}") => "group_remove",
         ("POST", "/api/manage/insights/refresh") => "insights_refresh",
+        ("POST", "/api/manage/courses/offline-saved/{id}/{version}/purge") => "offline_purge",
         _ => panic!("say how {method} {path} is audited"),
     }
 }
@@ -1123,9 +1124,27 @@ async fn every_course_mutation_logged() {
         } else {
             String::new()
         };
+        // A purge acts on answers a phone sent for a version not here
+        // (Phase 17).
+        if action == "offline_purge" {
+            let saved = trainer::offline::saved::SavedAnswer {
+                change_id: "c1".into(),
+                user_id: env.ada.id.clone(),
+                module_id: "notes".into(),
+                module_version: "0.9.0".into(),
+                lesson_key: "colour".into(),
+                revision: 1,
+                given: json!("blue"),
+                phone_passed: true,
+                at: 1_800_000_000,
+                received_at: 1_800_000_000,
+            };
+            env.server().offline_saved.save(&saved).unwrap();
+        }
         let rows_before = env.rows().len();
         let lines_before = env.lines().len();
         let uri = path
+            .replace("{version}", "0.9.0")
             .replace("{g}", &group)
             .replace("{id}", "notes")
             .replace("{src}", &src)
