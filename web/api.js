@@ -118,7 +118,10 @@ export const savePrefs = (p) => request("PUT", "/api/prefs", p);
 export const me = () => request("GET", "/api/me");
 // The local app only: stops it (the header's "Quit app").
 export const quitApp = () => request("POST", "/api/local/quit");
-export const login = (username, password) => request("POST", "/api/login", { username, password });
+// With `deviceName` (the installed app only, Plan 17), the server records a
+// named phone-app device and a sign-in that doesn't expire through use.
+export const login = (username, password, deviceName = null) =>
+  request("POST", "/api/login", deviceName ? { username, password, device_name: deviceName } : { username, password });
 export const logout = () => request("POST", "/api/logout");
 // Invite and reset links: the secret goes in the body, never in a path or
 // a query string, so no server or edge log ever records it.
@@ -131,6 +134,9 @@ export const createUser = (username, display_name, roles) => request("POST", "/a
 export const updateUser = (id, change) => request("PATCH", userPath(id), change);
 export const inviteLink = (id) => request("POST", `${userPath(id)}/invite`);
 export const resetLink = (id) => request("POST", `${userPath(id)}/reset`);
+// A person's devices of both kinds, and removing one (Plan 17 Task 6).
+export const userDevices = (id) => request("GET", `${userPath(id)}/devices`);
+export const revokeUserDevice = (id, device) => request("POST", `${userPath(id)}/devices/${seg(device)}/revoke`);
 // Device pairing (server role): a single-use key for the local app, valid
 // 10 minutes ({key, expires_at, pair_url}), and the signed-in user's devices.
 export const pairingKey = () => request("POST", "/api/account/pairing-keys");

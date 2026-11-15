@@ -38,6 +38,7 @@ import { authoringView } from "./views/authoring.js";
 import { reminders } from "./views/reminders.js";
 import { avatarImg, chosenAvatar } from "./avatars.js";
 import { appName, showAppName } from "./theme_choice.js";
+import { offerInstall } from "./offline/install.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -73,6 +74,28 @@ async function loadTheme() {
   // The app's name (`app_name`: the admin's on the server, whichever theme
   // is in use) in the header and the browser title; certificates name it too.
   showAppName(theme, brand, logo);
+  syncThemeColour();
+}
+
+/** The browser's bar, and the installed app's status bar, take the
+ * header's colour (the theme's surface, in the current light or dark). */
+function syncThemeColour() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const surface = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+  if (meta && surface) meta.setAttribute("content", surface);
+}
+
+/** The installable app (Plan 17 Task 7), server role only: the service
+ * worker, and in Safari on an iPhone or iPad the home-screen guide. Once
+ * per page load. */
+let pwaStarted = false;
+function startPwa() {
+  if (pwaStarted || !isServer()) return;
+  pwaStarted = true;
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((e) => console.error("The app couldn't be set up for offline use:", e));
+  }
+  offerInstall({ appName: appName(theme), storage: storage() });
 }
 
 /** The theme follows who is signed in and their choice (server role):
@@ -124,7 +147,10 @@ function refreshThemeCss() {
   const old = document.querySelector('link[rel="stylesheet"][href^="/theme.css"]');
   if (!old) return;
   const fresh = h("link", { rel: "stylesheet", href: `/theme.css?v=${Date.now()}` });
-  const done = () => old.remove();
+  const done = () => {
+    old.remove();
+    syncThemeColour();
+  };
   fresh.addEventListener("load", done);
   fresh.addEventListener("error", done);
   old.after(fresh);
@@ -488,6 +514,7 @@ async function route() {
       await loadPrefs();
       applyPrefs();
     }
+    startPwa();
     if (!live()) return;
     const first = parseHash().parts;
     // An invite or reset link opens whether or not someone is signed in here.

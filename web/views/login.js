@@ -1,8 +1,14 @@
 // The server's sign-in page: a username, a password and a button. Errors
 // (wrong details, too many attempts) show inline under the button.
+//
+// In the installed app (standalone display mode, PWA design section 3.4)
+// the sign-in names this device, which makes it the long-lived phone-app
+// sign-in. That test is made here only: a Safari tab never sends a device
+// name, so it gets the normal 30-day session.
 
 import * as api from "../api.js";
 import { h } from "../ui.js";
+import { isStandalone, deviceName } from "../offline/install.js";
 
 /** `onSignedIn` runs after the session cookie is set; `notice` says why it's shown. */
 export function loginView({ onSignedIn, notice = null }) {
@@ -20,7 +26,9 @@ export function loginView({ onSignedIn, notice = null }) {
         button.disabled = true;
         msg.hidden = true;
         try {
-          await api.login(username.value, password.value);
+          const nav = globalThis.navigator;
+          const device = isStandalone() ? deviceName(nav && nav.userAgent, (nav && nav.maxTouchPoints) || 0) : null;
+          await api.login(username.value, password.value, device);
           password.value = "";
           await onSignedIn();
         } catch (e) {

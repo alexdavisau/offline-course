@@ -439,7 +439,14 @@ pub fn app(state: AppState) -> Router {
             // A wrong method is a JSON 405, as on the server.
             .method_not_allowed_fallback(method_not_allowed);
     }
+    // The installable app (Plan 17 Task 7): the web manifest and the
+    // service worker, public, server role only (the local app is not
+    // installed from a browser).
+    let mut pwa = Router::new();
     if state.is_server() {
+        pwa = Router::new()
+            .route("/manifest.webmanifest", get(manifest))
+            .route("/sw.js", get(service_worker));
         devices = sync::routes();
         facilitator = roles::facilitator_router(&state);
         courses = roles::course_router(&state);
@@ -470,6 +477,7 @@ pub fn app(state: AppState) -> Router {
         .merge(theme::public_routes())
         .merge(auth::routes(state.is_server()))
         .merge(devices)
+        .merge(pwa)
         .route("/healthz", get(health::healthz))
         .fallback(assets)
         // Inside the guard: only requests it let through prompt a sync.
@@ -726,6 +734,7 @@ fn content_type(path: &str) -> &'static str {
         Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("json") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("ico") => "image/x-icon",
@@ -783,6 +792,11 @@ async fn assets(method: Method, uri: Uri, headers: HeaderMap) -> Response {
     if path == "api" || path.starts_with("api/") {
         return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();
     }
+    // The manifest and the worker exist only as the server's routes; the
+    // local app has neither (the worker's file is a template).
+    if path == "manifest.webmanifest" || path == SW_FILE {
+        return error(StatusCode::NOT_FOUND, "no such endpoint").into_response();
+    }
     // The shell and the static files are only ever read.
     if !matches!(method, Method::GET | Method::HEAD) {
         return method_not_allowed().await.into_response();
@@ -806,6 +820,96 @@ async fn assets(method: Method, uri: Uri, headers: HeaderMap) -> Response {
         revalidate,
         [(header::CONTENT_TYPE, content_type(name))],
         file.data.into_owned(),
+    )
+        .into_response()
+}
+
+/// The service worker's template in `web/`, served by [`service_worker`].
+const SW_FILE: &str = "sw.js";
+
+/// This build of the front end: a SHA-256 over every embedded file's name
+/// and digest ([`asset_etag`]'s hash), so any changed file changes it.
+fn build_id() -> String {
+    use sha2::{Digest, Sha256};
+    let mut names: Vec<_> = Assets::iter().collect();
+    names.sort();
+    let mut h = Sha256::new();
+    for name in &names {
+        if let Some(file) = Assets::get(name) {
+            h.update(name.as_bytes());
+            h.update([0]);
+            h.update(file.metadata.sha256_hash());
+        }
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The web manifest (PWA design section 3.1): the app's name, standalone,
+/// the whole site in scope, the header and ground colours of the active
+/// theme, and Terry's icons. Asked again each time, so a new name or theme
+/// reaches an installed app.
+async fn manifest(State(state): State<AppState>) -> Result<Response, ApiError> {
+    api::blocking(move || {
+        let name = theme::app_name(&state);
+        let colours = crate::theme::ThemeStore::new(&state.data_dir)
+            .active()
+            .colours;
+        let icon = |src: &str, sizes: &str, purpose: &str| {
+            json!({"src": src, "sizes": sizes, "type": "image/png", "purpose": purpose})
+        };
+        let body = json!({
+            "name": name,
+            "short_name": name,
+            "display": "standalone",
+            "start_url": "/",
+            "scope": "/",
+            "theme_color": colours.surface,
+            "background_color": colours.ground,
+            "icons": [
+                icon("/icons/icon-180.png", "180x180", "any"),
+                icon("/icons/icon-192.png", "192x192", "any"),
+                icon("/icons/icon-512.png", "512x512", "any"),
+                icon("/icons/icon-maskable-512.png", "512x512", "maskable"),
+            ],
+        });
+        Ok((
+            [
+                (header::CONTENT_TYPE, content_type("manifest.webmanifest")),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            body.to_string(),
+        )
+            .into_response())
+    })
+    .await
+}
+
+/// The service worker: `web/sw.js` with this build's id and its shell
+/// files (every embedded file but itself) filled in. `no-cache`, so a
+/// browser checks it on every launch and a deploy installs the new shell;
+/// `Service-Worker-Allowed: /` lets it control the whole site.
+async fn service_worker() -> Response {
+    let Some(file) = Assets::get(SW_FILE) else {
+        return error(StatusCode::NOT_FOUND, "frontend not built").into_response();
+    };
+    let mut shell: Vec<String> = Assets::iter()
+        .filter(|n| n != SW_FILE)
+        .map(|n| n.into_owned())
+        .collect();
+    shell.sort();
+    let text = String::from_utf8_lossy(&file.data)
+        .replace("__BUILD_ID__", &build_id())
+        .replace("[\"__SHELL_FILES__\"]", &json!(shell).to_string());
+    (
+        [
+            (header::CONTENT_TYPE, content_type(SW_FILE)),
+            (header::CACHE_CONTROL, "no-cache"),
+            (
+                header::HeaderName::from_static("service-worker-allowed"),
+                "/",
+            ),
+        ],
+        text,
     )
         .into_response()
 }

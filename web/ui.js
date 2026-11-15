@@ -65,6 +65,23 @@ const ICONS = {
     svg("circle", { cx: 8, cy: 5.5, r: 2.8, fill: "none", stroke: "currentColor", "stroke-width": 1.6 }),
     svg("path", { d: "M2.8 14c.6-2.9 2.7-4.4 5.2-4.4s4.6 1.5 5.2 4.4", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round" }),
   ],
+  // Safari's Share and Add to Home Screen, for the install guide (Plan 17).
+  share: () => [
+    svg("path", { d: "M8 9.5V1.3M5.2 4 8 1.2 10.8 4M5.5 6.2H3.8v8.5h8.4V6.2h-1.7", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+  ],
+  "add-square": () => [
+    svg("rect", { x: 1.5, y: 1.5, width: 13, height: 13, rx: 3, fill: "none", stroke: "currentColor", "stroke-width": 1.6 }),
+    svg("path", { d: "M8 5v6M5 8h6", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round" }),
+  ],
+  // A device: the phone app, or the local app on a laptop (Plan 17).
+  phone: () => [
+    svg("rect", { x: 4, y: 1, width: 8, height: 14, rx: 2, fill: "none", stroke: "currentColor", "stroke-width": 1.6 }),
+    svg("path", { d: "M7 12.5h2", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round" }),
+  ],
+  laptop: () => [
+    svg("rect", { x: 3, y: 3, width: 10, height: 7.5, rx: 1.2, fill: "none", stroke: "currentColor", "stroke-width": 1.5 }),
+    svg("path", { d: "M1 13h14", fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round" }),
+  ],
   circle: () => [svg("circle", { cx: 8, cy: 8, r: 5.5, fill: "none", stroke: "currentColor", "stroke-width": 1.5 })],
   bulb: () => [
     svg("path", { d: "M8 2a4 4 0 0 0-2.5 7.1V11h5V9.1A4 4 0 0 0 8 2zM6 13.5h4", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" }),

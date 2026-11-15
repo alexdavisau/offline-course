@@ -1,5 +1,6 @@
 // The account page (#/account, server role): who is signed in, their
-// preferences, pairing the local app, and signing out.
+// preferences, their devices (phone app and local app), pairing the local
+// app, and signing out.
 
 import * as api from "../api.js";
 import { h, icon } from "../ui.js";
@@ -132,23 +133,109 @@ export function localTime(unixSeconds) {
     : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-/** The line under a device's name. A desktop pairing: when it was
- * paired and when it last synced. A phone app sign-in (kind "app") never
- * syncs, so only when it signed in. `time` formats Unix seconds. */
+/** The line under a device's name, starting with its kind. A desktop
+ * pairing (the local app): when it was paired and when it last synced. A
+ * phone app sign-in (kind "app") never syncs, so only when it signed in.
+ * `time` formats Unix seconds. */
 export function deviceSummary(d, time = localTime) {
   if (d.kind === "app") return `Phone app, signed in ${time(d.created_at)}`;
   const synced = d.last_seen > d.created_at ? `last synced ${time(d.last_seen)}` : "not synced yet";
-  return `Paired ${time(d.created_at)} · ${synced}`;
+  return `Local app, paired ${time(d.created_at)} · ${synced}`;
+}
+
+/**
+ * A list of someone's live devices of both kinds (PWA design section 3.4),
+ * each with its kind and Remove. `load()` reads them; `revoke(d)` removes
+ * one after `ask(d)` is confirmed; `removed(d)` is what `status` says then.
+ * `show()` draws the list and returns the devices (null when they can't
+ * load). Returns `{el, status, show}`.
+ */
+export function deviceList({ load, revoke, ask, removed, none = "No devices yet." }) {
+  const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
+  const el = h("ul", { class: "device-list" });
+  async function show() {
+    let devices;
+    try {
+      devices = (await load()).filter((d) => !d.revoked);
+    } catch (e) {
+      el.replaceChildren(h("li", { class: "meta" }, `Couldn't load the devices: ${e.message}`));
+      return null;
+    }
+    if (!devices.length) {
+      el.replaceChildren(h("li", { class: "meta" }, none));
+      return devices;
+    }
+    el.replaceChildren(
+      ...devices.map((d) => {
+        const remove = h(
+          "button",
+          {
+            type: "button",
+            class: "outline",
+            onclick: async () => {
+              if (!window.confirm(ask(d))) return;
+              remove.disabled = true;
+              try {
+                await revoke(d);
+                status.textContent = removed(d);
+              } catch (e) {
+                status.textContent = `Not removed: ${e.message}`;
+              }
+              show();
+            },
+          },
+          "Remove",
+        );
+        return h(
+          "li",
+          { class: "device" },
+          h("span", { class: "device-icon", "aria-hidden": "true" }, icon(d.kind === "app" ? "phone" : "laptop", 18)),
+          h("span", { class: "device-text" }, h("span", { class: "device-name" }, d.name), h("span", { class: "meta" }, deviceSummary(d))),
+          remove,
+        );
+      }),
+    );
+    return devices;
+  }
+  return { el, status, show };
+}
+
+/** The signed-in person's own devices, as the account page lists them. */
+function ownDevices() {
+  const list = deviceList({
+    load: api.devices,
+    revoke: (d) => api.revokeDevice(d.id),
+    ask: (d) =>
+      d.kind === "app"
+        ? `Remove ${d.name}? It is signed out and needs to sign in again to use the app.`
+        : `Remove ${d.name}? It stops syncing and keeps its own copy; you can pair it again later.`,
+    removed: (d) => (d.kind === "app" ? `${d.name} is signed out.` : `${d.name} can no longer sync.`),
+  });
+  const card = h(
+    "section",
+    { class: "account-card" },
+    h("h2", {}, "Devices"),
+    h("p", { class: "meta" }, "The phone app and the local app on your computers, wherever you're signed in."),
+    list.el,
+    list.status,
+  );
+  return { card, show: list.show };
+}
+
+/** The account page's Devices card, its list read at once. */
+export function devicesCard() {
+  const own = ownDevices();
+  own.show();
+  return own.card;
 }
 
 /** "Pair a device": a fresh key with its expiry and the address to pair
- * with, and the user's live devices, each with Revoke. While a key is
- * shown the list is checked every few seconds; the key goes away once a
- * new device pairs or it expires. */
-function pairCard() {
+ * with. While a key is shown the device list (`showDevices`, which
+ * returns the devices) is checked every few seconds; the key goes away
+ * once a new device pairs or it expires. */
+function pairCard(showDevices) {
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   const keyBox = h("div", { class: "pair-key", hidden: true });
-  const list = h("ul", { class: "device-list" });
   let known = new Set();
   let watch = null;
 
@@ -162,56 +249,6 @@ function pairCard() {
     keyBox.hidden = true;
     keyBox.replaceChildren();
     status.textContent = message;
-  }
-
-  /** Draws the live devices; returns them (or null when they can't load). */
-  async function showDevices() {
-    let devices;
-    try {
-      devices = (await api.devices()).filter((d) => !d.revoked);
-    } catch (e) {
-      list.replaceChildren(h("li", { class: "meta" }, `Couldn't load your devices: ${e.message}`));
-      return null;
-    }
-    if (!devices.length) {
-      list.replaceChildren(h("li", { class: "meta" }, "No devices paired yet."));
-      return devices;
-    }
-    list.replaceChildren(
-      ...devices.map((d) => {
-        const revoke = h(
-          "button",
-          {
-            type: "button",
-            class: "outline",
-            onclick: async () => {
-              const app = d.kind === "app";
-              const ask = app
-                ? `Sign ${d.name} out? It needs to sign in again to use the app.`
-                : `Stop ${d.name} syncing? It keeps its own copy; you can pair it again later.`;
-              if (!window.confirm(ask)) return;
-              revoke.disabled = true;
-              try {
-                await api.revokeDevice(d.id);
-                status.textContent = app ? `${d.name} is signed out.` : `${d.name} can no longer sync.`;
-              } catch (e) {
-                status.textContent = `Not revoked: ${e.message}`;
-              }
-              showDevices();
-            },
-          },
-          "Revoke",
-        );
-        return h(
-          "li",
-          { class: "device" },
-          h("span", { class: "device-name" }, d.name),
-          h("span", { class: "meta" }, deviceSummary(d)),
-          revoke,
-        );
-      }),
-    );
-    return devices;
   }
 
   async function makeKey() {
@@ -252,8 +289,6 @@ function pairCard() {
     h("p", {}, h("button", { type: "button", class: "primary", onclick: makeKey }, "Make a pairing key")),
     keyBox,
     status,
-    h("h3", {}, "Your devices"),
-    list,
   );
 }
 
@@ -264,6 +299,7 @@ const ROLE_NAMES = { learner: "Learner", admin: "Admin", facilitator: "Facilitat
  * `summary` (/api/progress) and `game` feed the avatar picker. */
 export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null }) {
   const roles = (me.roles || []).map((r) => ROLE_NAMES[r] || r).join(", ");
+  const devices = ownDevices();
   const details = h(
     "dl",
     { class: "account-details" },
@@ -289,7 +325,8 @@ export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, gam
     h("h1", {}, "Your account"),
     h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password. A reset also unpairs your devices."), h("p", { class: "meta" }, PROGRESS_REMINDER)),
     prefsCard(prefs || {}, onPrefs, undefined, me && me.os, { summary, game }, theme),
-    pairCard(),
+    devices.card,
+    pairCard(devices.show),
     admin,
     h(
       "section",

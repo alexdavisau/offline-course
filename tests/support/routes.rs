@@ -20,6 +20,9 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/themes/{name}"),
     (Method::GET, "/module-assets/{id}/{file}"),
     (Method::GET, "/api/me"),
+    // The installable app (Plan 17 Task 7, server role, public).
+    (Method::GET, "/manifest.webmanifest"),
+    (Method::GET, "/sw.js"),
     // Sign-in (server role).
     (Method::POST, "/api/login"),
     (Method::POST, "/api/logout"),

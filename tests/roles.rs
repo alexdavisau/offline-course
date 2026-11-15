@@ -602,7 +602,24 @@ async fn local_role_theme_mutations_still_work() {
 const NOT_ROUTES: &[(&str, &str)] = &[
     (
         "/",
-        "server.rs: an origin URL's empty path, when parsing public_origin",
+        "server.rs: an origin URL's empty path, when parsing public_origin; \
+         web/mod.rs: the web manifest's start_url and scope",
+    ),
+    (
+        "/icons/icon-180.png",
+        "web/mod.rs: a manifest icon, a static file in web/icons",
+    ),
+    (
+        "/icons/icon-192.png",
+        "web/mod.rs: a manifest icon, a static file in web/icons",
+    ),
+    (
+        "/icons/icon-512.png",
+        "web/mod.rs: a manifest icon, a static file in web/icons",
+    ),
+    (
+        "/icons/icon-maskable-512.png",
+        "web/mod.rs: a manifest icon, a static file in web/icons",
     ),
     ("/data", "server.rs: the container's default data directory"),
     (

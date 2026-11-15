@@ -1,6 +1,7 @@
 // Phase 17 Task 6 fix round 1: the account page's device list. A phone
 // app sign-in never syncs (its last_seen never moves), so it is described
-// as a phone app signed in on a date, never "not synced yet".
+// as a phone app signed in on a date, never "not synced yet". Task 7: each
+// line starts with the kind ("Phone app", "Local app").
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./fake_dom.mjs";
@@ -10,13 +11,13 @@ const at = (s) => `T${s}`;
 
 test("a desktop device shows when it was paired and its sync state", () => {
   const base = { id: "d", name: "Mac", kind: "desktop", created_at: 100, revoked: false };
-  assert.equal(deviceSummary({ ...base, last_seen: 100 }, at), "Paired T100 · not synced yet");
-  assert.equal(deviceSummary({ ...base, last_seen: 160 }, at), "Paired T100 · last synced T160");
+  assert.equal(deviceSummary({ ...base, last_seen: 100 }, at), "Local app, paired T100 · not synced yet");
+  assert.equal(deviceSummary({ ...base, last_seen: 160 }, at), "Local app, paired T100 · last synced T160");
 });
 
 test("a pairing from before kinds existed reads as a desktop device", () => {
   const d = { id: "d", name: "Mac", created_at: 100, last_seen: 100, revoked: false };
-  assert.equal(deviceSummary(d, at), "Paired T100 · not synced yet");
+  assert.equal(deviceSummary(d, at), "Local app, paired T100 · not synced yet");
 });
 
 test("a phone app shows when it signed in, with no sync state", () => {
