@@ -132,6 +132,15 @@ export function localTime(unixSeconds) {
     : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+/** The line under a device's name. A desktop pairing: when it was
+ * paired and when it last synced. A phone app sign-in (kind "app") never
+ * syncs, so only when it signed in. `time` formats Unix seconds. */
+export function deviceSummary(d, time = localTime) {
+  if (d.kind === "app") return `Phone app, signed in ${time(d.created_at)}`;
+  const synced = d.last_seen > d.created_at ? `last synced ${time(d.last_seen)}` : "not synced yet";
+  return `Paired ${time(d.created_at)} · ${synced}`;
+}
+
 /** "Pair a device": a fresh key with its expiry and the address to pair
  * with, and the user's live devices, each with Revoke. While a key is
  * shown the list is checked every few seconds; the key goes away once a
@@ -176,11 +185,15 @@ function pairCard() {
             type: "button",
             class: "outline",
             onclick: async () => {
-              if (!window.confirm(`Stop ${d.name} syncing? It keeps its own copy; you can pair it again later.`)) return;
+              const app = d.kind === "app";
+              const ask = app
+                ? `Sign ${d.name} out? It needs to sign in again to use the app.`
+                : `Stop ${d.name} syncing? It keeps its own copy; you can pair it again later.`;
+              if (!window.confirm(ask)) return;
               revoke.disabled = true;
               try {
                 await api.revokeDevice(d.id);
-                status.textContent = `${d.name} can no longer sync.`;
+                status.textContent = app ? `${d.name} is signed out.` : `${d.name} can no longer sync.`;
               } catch (e) {
                 status.textContent = `Not revoked: ${e.message}`;
               }
@@ -189,12 +202,11 @@ function pairCard() {
           },
           "Revoke",
         );
-        const synced = d.last_seen > d.created_at ? `last synced ${localTime(d.last_seen)}` : "not synced yet";
         return h(
           "li",
           { class: "device" },
           h("span", { class: "device-name" }, d.name),
-          h("span", { class: "meta" }, `Paired ${localTime(d.created_at)} · ${synced}`),
+          h("span", { class: "meta" }, deviceSummary(d)),
           revoke,
         );
       }),

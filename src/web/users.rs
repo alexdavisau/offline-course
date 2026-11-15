@@ -273,14 +273,28 @@ async fn list_user_devices(State(state): State<AppState>, Path(id): Path<String>
 }
 
 /// Revokes one of the user's devices: a desktop pairing stops syncing, a
-/// phone app is signed out. 204, or 404 when the device isn't theirs.
+/// phone app is signed out. 204, or 404 when the device isn't theirs. The
+/// revoke is logged with the device, its owner and the admin.
 async fn revoke_user_device(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path((id, device)): Path<(String, String)>,
 ) -> ApiResult {
     let server = accounts_of(&state)?;
+    let admin = acting_admin(&state, &headers)?;
     if !server.devices.revoke(&id, &device).map_err(internal)? {
         return Err(error(StatusCode::NOT_FOUND, "No such device"));
     }
+    // The device was theirs, so the user exists; their name reads better
+    // in the log than their id.
+    let owner = server
+        .accounts
+        .get(&id)
+        .map_err(internal)?
+        .map_or(id, |u| u.username);
+    (server.log)(format!(
+        "admin {:?} revoked device {device} of {owner:?}",
+        admin.username
+    ));
     Ok(StatusCode::NO_CONTENT.into_response())
 }

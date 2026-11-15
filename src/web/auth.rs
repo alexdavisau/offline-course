@@ -327,10 +327,7 @@ async fn me(State(state): State<AppState>, peer: Peer, headers: HeaderMap) -> Ap
             .ok_or_else(sign_in_first)?;
         let renewed = match (server_state(&state), session_cookie(&headers)) {
             (Some(server), Some(secret)) => {
-                let due = server
-                    .sessions
-                    .renew_app_cookie(&secret)
-                    .map_err(internal)?;
+                let due = server.sessions.app_cookie_due(&secret).map_err(internal)?;
                 let secure = cookie_secure(&server.config, &headers, peer.0);
                 due.then(|| cookie(&secret, APP_COOKIE_MAX_AGE_SECS, secure))
             }

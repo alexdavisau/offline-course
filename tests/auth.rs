@@ -1060,16 +1060,20 @@ async fn device_login_creates_app_device_and_lasting_session() {
     assert!(h.get("set-cookie").is_none(), "no re-send at 90 days");
     assert_eq!(s.session_row(&cookie).unwrap().0, i64::MAX);
 
-    // Past 200 days since it was sent, /api/me sends it again, same secret.
+    // Under 200 days left on the cookie as first sent: /api/me sends it
+    // again, same secret, and keeps sending it on every /api/me (the same
+    // header each time), so a re-send that never arrived is made good.
     s.clock.advance(DAY * 111);
     let (status, h, _) = s.send(get_with("/api/me", Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(max_age(&h), APP_MAX_AGE);
     assert_eq!(cookie_pair(&h), cookie, "the same session");
+    let first = set_cookie(&h);
     let (_, h, _) = s.send(get_with("/api/me", Some(&cookie))).await;
-    assert!(
-        h.get("set-cookie").is_none(),
-        "re-sent once, not every time"
+    assert_eq!(
+        set_cookie(&h),
+        first,
+        "re-sent on every /api/me, identically"
     );
 
     // Years on it still works.
@@ -1084,6 +1088,29 @@ async fn device_login_creates_app_device_and_lasting_session() {
         .body(Body::empty())
         .unwrap();
     assert_eq!(s.send(req).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// The renewed cookie is lost with its response (signal drops): the
+/// phone still has the old one, with under 200 days left, and the next
+/// `/api/me` sends the 400-day cookie again.
+#[tokio::test]
+async fn lost_cookie_renewal_is_resent() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let cookie = s.sign_in_app("sam", &pw, "iPhone").await;
+    s.clock.advance(DAY * 250);
+    let (status, lost, _) = s.send(get_with("/api/me", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(max_age(&lost), APP_MAX_AGE, "renewed, but never delivered");
+    s.clock.advance(DAY * 3);
+    let (status, h, _) = s.send(get_with("/api/me", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(max_age(&h), APP_MAX_AGE, "the next /api/me sends it again");
+    assert_eq!(cookie_pair(&h), cookie);
+    // Other requests never carry it; only /api/me renews.
+    let (_, h, _) = s.send(get_with("/api/progress", Some(&cookie))).await;
+    assert!(h.get("set-cookie").is_none());
 }
 
 #[tokio::test]
@@ -1280,6 +1307,12 @@ async fn admin_lists_and_revokes_user_devices() {
     assert_eq!(
         s.send(post_with(&revoke, Some(&admin))).await.0,
         StatusCode::NO_CONTENT
+    );
+    // The revoke is logged: which device, whose, and by which admin.
+    let want = format!("admin \"ada\" revoked device {id} of \"sam\"");
+    assert!(
+        s.log.lock().unwrap().iter().any(|l| l == &want),
+        "the admin's revoke is logged"
     );
     assert_eq!(
         s.status("/api/progress", &phone).await,

@@ -239,13 +239,14 @@ nothing in the compose changes beyond the image tag.
 ### Phone app sign-in and `SameSite=Strict`
 
 The installed phone app (Phase 17) signs in once with a device name and
-stays signed in: its session never expires through use, its cookie lasts
-400 days (the browsers' cap) and `/api/me` sends it again once it has under
-200 days left. It ends when the person signs out in the app, removes the
-device from their device list, or an admin disables the account, resets its
-password, or revokes the device under the person's devices
-(`/api/admin/users/{id}/devices`). A browser sign-in keeps the 30-day
-session.
+stays signed in: its session never expires through use, and its cookie
+lasts 400 days (the browsers' cap). Once the cookie sent at sign-in has
+under 200 days left, every `/api/me` sends it again, so a renewal lost with
+its response is made good by the next. It ends when the person signs out in
+the app, removes the device from their device list, or an admin disables
+the account, resets its password, or revokes the device under the
+person's devices (`/api/admin/users/{id}/devices`). A browser sign-in keeps
+the 30-day session.
 
 The session cookie stays `SameSite=Strict`. On iOS a link from another app
 (Slack, email) opens Safari, not the installed app, so the cross-site

@@ -6,8 +6,8 @@
 //! an app device (`device_id`) and never expires through use: it ends when
 //! the person signs out, the device is revoked, or the account is
 //! disabled or its password reset (which delete every session of the
-//! user). For an app session `last_seen` is when its cookie was last sent,
-//! which is how [`SessionStore::renew_app_cookie`] knows to send it again.
+//! user). Its cookie is sent again by `/api/me` once the one sent at
+//! sign-in has under 200 days left ([`SessionStore::app_cookie_due`]).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -233,19 +233,22 @@ impl SessionStore {
     }
 
     /// Whether the app session `secret` names should have its cookie sent
-    /// again: it has less than [`APP_COOKIE_RENEW_UNDER_SECS`] of its
-    /// [`APP_COOKIE_MAX_AGE_SECS`] left. `true` records it as sent now, so
-    /// it is sent once, not on every request. Always `false` for a browser
-    /// session (its cookie is never re-sent) or an unknown secret.
-    pub fn renew_app_cookie(&self, secret: &str) -> anyhow::Result<bool> {
-        let now = self.now();
-        let sent_before = now - (APP_COOKIE_MAX_AGE_SECS - APP_COOKIE_RENEW_UNDER_SECS);
-        let n = self.conn().execute(
-            "UPDATE sessions SET last_seen = ?2
-             WHERE id_digest = ?1 AND device_id IS NOT NULL AND last_seen < ?3",
-            params![digest(secret), now, sent_before],
-        )?;
-        Ok(n == 1)
+    /// again: the cookie sent at sign-in has less than
+    /// [`APP_COOKIE_RENEW_UNDER_SECS`] of its [`APP_COOKIE_MAX_AGE_SECS`]
+    /// left. Read-only, so it stays `true` from then on and every
+    /// `/api/me` sends the same 400-day cookie: a re-send lost with its
+    /// response is made good by the next one, and the server never has to
+    /// know which one the phone kept. Always `false` for a browser session
+    /// (its cookie is never re-sent) or an unknown secret.
+    pub fn app_cookie_due(&self, secret: &str) -> anyhow::Result<bool> {
+        let signed_in_before = self.now() - (APP_COOKIE_MAX_AGE_SECS - APP_COOKIE_RENEW_UNDER_SECS);
+        Ok(self
+            .conn()
+            .prepare(
+                "SELECT 1 FROM sessions
+                 WHERE id_digest = ?1 AND device_id IS NOT NULL AND created_at < ?2",
+            )?
+            .exists(params![digest(secret), signed_in_before])?)
     }
 
     /// Ends one session (sign out). Signing out an app session also
