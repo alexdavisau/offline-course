@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./fake_dom.mjs";
-import { deviceSummary } from "../../web/views/account.js";
+import { deviceSummary, deviceKindIcon } from "../../web/views/account.js";
 
 const at = (s) => `T${s}`;
 
@@ -25,4 +25,12 @@ test("a phone app shows when it signed in, with no sync state", () => {
   const text = deviceSummary(d, at);
   assert.equal(text, "Phone app, signed in T100");
   assert.ok(!/synced/.test(text));
+});
+
+test("an installed app on a computer reads as an installed app, not a phone", () => {
+  const d = { id: "c", name: "Computer", kind: "app", created_at: 100, last_seen: 100, revoked: false };
+  assert.equal(deviceSummary(d, at), "Installed app, signed in T100");
+  assert.equal(deviceKindIcon(d), "laptop");
+  assert.equal(deviceKindIcon({ ...d, name: "iPhone" }), "phone");
+  assert.equal(deviceKindIcon({ ...d, kind: "desktop", name: "Mac" }), "laptop");
 });

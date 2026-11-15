@@ -76,9 +76,12 @@ test("a device name is a short readable label from the user agent", () => {
   assert.equal(deviceName(IPAD_DESKTOP, 5), "iPad");
   assert.equal(deviceName(ANDROID_CHROME), "Android phone");
   assert.equal(deviceName(ANDROID_TABLET), "Android tablet");
-  for (const ua of [WINDOWS_EDGE, "", undefined, "x".repeat(500)]) {
+  // A mobile browser it doesn't know is a phone.
+  assert.equal(deviceName("Mozilla/5.0 (Mobile; rv:48.0) Gecko/48.0 Firefox/48.0 KAIOS/2.5"), "Phone");
+  // No mobile signal at all (an installed app on a desktop): a computer, never "Phone".
+  for (const ua of [WINDOWS_EDGE, MAC_SAFARI, "", undefined, "x".repeat(500)]) {
     const n = deviceName(ua);
-    assert.equal(n, "Phone");
+    assert.equal(n, "Computer");
   }
   for (const ua of [IPHONE_SAFARI, ANDROID_CHROME, WINDOWS_EDGE]) {
     const n = deviceName(ua);

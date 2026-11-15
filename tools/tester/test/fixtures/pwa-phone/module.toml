@@ -1,0 +1,5 @@
+id = "pwa-phone"
+version = "1.0.0"
+title = "Phone practice"
+kind = "tech"
+summary = "A small course for the phone app's offline scenario (tools/tester/test/pwa_offline.test.mjs)."

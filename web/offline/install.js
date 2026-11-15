@@ -35,14 +35,27 @@ export function shouldShowInstallGuide({ ua, standalone, dismissed, touchPoints 
   return !!appleDevice(ua, touchPoints) && /\bSafari\//.test(ua) && !NOT_SAFARI.test(ua);
 }
 
+/** Whether the phone rules apply (PWA design section 3.3): the installed
+ * app, or a window as narrow as a phone's (the 800 px breakpoint the
+ * lesson page's phone layout already uses). A laptop browser and the
+ * local app at full width are unchanged. */
+export function onPhone(win = globalThis) {
+  return isStandalone(win) || !!(win.matchMedia && win.matchMedia("(max-width: 800px)").matches);
+}
+
+/** The name a computer's sign-in gets: an app installed on a desktop. */
+export const COMPUTER_NAME = "Computer";
+
 /** A short readable name for this device's sign-in ("iPhone", "iPad",
- * "Android phone", "Android tablet", else "Phone"); 1 to 60 characters. */
+ * "Android phone", "Android tablet", "Phone" for another mobile browser,
+ * else "Computer": no mobile sign in the user agent means a desktop);
+ * 1 to 60 characters. */
 export function deviceName(ua, touchPoints = 0) {
   const s = typeof ua === "string" ? ua : "";
   const apple = appleDevice(s, touchPoints);
   if (apple) return apple;
   if (/\bAndroid\b/.test(s)) return /\bMobile\b/.test(s) ? "Android phone" : "Android tablet";
-  return "Phone";
+  return /Mobi/.test(s) ? "Phone" : COMPUTER_NAME;
 }
 
 /** The guide as a bottom sheet (approved mockup, "Get the app"): Terry,

@@ -24,6 +24,26 @@ export class FakeEl extends FakeNode {
     this.hidden = false;
     this.value = "";
   }
+  // A test may put its own stand-in in place.
+  set classList(v) {
+    this._classList = v;
+  }
+  get classList() {
+    if (this._classList) return this._classList;
+    const el = this;
+    const list = () => el.className.split(/\s+/).filter(Boolean);
+    return {
+      add: (...cs) => (el.className = [...new Set([...list(), ...cs])].join(" ")),
+      remove: (...cs) => (el.className = list().filter((c) => !cs.includes(c)).join(" ")),
+      contains: (c) => list().includes(c),
+      toggle: (c, on) => {
+        const want = on === undefined ? !list().includes(c) : on;
+        if (want) el.classList.add(c);
+        else el.classList.remove(c);
+        return want;
+      },
+    };
+  }
   setAttribute(k, v) {
     this.attrs[k] = String(v);
     if (k === "value") this.value = String(v);

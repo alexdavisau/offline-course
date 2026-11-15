@@ -82,6 +82,18 @@ const ICONS = {
     svg("rect", { x: 3, y: 3, width: 10, height: 7.5, rx: 1.2, fill: "none", stroke: "currentColor", "stroke-width": 1.5 }),
     svg("path", { d: "M1 13h14", fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round" }),
   ],
+  // The phone app (Plan 17 Task 10): a lesson locked on the phone, one
+  // that needs signal, and Sync my courses.
+  lock: () => [
+    svg("rect", { x: 3.5, y: 7, width: 9, height: 7, rx: 1.5, fill: "none", stroke: "currentColor", "stroke-width": 1.5 }),
+    svg("path", { d: "M5.5 7V5a2.5 2.5 0 0 1 5 0v2", fill: "none", stroke: "currentColor", "stroke-width": 1.5 }),
+  ],
+  cloud: () => [
+    svg("path", { d: "M4.5 12.5h7a3 3 0 0 0 .4-6A4 4 0 0 0 4.3 7.6a2.5 2.5 0 0 0 .2 4.9z", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linejoin": "round" }),
+  ],
+  sync: () => [
+    svg("path", { d: "M13 6.5A5 5 0 0 0 3.6 5M3 9.5A5 5 0 0 0 12.4 11M3.5 2.5V5.2h2.7M12.5 13.5v-2.7H9.8", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+  ],
   circle: () => [svg("circle", { cx: 8, cy: 8, r: 5.5, fill: "none", stroke: "currentColor", "stroke-width": 1.5 })],
   bulb: () => [
     svg("path", { d: "M8 2a4 4 0 0 0-2.5 7.1V11h5V9.1A4 4 0 0 0 8 2zM6 13.5h4", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" }),

@@ -8,6 +8,9 @@ import { PROGRESS_REMINDER } from "./insights_format.js";
 import { OS_NAMES, OS_LABELS, detectedLabel, appOsLabel } from "../practice_os.js";
 import { avatarPicker, chosenAvatar } from "../avatars.js";
 import { themePicker } from "../theme_choice.js";
+import { COMPUTER_NAME } from "../offline/install.js";
+import { waitingText, assetCacheName } from "../offline/sync.js";
+import { syncButton } from "./phone.js";
 
 /** Shown where a pairing address would be, when the server has no https:// one. */
 export const NO_HTTPS = "This server has no https:// address, so a computer can't pair with it yet.";
@@ -138,9 +141,17 @@ export function localTime(unixSeconds) {
  * phone app sign-in (kind "app") never syncs, so only when it signed in.
  * `time` formats Unix seconds. */
 export function deviceSummary(d, time = localTime) {
-  if (d.kind === "app") return `Phone app, signed in ${time(d.created_at)}`;
+  if (d.kind === "app") return `${installedOnComputer(d) ? "Installed app" : "Phone app"}, signed in ${time(d.created_at)}`;
   const synced = d.last_seen > d.created_at ? `last synced ${time(d.last_seen)}` : "not synced yet";
   return `Local app, paired ${time(d.created_at)} · ${synced}`;
+}
+
+/** An app sign-in from a desktop (offline/install.js names it "Computer"). */
+const installedOnComputer = (d) => d.kind === "app" && d.name === COMPUTER_NAME;
+
+/** The device's icon: a phone for a phone app sign-in, else a laptop. */
+export function deviceKindIcon(d) {
+  return d.kind === "app" && !installedOnComputer(d) ? "phone" : "laptop";
 }
 
 /**
@@ -189,7 +200,7 @@ export function deviceList({ load, revoke, ask, removed, none = "No devices yet.
         return h(
           "li",
           { class: "device" },
-          h("span", { class: "device-icon", "aria-hidden": "true" }, icon(d.kind === "app" ? "phone" : "laptop", 18)),
+          h("span", { class: "device-icon", "aria-hidden": "true" }, icon(deviceKindIcon(d), 18)),
           h("span", { class: "device-text" }, h("span", { class: "device-name" }, d.name), h("span", { class: "meta" }, deviceSummary(d))),
           remove,
         );
@@ -292,12 +303,124 @@ function pairCard(showDevices) {
   );
 }
 
+// ---------- the phone app: Storage, and signing out with answers waiting ----------
+
+const mb = (bytes) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+/** What signing out asks while answers are still on this phone. */
+export function pendingSignOutText(n) {
+  return `${waitingText(n)}. They stay on this phone and go to the server when you sign in here again.\n\nPress OK to sign out anyway, or Cancel to stay and sync them first.`;
+}
+
+/** Signing out with answers waiting warns first (design section 3.6):
+ * resolves whether to go ahead. Cancel starts a sync (`sync()`) instead. */
+export async function confirmSignOut({ waiting, confirm, sync }) {
+  if (!waiting) return true;
+  if (confirm(pendingSignOutText(waiting))) return true;
+  sync();
+  return false;
+}
+
+/** Removes a course's download (and its images no other stored course
+ * uses) from the phone. Its waiting answers are never touched. */
+export async function removeFromPhone(store, id, { userId = null, caches = globalThis.caches } = {}) {
+  const bundle = await store.course(id);
+  await store.removeCourse(id);
+  if (!bundle || !caches || userId === null) return;
+  const used = new Set((await store.courses()).flatMap((b) => b.assets || []));
+  const cache = await caches.open(assetCacheName(userId));
+  for (const path of bundle.assets || []) if (!used.has(path)) await cache.delete(path);
+}
+
+/**
+ * The installed app's Storage (design section 3.8): the space each stored
+ * course takes (the size the sync report counts, `listed.bytes`) with
+ * Remove from phone, the total, answers the server refused with why, and
+ * Sync my courses. `store()` resolves the phone store. Returns `{el, show}`.
+ */
+export function storageCard({ store, userId = null, ctx = null, caches = globalThis.caches }) {
+  const total = h("span", { class: "count" });
+  const list = h("ul", { class: "phone-storage-list" });
+  const refusedBox = h("div", { class: "phone-refused" });
+  const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
+  async function show() {
+    let s;
+    let courses;
+    let refused;
+    try {
+      s = await store();
+      courses = await s.courses();
+      refused = await s.refused();
+    } catch (e) {
+      list.replaceChildren(h("li", { class: "meta" }, `Couldn't read this phone's storage: ${e.message}`));
+      return;
+    }
+    const bytes = (b) => (b.listed && b.listed.bytes) || 0;
+    total.textContent = `${mb(courses.reduce((n, b) => n + bytes(b), 0))} on this phone`;
+    list.replaceChildren(
+      ...(courses.length
+        ? courses.map((b) => {
+            const n = (b.lessons || []).filter((l) => l.spec != null).length;
+            const remove = h("button", { type: "button", class: "outline small", onclick: async () => {
+              remove.disabled = true;
+              try {
+                await removeFromPhone(s, b.id, { userId, caches });
+                status.textContent = `${b.title} is off this phone. Its answers stay until they're sent.`;
+              } catch (e) {
+                status.textContent = `Not removed: ${e.message}`;
+              }
+              await show();
+            } }, "Remove from phone");
+            return h(
+              "li",
+              { class: "phone-storage-item", "data-course": b.id },
+              h("span", { class: "device-text" }, h("span", { class: "device-name" }, b.title), h("span", { class: "meta" }, `${mb(bytes(b))} · ${n} ${n === 1 ? "lesson" : "lessons"}`)),
+              remove,
+            );
+          })
+        : [h("li", { class: "meta" }, "Nothing on this phone yet. Sync my courses downloads the courses you're working on.")]),
+    );
+    const byId = new Map(courses.map((b) => [b.id, b]));
+    refusedBox.replaceChildren(
+      ...(refused.length
+        ? [
+            h("h3", {}, "Answers the server didn't take"),
+            h("p", { class: "meta" }, "They stay on this phone. Sync my courses sends them again."),
+            h(
+              "ul",
+              { class: "phone-refused-list" },
+              refused.map(({ change, reason }) => {
+                const b = byId.get(change.module_id);
+                const l = b && (b.lessons || []).find((x) => x.key === change.lesson_key);
+                return h("li", {}, `${(b && b.title) || change.module_id}, ${(l && l.title) || change.lesson_key}: ${reason}`);
+              }),
+            ),
+          ]
+        : []),
+    );
+  }
+  const el = h(
+    "section",
+    { class: "account-card phone-storage" },
+    h("h2", {}, "Storage ", total),
+    h("p", { class: "meta" }, "Courses kept on this phone for when there's no signal."),
+    list,
+    status,
+    refusedBox,
+    ctx ? h("p", {}, syncButton(ctx, () => show())) : null,
+  );
+  return { el, show };
+}
+
 const ROLE_NAMES = { learner: "Learner", admin: "Admin", facilitator: "Facilitator" };
 
 /** `me` is /api/me; `onSignOut` ends this session; `prefs` and
  * `onPrefs` are the user's preferences and what applies a saved change;
  * `summary` (/api/progress) and `game` feed the avatar picker. */
-export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null }) {
+export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null, phone = null }) {
+  // The installed app: what this phone keeps (`phone` is {store, ctx}).
+  const storage = phone ? storageCard({ store: phone.store, userId: me.id, ctx: phone.ctx }) : null;
+  if (storage) storage.show();
   const roles = (me.roles || []).map((r) => ROLE_NAMES[r] || r).join(", ");
   const devices = ownDevices();
   const details = h(
@@ -326,6 +449,7 @@ export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, gam
     h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password. A reset also unpairs your devices."), h("p", { class: "meta" }, PROGRESS_REMINDER)),
     prefsCard(prefs || {}, onPrefs, undefined, me && me.os, { summary, game }, theme),
     devices.card,
+    storage ? storage.el : null,
     pairCard(devices.show),
     admin,
     h(
