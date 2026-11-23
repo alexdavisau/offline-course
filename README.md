@@ -189,6 +189,19 @@ The local app has one active theme. On the server (0.14.0):
 - **`/healthz` can slow under heavy library loads.** Several concurrent library requests for learners with very long histories (around 100,000 events) can delay `/healthz` while they hold the database: about 400 ms with four at once, measured on the development Mac (Plan 2f bench, `tests/history_bench.rs`). The image's health check allows 5 s.
 - **Windows command checks don't end background jobs.** Process groups are ended on macOS and Linux only; on Windows a check's or Run's leftover background job keeps running ([AUTHORING section 5.5](docs/AUTHORING.md#55-command-a-check-script)).
 
+### Phone app
+
+On a server, a learner on an iPhone opens the site in Safari and chooses **Add to your home screen** (Safari on an iPhone shows a short guide once; **Not now** dismisses it for good). The installed app signs in once, with a device name, and stays signed in: its session never expires through use and its cookie lasts 400 days. A Safari tab is unchanged: online only, 30-day session. Nothing here changes the laptop or the local app.
+
+- **Three tiers per lesson**, decided by the platform from the lesson's work area, check and `[run]` (authors do nothing, AUTHORING section 8.3.1): **offline** (an `answer`-area lesson with an `answer`, `answers`, `choice` or all-`answer` `criteria` check, whose regex patterns are in a small subset the browser reads as the server does), **Needs signal** (works on the phone, checked by the server) and **Do this one on your computer**. Event mode is never offline.
+- **Sync my courses** downloads each assigned, offline-capable course for the lessons the learner can open next (the phone window), stores them per person on the phone, and sends the answers given offline. The report reads `N courses, N lessons ready offline, X.X MB`. Signing in or opening the app on signal syncs too; a lost connection mid-sync loses nothing: the same answers can be sent again and are recorded once.
+- **Offline answers.** Check works with no signal, and a pass is shown only after the answer is saved on the phone (`Couldn't save this answer on the phone. Try again.` otherwise). The header shows `N answers waiting to sync`. An answer is checked against the course version it was given in. A wrong phone clock never refuses an answer; the server records it at its receive time.
+- **Storage** (under the account page) lists each course on the phone with **Remove from phone** and, afterwards, **Put back on phone**. Signing out needs signal, so the sign-out reaches the server.
+- **Course deleted on the server.** The answers the phone sent stay saved; the phone shows `<title> was removed from the server; your N answers are saved there.` An admin or facilitator sees `N answers from N people are saved for <id> <version>, which was deleted.` on **Manage** and chooses **I've permanently deleted it** to purge them.
+- **Devices.** An account page lists its devices; a person can remove one, and an admin can list and revoke a person's devices. Disabling an account or resetting its password ends its app sign-ins too. See `deploy/README.md`, "Phone app sign-in and `SameSite=Strict`".
+- **Limits** of one upload (`POST /api/offline/answers`): 100 changes, 16 MiB, 16 KiB per answer; the phone batches to fit.
+- Tests: `tests/offline_*.rs`, `tests/js/*.test.mjs`, and the phone scenario `tools/tester/test/pwa_offline.test.mjs` (a real browser at iPhone size, run in the nightly).
+
 ## Event mode
 
 Event mode (Plan 2d) runs a case module as a timed, scored team game in a room, with a facilitator walking around on a phone or tablet. It exists only in the server role: the event and facilitator routes are not mounted in the local app (404).

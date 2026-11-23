@@ -255,6 +255,20 @@ and its cookie, in its own storage, is unaffected. Opening the app from its
 home-screen icon is a same-site navigation. The Origin check is still the
 CSRF protection; nothing here loosens it.
 
+### What 0.16.0 adds to the database
+
+All additive, made by guarded migrations when `progress.db` is opened (each in one IMMEDIATE transaction, so two processes can't both migrate):
+
+| Change | Where | Purpose |
+| --- | --- | --- |
+| `devices.kind TEXT NOT NULL DEFAULT 'desktop'` | `ALTER TABLE`, if the column is absent | `desktop` pairings (the Mac app) against `app` sign-ins (the phone) |
+| `sessions.device_id TEXT` and index `sessions_device` | `ALTER TABLE`, if absent | links an app session to its device |
+| `offline_saved` | `CREATE TABLE IF NOT EXISTS` | every answer a phone sent, keyed by `change_id`, with the course version it was given in |
+| `offline_purged` | `CREATE TABLE IF NOT EXISTS` | course versions an admin purged, so late answers for them are discarded |
+
+An app sign-in is a `devices` row with `kind = 'app'` (no usable token) and a `sessions` row with that `device_id` and `expires_at` at the integer maximum, so it never expires through use.
+
+
 ## Rollback
 
 **Rolling back from the no-courses image (Plan 2e.1) to a 2e image** (one
@@ -290,6 +304,13 @@ compose apart from the image line. Keep that image on
 Pinky until the latest deploy has settled. An older image is not a tag swap: the
 pre-sandbox `trainer-local:2026-10-19-77a72a2` doesn't know this compose's
 sandbox flags, and `serve` would exit at start and restart loop.
+
+**Rolling back from 0.16.0 (the phone app) to 0.15.0.** No data step. The new columns and tables are ignored by 0.15.0, whose statements name their columns (the `kind` default is `desktop`), and the data directory works under either image; rolling forward again finds everything as it was, including the saved answers. But 0.15.0 doesn't know the phone app:
+- **App sign-ins keep working, as ordinary sessions.** 0.15.0 resolves a session by its secret and ignores `device_id`, so installed phones stay signed in. It also slides an app session's expiry to 30 days from use like a browser session, so an app signed in before the rollback expires after 30 days unused (on 0.15.0, and after rolling forward, since 0.16.0 doesn't reset it). A phone not opened in 30 days then asks to sign in again.
+- **Removing a device, signing out of the app, disabling the account and resetting its password don't reach the app sign-in's session** on 0.15.0 the way they do on 0.16.0 (it has no device link): disable or reset still ends the person's sessions, but revoking one device does not. The device list shows an app sign-in as a pairing.
+- **The offline routes are gone** (`/api/offline/*` answer 404). A phone keeps every answer it hasn't sent and shows them waiting; they are sent after rolling forward, or once the server is 0.16.0 again. Nothing is deleted from a phone until the server confirms it.
+- The installed app's cached shell is 0.16.0's. The server serves 0.15.0's pages to browsers; a phone running offline from the cache still works for the lessons it holds.
+- Courses deleted while 0.15.0 ran can't have their saved answers purged until 0.16.0 is back.
 
 The data needs no step. Plan 2d.1's schema is additive (the
 `em_deleted_events` table and its triggers, and a `test` key in an event's

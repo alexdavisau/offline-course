@@ -24,6 +24,7 @@ tester_uid=1001 # pwuser in mcr.microsoft.com/playwright:v1.64.0-noble
 # quick run takes about 20 min, a full one several hours. NIGHTLY_TIMEOUT
 # (timeout(1) syntax, such as 90m or 6h) overrides it.
 if [ "$MODE" = full ]; then limit=${NIGHTLY_TIMEOUT:-6h}; else limit=${NIGHTLY_TIMEOUT:-90m}; fi
+pwa_limit=${PWA_TIMEOUT:-20m} # the phone app's offline scenario, after the tester
 log_keep_lines=50000 # the log is cut to its last lines once over 10 MB
 
 mkdir -p "$state" "$RESULTS_DIR"
@@ -74,8 +75,8 @@ on_signal() {
 # GNU timeout where Ubuntu ships it under another name: the default on
 # Ubuntu 25.10 (uutils 0.2.2) exits 125, not 124, on a timeout with --kill-after.
 timeout_bin=$(command -v gnutimeout || command -v timeout)
-bounded() { # COMMAND...: in the background, stopped after $limit
-  "$timeout_bin" --signal=TERM --kill-after=60s "$limit" "$@" &
+bounded() { # COMMAND...: in the background, stopped after $limit (or $limit_for)
+  "$timeout_bin" --signal=TERM --kill-after=60s "${limit_for:-$limit}" "$@" &
   child=$!
   wait "$child"
 }
@@ -108,6 +109,20 @@ nightly() {
   # Only the tester is attached: init exiting 0 once the admin exists must
   # not count as "a container exited" and abort the run.
   run "tester" bounded docker compose -p trainer-nightly -f "$here/compose.yml" up --abort-on-container-exit --exit-code-from tester tester
+  # The phone app's offline scenario (pwa_offline) runs next, on the same
+  # scratch trainer, so Kuma goes down if offline sync breaks. A tester that
+  # failed or timed out keeps its own code and step; a clean tester run that
+  # is followed by a failing scenario reports the scenario's.
+  if [ "$step" = tester ] && [ "$code" -eq 0 ]; then
+    pwa_step
+  fi
+}
+pwa_step() {
+  # `up --abort-on-container-exit` stopped the scratch trainer with the tester;
+  # start it again (no init: the admin already exists) and wait for healthy.
+  run "pwa_offline (scratch trainer restart)" compose up -d --no-deps --wait --wait-timeout 120 trainer || return
+  step="pwa_offline"
+  limit_for=$pwa_limit run "pwa_offline" bounded docker compose -p trainer-nightly -f "$here/compose.yml" run --rm --no-deps pwa
 }
 nightly
 

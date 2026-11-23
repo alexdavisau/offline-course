@@ -4,6 +4,25 @@ All notable changes to Trainersaurus are recorded here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-11-16
+
+Phase 17: the phone app, an installable PWA for iPhone.
+
+### Added
+
+- Phone tiers: each lesson is offline (checked on the phone), needs signal, or for a computer, decided by the platform from its work area, check and `[run]`; authors do nothing. Offline lessons are `answer`-area lessons with an `answer`, `answers`, `choice` or all-`answer` `criteria` check whose regex patterns pass `offline_regex_ok`, a small subset the browser reads as the server does (`src/offline/tier.rs`, AUTHORING section 8.3.1). The phone window decides which lessons a phone may open next, offline and online (`src/offline/window.rs`).
+- Offline bundles: `GET /api/offline/courses` (version, `finished`, window and `etag` per course) and `GET /api/offline/courses/{id}` (the lessons, choice questions with rendered text, images). Event-mode courses are never offered.
+- Offline answer upload, `POST /api/offline/answers`: idempotent by `change_id` (XP once), checked against the version the answer was given in, a wrong phone clock recorded at the server's time, at most 100 changes, 16 MiB and 16 KiB per answer. New tables `offline_saved` and `offline_purged`; an admin or facilitator sees `N answers from N people are saved for <id> <version>, which was deleted.` and chooses **I've permanently deleted it**.
+- Device sign-in: the installed app signs in with a device name and stays signed in (an `app` device and a session that never expires through use, with a 400-day cookie re-sent from `/api/me` once under 200 days remain). A person can list and remove their devices; an admin can list and revoke a person's; disabling an account or resetting its password ends its app sign-ins. New columns `devices.kind` and `sessions.device_id`, by guarded migrations.
+- The installable shell: web manifest, service worker (`sw.js`), icons, and an iPhone **Add to your home screen** guide.
+- Phone storage and sync: a per-person IndexedDB on the phone (answers waiting, removed courses), **Sync my courses** with timeouts and a report (`N courses, N lessons ready offline, X.X MB`), a per-person offline asset cache.
+- Phone screens: offline lessons, a **Needs signal** note, `N answers waiting to sync`, a Storage list with **Remove from phone** and **Put back on phone**, and `Signing out needs signal.`
+- The nightly tester runs a `pwa_offline` scenario (a phone-sized browser: sign in, sync, pass lessons offline, sync back), so a break in offline sync fails the nightly run.
+
+### Changed
+
+- Rolling back to 0.15.0 needs no data step; see `deploy/README.md`, "What 0.16.0 adds to the database" and "Rollback" for what 0.15.0 does with app sign-ins and saved answers.
+
 ## [Unreleased]
 
 ### Added

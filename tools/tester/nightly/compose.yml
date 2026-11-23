@@ -100,6 +100,32 @@ services:
       - ${RESULTS_DIR:?set RESULTS_DIR}:/results
     networks: [nightly]
 
+  # The phone app's offline scenario (tools/tester/test/pwa_offline.test.mjs),
+  # run by run-nightly.sh after the tester with `compose run`, not started by
+  # `up tester`. It uses the admin the init service made (no other account or
+  # secret), imports the packed pwa-phone fixture course, makes its own scratch
+  # learner, and drives a phone-sized Chromium. Its screenshots go under
+  # /results/pwa/. A failing scenario fails the nightly run, so Kuma alerts.
+  pwa:
+    image: trainer-nightly-tester:latest
+    pull_policy: never
+    depends_on:
+      trainer:
+        condition: service_healthy
+    init: true
+    shm_size: 1gb
+    env_file: ${NIGHTLY_ENV_FILE:?set NIGHTLY_ENV_FILE}
+    environment:
+      TESTER_ADMIN_USER: nightly-admin
+      PWA_TARGET: http://trainer:8800
+      PWA_ALLOW_REMOTE: "1"
+      PWA_COURSE_ZIP: /tmp/pwa-phone.zip
+      PWA_RESULTS: /results
+    entrypoint: ["sh", "-c", "trainer pack test/fixtures/pwa-phone --out \"$$PWA_COURSE_ZIP\" && exec node --test test/pwa_offline.test.mjs"]
+    volumes:
+      - ${RESULTS_DIR:?set RESULTS_DIR}:/results
+    networks: [nightly]
+
 volumes:
   nightly-data:
 

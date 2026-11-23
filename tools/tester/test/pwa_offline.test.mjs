@@ -11,6 +11,9 @@
 //   TESTER_ADMIN_USER    its admin, and
 //   TESTER_ADMIN_PASSWORD
 //   PWA_COURSE_ZIP       test/fixtures/pwa-phone packed (`trainer pack`)
+//   PWA_ALLOW_REMOTE     set (to 1) for a scratch container on a private network, such as the
+//                        nightly's http://trainer:8800; the browser is then told that origin
+//                        is secure, as a service worker needs (loopback already is)
 //   PWA_RESULTS          where screenshots go (default: the tester's results
 //                        folder, ~/.local/share/trainer-tester), under pwa/<time>/
 // Light and dark screenshots of each screen are written for review.
@@ -22,9 +25,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "../lib/setup.mjs";
-import { assertScratchTarget } from "../lib/guard.mjs";
+import { assertScratchTarget, isLoopback } from "../lib/guard.mjs";
 
 const TARGET = process.env.PWA_TARGET;
+const ALLOW_REMOTE = !!process.env.PWA_ALLOW_REMOTE;
 const SKIP = TARGET ? false : "set PWA_TARGET (and the admin and course zip) to run the phone app scenario";
 const COURSE = "pwa-phone";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
@@ -32,8 +36,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Imports the fixture course (or finds it already there), and makes a learner assigned to it. */
 async function setUp() {
-  assertScratchTarget(TARGET);
-  const admin = new Client(TARGET);
+  assertScratchTarget(TARGET, { allowRemote: ALLOW_REMOTE });
+  const admin = new Client(TARGET, { allowRemote: ALLOW_REMOTE });
   await admin.must("POST", "/api/login", { json: { username: process.env.TESTER_ADMIN_USER, password: process.env.TESTER_ADMIN_PASSWORD } });
   const zip = process.env.PWA_COURSE_ZIP;
   assert.ok(zip && fs.existsSync(zip), "PWA_COURSE_ZIP names the packed fixture course");
@@ -48,7 +52,7 @@ async function setUp() {
   const username = `pwa-${crypto.randomBytes(4).toString("hex")}`;
   const password = crypto.randomBytes(18).toString("base64url");
   const made = await admin.must("POST", "/api/admin/users", { json: { username } });
-  const learner = new Client(TARGET);
+  const learner = new Client(TARGET, { allowRemote: ALLOW_REMOTE });
   await learner.must("POST", "/api/invite/redeem", { json: { secret: made.invite_url.split("#/invite/")[1], password } });
   await admin.must("POST", "/api/manage/assignments", { json: { course: COURSE, targets: [{ user: made.user.id }] } });
   return { username, password, learner, userId: made.user.id };
@@ -72,7 +76,7 @@ test("pwa_offline: sign in, sync, pass offline across the blocker, reload, sync 
   const written = [];
   const problems = [];
 
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, args: isLoopback(new URL(TARGET).hostname) ? [] : [`--unsafely-treat-insecure-origin-as-secure=${new URL(TARGET).origin}`] });
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: IPHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 2, colorScheme: "light", serviceWorkers: "allow" });
     await context.addInitScript(standalone);
