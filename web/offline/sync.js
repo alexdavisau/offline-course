@@ -164,6 +164,18 @@ async function timed(ms, start) {
   }
 }
 
+/** A sync's `sameUser`: true while `userId` is the one signed in
+ * (`me()`, /api/me) and no sign-out is under way (`signingOut()`). Once
+ * sign-out starts, the sync stops at its next request; the request in
+ * flight finishes with the outgoing person's cookie (final review M2). */
+export function stillSignedIn(userId, { me, signingOut }) {
+  return () => {
+    if (signingOut()) return false;
+    const who = me();
+    return !!who && who.id === userId;
+  };
+}
+
 /**
  * One sync. `userId` names this person's images cache. `manual`: the
  * person pressed Sync my courses, so answers the server refused are sent

@@ -1113,6 +1113,44 @@ async fn lost_cookie_renewal_is_resent() {
     assert!(h.get("set-cookie").is_none());
 }
 
+/// After a rollback to 0.15.0, which slides an app session's expiry like a
+/// browser session's, rolling forward makes the sign-in lasting again on
+/// its next use (final review M6).
+#[tokio::test]
+async fn app_session_regains_lasting_expiry_after_rollback() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let cookie = s.sign_in_app("sam", &pw, "iPhone").await;
+    // What 0.15.0 leaves behind: a finite expiry 30 days from its last use.
+    s.db()
+        .execute(
+            "UPDATE sessions SET expires_at = last_seen + ?1 WHERE id_digest = ?2",
+            rusqlite::params![
+                SESSION_TTL_SECS,
+                trainer::accounts::token::digest(&secret_of(&cookie))
+            ],
+        )
+        .unwrap();
+    s.clock.advance(DAY * 10);
+    assert_eq!(s.status("/api/progress", &cookie).await, StatusCode::OK);
+    assert_eq!(
+        s.session_row(&cookie).unwrap().0,
+        i64::MAX,
+        "lasting again after its first use"
+    );
+    // Long past the old 30 days: still signed in.
+    s.clock.advance(DAY * 400);
+    assert_eq!(s.status("/api/progress", &cookie).await, StatusCode::OK);
+
+    // A browser session is never made lasting.
+    let (_, headers, _) = s.send(login("sam", &pw)).await;
+    let browser = cookie_pair(&headers);
+    s.clock.advance(DAY * 2);
+    assert_eq!(s.status("/api/progress", &browser).await, StatusCode::OK);
+    assert!(s.session_row(&browser).unwrap().0 < i64::MAX);
+}
+
 #[tokio::test]
 async fn browser_login_unchanged_30_days() {
     let s = Server::new();

@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { walk } from "./fake_dom.mjs";
-import { shouldShowInstallGuide, deviceName, installGuide } from "../../web/offline/install.js";
+import { shouldShowInstallGuide, deviceName, installGuide, startServiceWorker } from "../../web/offline/install.js";
 import { loginView } from "../../web/views/login.js";
 import { devicesCard } from "../../web/views/account.js";
 import { userDevices } from "../../web/views/admin_users.js";
@@ -186,4 +186,54 @@ test("a person with no devices says so", async () => {
   button(panel, "Devices").fire("click");
   await settle();
   assert.match(text(panel), /No devices/);
+});
+
+// ---------- the service worker: the installed app only (final review I1) ----------
+
+/** A window whose `(display-mode: standalone)` is `standalone`. */
+const win = (standalone) => ({ matchMedia: (q) => ({ matches: standalone && /display-mode:\s*standalone/.test(q) }) });
+
+/** navigator.serviceWorker with `regs` registered; records calls. */
+function fakeNav(regs = []) {
+  const calls = [];
+  const serviceWorker = {
+    async register(url, opts) {
+      calls.push(["register", url, opts]);
+      return {};
+    },
+    async getRegistrations() {
+      calls.push(["getRegistrations"]);
+      return regs.map((name) => ({ unregister: async () => (calls.push(["unregister", name]), true) }));
+    },
+  };
+  return { calls, nav: { serviceWorker } };
+}
+
+function fakeCacheNames(names) {
+  const left = new Set(names);
+  return { left, keys: async () => [...left], delete: async (n) => left.delete(n) };
+}
+
+test("the worker is registered only in the installed app", async () => {
+  const { calls, nav } = fakeNav();
+  const caches = fakeCacheNames(["shell-abc", "offline-assets-u1"]);
+  await startServiceWorker({ nav, win: win(true), caches });
+  assert.deepEqual(calls, [["register", "/sw.js", { scope: "/" }]]);
+  assert.deepEqual([...caches.left], ["shell-abc", "offline-assets-u1"], "nothing cleared in the app");
+});
+
+test("a page that isn't the installed app unregisters every worker and drops the shell caches, keeping waiting images", async () => {
+  const { calls, nav } = fakeNav(["one", "two"]);
+  const caches = fakeCacheNames(["shell-old", "shell-new", "offline-assets-u1", "offline-assets-u2", "other"]);
+  await startServiceWorker({ nav, win: win(false), caches });
+  assert.deepEqual(calls, [["getRegistrations"], ["unregister", "one"], ["unregister", "two"]], "never registers");
+  assert.deepEqual([...caches.left], ["offline-assets-u1", "offline-assets-u2", "other"]);
+});
+
+test("a browser without service workers is left alone", async () => {
+  const caches = fakeCacheNames(["shell-x"]);
+  await startServiceWorker({ nav: {}, win: win(false), caches });
+  await startServiceWorker({ nav: {}, win: win(true), caches });
+  await startServiceWorker({ nav: undefined, win: win(false), caches: undefined });
+  assert.deepEqual([...caches.left], ["shell-x"]);
 });

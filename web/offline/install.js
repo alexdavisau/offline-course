@@ -17,6 +17,26 @@ export function isStandalone(win = globalThis) {
   return !!(win.matchMedia && win.matchMedia("(display-mode: standalone)").matches);
 }
 
+/**
+ * The service worker (web/sw.js), server role: registered only in the
+ * installed app. Any other page (a laptop browser, a Safari tab)
+ * unregisters every worker and deletes the "shell-*" caches, cleaning up
+ * after a 0.16.0 that registered it everywhere (final review I1). The
+ * "offline-assets-*" caches and IndexedDB are never touched, so answers
+ * waiting on a phone survive. Browsers without service workers are left
+ * alone.
+ */
+export async function startServiceWorker({ nav = globalThis.navigator, win = globalThis, caches = globalThis.caches } = {}) {
+  if (!nav || !("serviceWorker" in nav)) return;
+  if (isStandalone(win)) {
+    await nav.serviceWorker.register("/sw.js", { scope: "/" });
+    return;
+  }
+  for (const reg of await nav.serviceWorker.getRegistrations()) await reg.unregister();
+  if (!caches) return;
+  for (const name of await caches.keys()) if (name.startsWith("shell-")) await caches.delete(name);
+}
+
 /** iPhone or iPad, from the user agent. iPadOS asks for desktop sites by
  * default and then names a Mac, which has no touch screen. */
 function appleDevice(ua, touchPoints) {

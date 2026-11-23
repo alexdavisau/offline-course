@@ -187,7 +187,8 @@ impl SessionStore {
     /// The signed-in user, when `secret` names a live session of an
     /// enabled user. A browser session's use slides its expiry to 30 days
     /// from now, written at most once an hour; an app session's never
-    /// moves. An expired session, an app session whose device is revoked
+    /// moves (one a rollback to 0.15.0 left with a finite expiry is made
+    /// lasting again on its next use). An expired session, an app session whose device is revoked
     /// or gone, or one whose user is gone or disabled, is deleted.
     pub fn resolve(&self, secret: &str) -> anyhow::Result<Option<User>> {
         let id = digest(secret);
@@ -223,6 +224,14 @@ impl SessionStore {
                 return Ok(None);
             }
         };
+        // An app session that lived through a rollback to 0.15.0 had its
+        // expiry slid like a browser session's: lasting again.
+        if device_id.is_some() && expires_at != APP_SESSION_EXPIRES_AT {
+            self.conn().execute(
+                "UPDATE sessions SET expires_at = ?2 WHERE id_digest = ?1",
+                params![id, APP_SESSION_EXPIRES_AT],
+            )?;
+        }
         if device_id.is_none() && now - last_seen >= SLIDE_EVERY_SECS {
             self.conn().execute(
                 "UPDATE sessions SET last_seen = ?2, expires_at = ?3 WHERE id_digest = ?1",

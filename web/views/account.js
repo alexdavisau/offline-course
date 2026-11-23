@@ -321,6 +321,24 @@ export async function confirmSignOut({ waiting, confirm, sync }) {
   return false;
 }
 
+/** The sign-out button's label while signing out waits (a sync in flight
+ * finishing, then the server). */
+export const SIGNING_OUT = "Signing out…";
+
+/** Shows SIGNING_OUT on `button` and disables it; returns the function
+ * that puts it back (signing out refused or cancelled). No button: a no-op. */
+export function markSigningOut(button) {
+  if (!button) return () => {};
+  const children = [...(button.childNodes || button.children)];
+  const disabled = button.disabled;
+  button.replaceChildren(SIGNING_OUT);
+  button.disabled = true;
+  return () => {
+    button.replaceChildren(...children);
+    button.disabled = disabled;
+  };
+}
+
 /** Shown, and nothing cleared, when signing out can't reach the server. */
 export const SIGN_OUT_NEEDS_SIGNAL = "Signing out needs signal.";
 

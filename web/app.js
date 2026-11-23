@@ -7,14 +7,14 @@ import * as api from "./api.js";
 import { h, icon, errorBox, xpChip, streakChip, compactChip } from "./ui.js";
 import { libraryView, offlineLibraryView } from "./views/library.js";
 import { moduleView, offlineModuleView } from "./views/module.js";
-import { phoneLessonView, phoneWaiting, keptAtSignInText } from "./views/phone.js";
+import { phoneLessonView, phoneWaiting, keptAtSignInText, sessionEnded } from "./views/phone.js";
 import { lessonView } from "./views/lesson.js";
 import { progressView } from "./views/progress.js";
 import { certificateView } from "./views/certificate.js";
 import { settingsView } from "./views/settings.js";
 import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
-import { accountView, confirmSignOut, endSession } from "./views/account.js";
+import { accountView, confirmSignOut, endSession, markSigningOut } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
 import { profilesView } from "./views/profiles.js";
 import { pairView } from "./views/pair.js";
@@ -39,10 +39,10 @@ import { authoringView } from "./views/authoring.js";
 import { reminders } from "./views/reminders.js";
 import { avatarImg, chosenAvatar } from "./avatars.js";
 import { appName, showAppName } from "./theme_choice.js";
-import { offerInstall } from "./offline/install.js";
+import { offerInstall, isStandalone, startServiceWorker } from "./offline/install.js";
 import { createStore } from "./offline/store.js";
 import { openIdb } from "./offline/idb.js";
-import { oneAtATime, syncNow } from "./offline/sync.js";
+import { oneAtATime, syncNow, stillSignedIn } from "./offline/sync.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -92,15 +92,13 @@ function syncThemeColour() {
 }
 
 /** The installable app (Plan 17 Task 7), server role only: the service
- * worker, and in Safari on an iPhone or iPad the home-screen guide. Once
- * per page load. */
+ * worker in the installed app (removed from any other page), and in
+ * Safari on an iPhone or iPad the home-screen guide. Once per page load. */
 let pwaStarted = false;
 function startPwa() {
   if (pwaStarted || !isServer()) return;
   pwaStarted = true;
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((e) => console.error("The app couldn't be set up for offline use:", e));
-  }
+  startServiceWorker().catch((e) => console.error("The app couldn't be set up for offline use:", e));
   offerInstall({ appName: appName(theme), storage: storage() });
   // Sync my courses quietly (design section 3.7): now, if there's signal,
   // and whenever the signal comes back.
@@ -110,7 +108,7 @@ function startPwa() {
 
 /** The installed app only (design section 3.4): a Safari tab is online only. */
 function standalone() {
-  return !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  return isStandalone();
 }
 
 // ---------- the installed app with no signal (design sections 3.5, 3.6) ----------
@@ -189,8 +187,9 @@ const syncCourses = oneAtATime(async (opts = {}) => {
   // The store is this person's: the sync stops the moment someone else
   // (or nobody) is signed in, so their answers never go with another's
   // session (Task 10 review I4).
+  // Signing out stops it too, at its next request (final review M2).
   const userId = me.id;
-  const sameUser = () => !!me && me.id === userId;
+  const sameUser = stillSignedIn(userId, { me: () => me, signingOut: () => signingOut });
   let result;
   try {
     result = await syncNow({ api, store: await phoneStoreFor(userId), userId, manual: !!opts.manual, sameUser });
@@ -199,15 +198,11 @@ const syncCourses = oneAtATime(async (opts = {}) => {
     return null;
   }
   if (result.otherUser) return null;
-  lastSync = result;
   // Signed out (the device removed, or the session ended): every answer
   // stays on the phone and goes after that person signs in again (review
-  // focus 3).
-  if (lastSync.signIn) {
-    waitingAtSignIn = { n: lastSync.waiting, name: me.display_name || me.username || null };
-    if (isServer() && me.id) signedOut(true);
-    else if (location.hash === "#/login") route();
-  }
+  // focus 3). The 401 went through api.js's unauthorised handler, which
+  // shows the sign-in page with the count waiting (final review M1).
+  lastSync = result;
   return lastSync;
 });
 
@@ -487,9 +482,20 @@ function signedOut(expired = false) {
   location.hash = "#/login";
 }
 
-// A session can end at any request (expired, signed out elsewhere, disabled).
+// A session can end at any request (expired, signed out elsewhere,
+// disabled). In the installed app the sign-in page then says how many
+// answers are waiting on the phone (final review M1).
+const sessionEnd = sessionEnded({
+  phone: () => standalone() && isServer() && !!me && !!me.id,
+  store: currentPhoneStore,
+  me: () => me,
+  keep: (w) => (waitingAtSignIn = w),
+  signedOut: () => {
+    if (isServer()) signedOut(true);
+  },
+});
 api.setUnauthorisedHandler(() => {
-  if (isServer()) signedOut(true);
+  if (isServer()) sessionEnd();
 });
 
 async function signedIn() {
@@ -536,7 +542,8 @@ function storage() {
   }
 }
 
-async function signOut() {
+async function signOut(ev) {
+  const button = (ev && ev.currentTarget) || null;
   // The installed app: answers not on the server yet stay on the phone, but
   // say so and offer to sync first (design section 3.6).
   if (standalone() && isServer() && me.id) {
@@ -553,12 +560,15 @@ async function signOut() {
   // A sync in flight finishes first, and none starts until this is done;
   // with no signal the session can't end (its cookie would stay live), so
   // the person stays signed in and nothing is cleared (review I3, I4).
+  // The button says so meanwhile (final review M2).
   signingOut = true;
-  let ended;
+  const restore = markSigningOut(button);
+  let ended = false;
   try {
     ended = await endSession({ logout: () => api.logout(), refuse: (msg) => alert(msg), syncIdle: () => syncCourses.idle() });
   } finally {
     signingOut = false;
+    if (!ended) restore();
   }
   if (!ended) return;
   // Nothing typed is sent, or kept, once the person chose to leave (N4).

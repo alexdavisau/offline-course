@@ -372,6 +372,42 @@ export function keptAtSignInText(n, name = null) {
   return `${waitingText(n)}, kept on this phone. They go to the server once ${who} signs in here again.`;
 }
 
+/**
+ * What a 401 from any request does in the server role (api.js's
+ * unauthorised handler; a sync's 401 reaches it before the sync sees the
+ * error). In the installed app (`phone()`), the answers on this phone
+ * (pending plus refused, in `store()`) are counted first and, if any,
+ * `keep({n, name})` hands them to the sign-in page (keptAtSignInText);
+ * then `signedOut()`. Anywhere else it signs out at once, as before.
+ * Calls made while one is counting share it, so it signs out once.
+ * Returns a promise for the run, settled once signed out.
+ */
+export function sessionEnded({ phone, store, me, keep, signedOut }) {
+  let running = null;
+  return () => {
+    if (running) return running;
+    if (!phone()) {
+      signedOut();
+      return Promise.resolve();
+    }
+    const who = me();
+    const name = (who && (who.display_name || who.username)) || null;
+    running = (async () => {
+      try {
+        const s = await store();
+        const n = s ? await phoneWaiting(s) : 0;
+        if (n) keep({ n, name });
+      } catch (e) {
+        console.error("Couldn't count the answers waiting on this phone:", e);
+      }
+      signedOut();
+    })().finally(() => {
+      running = null;
+    });
+    return running;
+  };
+}
+
 /** "Sync my courses": runs `ctx.syncCourses({manual: true})` and shows the
  * report. `onDone()` runs when the report is closed (to draw the page again). */
 export function syncButton(ctx, onDone = () => {}) {
