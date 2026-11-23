@@ -27,7 +27,6 @@ const SHELL = `shell-${BUILD_ID}`;
 const OFFLINE_ASSETS_PREFIX = "offline-assets-";
 /** How long a page or shell file waits for the network before the cached copy. */
 const SHELL_WAIT_MS = 3000;
-const SHELL_PATHS = new Set(SHELL_FILES.map((f) => `/${f}`));
 
 self.addEventListener("install", (event) => {
   // All or nothing: a shell missing a file never activates.
@@ -90,24 +89,15 @@ async function networkKeepingCopy(request) {
 const LATE = Symbol("the network is slow");
 
 /**
- * The network first for a page or shell file, kept in the shell cache as
- * `key` when `keep` and the answer is good; the cached copy when the
- * network fails, answers 5xx, or takes over SHELL_WAIT_MS (a late good
- * answer still refreshes the cache, kept alive by `event.waitUntil`).
- * With nothing cached, whatever the network gives.
+ * The network first for a page or shell file; the cached copy (`key`) when
+ * the network fails, answers 5xx, or takes over SHELL_WAIT_MS. With nothing
+ * cached, whatever the network gives. Network answers never write the shell
+ * cache: only the install fills it, all files at once, so an offline launch
+ * always runs one build (files fetched one by one on a flaky signal, or a
+ * late answer after a deploy, would otherwise mix builds in the cache).
  */
-async function networkFirstShell(event, key, keep) {
-  const network = fetch(event.request).then(async (res) => {
-    if (keep && res.ok && !res.redirected) {
-      try {
-        await (await caches.open(SHELL)).put(key, res.clone());
-      } catch (e) {
-        // Not kept (storage full): the answer itself is still good.
-        console.error("The app couldn't keep a copy of", key, e);
-      }
-    }
-    return res;
-  });
+async function networkFirstShell(event, key) {
+  const network = fetch(event.request);
   event.waitUntil(network.catch(() => {}));
   const cached = async () => (await caches.open(SHELL)).match(key, { ignoreSearch: true });
   let timer;
@@ -144,8 +134,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(networkKeepingCopy(request));
   } else if (request.mode === "navigate") {
     // Every page of the app is the one page (client-side routing).
-    event.respondWith(networkFirstShell(event, "/index.html", true));
+    event.respondWith(networkFirstShell(event, "/index.html"));
   } else {
-    event.respondWith(networkFirstShell(event, path, SHELL_PATHS.has(path)));
+    event.respondWith(networkFirstShell(event, path));
   }
 });

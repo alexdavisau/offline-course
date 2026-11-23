@@ -75,24 +75,24 @@ const flush = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
 
-test("a shell file: the network's answer wins and refreshes the cache", async () => {
+test("a shell file: the network's answer wins and the install's copy is kept", async () => {
   const w = worker();
   await w.seed("/app.js", "old app");
   w.ctx.fetch = async () => new Response("new app", { status: 200 });
   const { answer, waits } = w.get("/app.js");
   assert.equal(await (await answer).text(), "new app");
   await Promise.all(waits);
-  assert.equal(w.shell().get("/app.js"), "new app", "the cache now holds the network's copy");
+  assert.equal(w.shell().get("/app.js"), "old app", "only the install writes the shell cache, so it stays one build");
 });
 
-test("a page: the network's page wins, kept as the cached /index.html", async () => {
+test("a page: the network's page wins, and the cached /index.html is the install's", async () => {
   const w = worker();
   await w.seed("/index.html", "0.16.0 page");
   w.ctx.fetch = async () => new Response("0.15.0 page", { status: 200 });
   const { answer, waits } = w.get("/", "navigate");
   assert.equal(await (await answer).text(), "0.15.0 page", "a rolled-back server's own page");
   await Promise.all(waits);
-  assert.equal(w.shell().get("/index.html"), "0.15.0 page");
+  assert.equal(w.shell().get("/index.html"), "0.16.0 page", "offline still opens the one build the worker installed");
 });
 
 test("no network: the cached copy", async () => {
@@ -111,7 +111,7 @@ test("a server error (a proxy with the server down): the cached copy", async () 
   assert.equal(w.shell().get("/app.js"), "cached app", "an error never replaces the copy");
 });
 
-test("a network slower than 3 seconds: the cached copy, and the late answer still refreshes the cache", async () => {
+test("a network slower than 3 seconds: the cached copy, and the late answer never mixes builds into the cache", async () => {
   const w = worker();
   await w.seed("/app.js", "cached app");
   let arrive;
@@ -124,7 +124,7 @@ test("a network slower than 3 seconds: the cached copy, and the late answer stil
   assert.equal(await (await answer).text(), "cached app");
   arrive(new Response("late app", { status: 200 }));
   await Promise.all(waits);
-  assert.equal(w.shell().get("/app.js"), "late app");
+  assert.equal(w.shell().get("/app.js"), "cached app");
 });
 
 test("a slow network with nothing cached: the network's answer when it comes", async () => {
@@ -161,11 +161,12 @@ test("/api/* is never cached, and lesson images still come from any person's off
   assert.equal(await (await w.get("/module-assets/m1/a.png").answer).text(), "png");
 });
 
-test("a full cache never costs the network's answer", async () => {
+test("a non-page answer to a navigation never becomes the cached app page", async () => {
   const w = worker();
-  const open = w.ctx.caches.open.bind(w.ctx.caches);
-  w.ctx.caches.open = async (n) => ({ ...(await open(n)), put: async () => { throw new Error("QuotaExceededError"); } });
-  w.ctx.console = { error() {} };
-  w.ctx.fetch = async () => new Response("new app", { status: 200 });
-  assert.equal(await (await w.get("/app.js").answer).text(), "new app");
+  await w.seed("/index.html", "app page");
+  w.ctx.fetch = async () => new Response("ok", { status: 200, headers: { "content-type": "text/plain" } });
+  const { answer, waits } = w.get("/healthz", "navigate");
+  assert.equal(await (await answer).text(), "ok");
+  await Promise.all(waits);
+  assert.equal(w.shell().get("/index.html"), "app page");
 });
