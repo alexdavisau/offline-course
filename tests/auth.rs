@@ -932,3 +932,476 @@ async fn wrong_method_is_405_with_or_without_session() {
         }
     }
 }
+
+// ---------- device sign-in for the phone app (Phase 17, Task 6) ----------
+
+/// The phone app's cookie lifetime: 400 days, the browser cap.
+const APP_MAX_AGE: i64 = 34_560_000;
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// A sign-in with `device_name` (any JSON value).
+fn device_login(username: &str, password: &str, device_name: Value) -> Request<Body> {
+    Request::post("/api/login")
+        .header("host", LAN)
+        .header("origin", LAN_ORIGIN)
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({"username": username, "password": password, "device_name": device_name})
+                .to_string(),
+        ))
+        .unwrap()
+}
+
+fn post_json(path: &str, cookie: Option<&str>, body: Value) -> Request<Body> {
+    let mut b = Request::post(path)
+        .header("host", LAN)
+        .header("origin", LAN_ORIGIN)
+        .header("content-type", "application/json");
+    if let Some(c) = cookie {
+        b = b.header("cookie", c);
+    }
+    b.body(Body::from(body.to_string())).unwrap()
+}
+
+/// `Max-Age` of the response's `Set-Cookie`.
+fn max_age(headers: &HeaderMap) -> i64 {
+    set_cookie(headers)
+        .split("; ")
+        .find_map(|a| a.strip_prefix("Max-Age="))
+        .expect("a Max-Age")
+        .parse()
+        .unwrap()
+}
+
+impl Server {
+    /// Signs in as the phone app named `name`; returns the `Cookie` value.
+    async fn sign_in_app(&self, username: &str, password: &str, name: &str) -> String {
+        let (status, headers, body) = self
+            .send(device_login(username, password, json!(name)))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        cookie_pair(&headers)
+    }
+
+    fn admin(&self, username: &str, password: &str) -> User {
+        self.server()
+            .accounts
+            .create_user(username, "Ada Admin", Some(password), &[UserRole::Admin])
+            .unwrap()
+    }
+
+    /// `GET /api/account/devices` as `cookie`.
+    async fn devices(&self, cookie: &str) -> Vec<Value> {
+        let (status, _, list) = self
+            .send(get_with("/api/account/devices", Some(cookie)))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        list.as_array().unwrap().clone()
+    }
+
+    fn db(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.state.data_dir.join("progress.db")).unwrap()
+    }
+
+    /// The session row's `(expires_at, device_id)`.
+    fn session_row(&self, cookie: &str) -> Option<(i64, Option<String>)> {
+        use rusqlite::OptionalExtension;
+        self.db()
+            .query_row(
+                "SELECT expires_at, device_id FROM sessions WHERE id_digest = ?1",
+                [trainer::accounts::token::digest(&secret_of(cookie))],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .unwrap()
+    }
+
+    async fn status(&self, path: &str, cookie: &str) -> StatusCode {
+        self.send(get_with(path, Some(cookie))).await.0
+    }
+}
+
+#[tokio::test]
+async fn device_login_creates_app_device_and_lasting_session() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let (status, headers, _) = s
+        .send(device_login("sam", &pw, json!("Sam's iPhone")))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let sc = set_cookie(&headers);
+    let attrs: Vec<&str> = sc.split("; ").skip(1).collect();
+    assert_eq!(
+        attrs,
+        ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=34560000"],
+        "app cookie attributes"
+    );
+    let cookie = cookie_pair(&headers);
+
+    let list = s.devices(&cookie).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["kind"], "app");
+    assert_eq!(list[0]["name"], "Sam's iPhone");
+    assert_eq!(list[0]["revoked"], false);
+    let device_id = list[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        s.session_row(&cookie),
+        Some((i64::MAX, Some(device_id.clone()))),
+        "a session linked to the device that never expires"
+    );
+
+    // 90 days later, unused in between: still signed in, nothing slid,
+    // and with well over 200 days left the cookie isn't re-sent.
+    s.clock.advance(DAY * 90);
+    assert_eq!(s.status("/api/progress", &cookie).await, StatusCode::OK);
+    let (status, h, _) = s.send(get_with("/api/me", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(h.get("set-cookie").is_none(), "no re-send at 90 days");
+    assert_eq!(s.session_row(&cookie).unwrap().0, i64::MAX);
+
+    // Under 200 days left on the cookie as first sent: /api/me sends it
+    // again, same secret, and keeps sending it on every /api/me (the same
+    // header each time), so a re-send that never arrived is made good.
+    s.clock.advance(DAY * 111);
+    let (status, h, _) = s.send(get_with("/api/me", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(max_age(&h), APP_MAX_AGE);
+    assert_eq!(cookie_pair(&h), cookie, "the same session");
+    let first = set_cookie(&h);
+    let (_, h, _) = s.send(get_with("/api/me", Some(&cookie))).await;
+    assert_eq!(
+        set_cookie(&h),
+        first,
+        "re-sent on every /api/me, identically"
+    );
+
+    // Years on it still works.
+    s.clock.advance(DAY * 1000);
+    assert_eq!(s.status("/api/progress", &cookie).await, StatusCode::OK);
+
+    // The app's session is no sync credential: Bearer with its secret is
+    // refused on the desktop app's routes.
+    let req = Request::get("/api/sync/pull")
+        .header("host", LAN)
+        .header("authorization", format!("Bearer {}", secret_of(&cookie)))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(s.send(req).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// The renewed cookie is lost with its response (signal drops): the
+/// phone still has the old one, with under 200 days left, and the next
+/// `/api/me` sends the 400-day cookie again.
+#[tokio::test]
+async fn lost_cookie_renewal_is_resent() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let cookie = s.sign_in_app("sam", &pw, "iPhone").await;
+    s.clock.advance(DAY * 250);
+    let (status, lost, _) = s.send(get_with("/api/me", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(max_age(&lost), APP_MAX_AGE, "renewed, but never delivered");
+    s.clock.advance(DAY * 3);
+    let (status, h, _) = s.send(get_with("/api/me", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(max_age(&h), APP_MAX_AGE, "the next /api/me sends it again");
+    assert_eq!(cookie_pair(&h), cookie);
+    // Other requests never carry it; only /api/me renews.
+    let (_, h, _) = s.send(get_with("/api/progress", Some(&cookie))).await;
+    assert!(h.get("set-cookie").is_none());
+}
+
+/// After a rollback to 0.15.0, which slides an app session's expiry like a
+/// browser session's, rolling forward makes the sign-in lasting again on
+/// its next use (final review M6).
+#[tokio::test]
+async fn app_session_regains_lasting_expiry_after_rollback() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let cookie = s.sign_in_app("sam", &pw, "iPhone").await;
+    // What 0.15.0 leaves behind: a finite expiry 30 days from its last use.
+    s.db()
+        .execute(
+            "UPDATE sessions SET expires_at = last_seen + ?1 WHERE id_digest = ?2",
+            rusqlite::params![
+                SESSION_TTL_SECS,
+                trainer::accounts::token::digest(&secret_of(&cookie))
+            ],
+        )
+        .unwrap();
+    s.clock.advance(DAY * 10);
+    assert_eq!(s.status("/api/progress", &cookie).await, StatusCode::OK);
+    assert_eq!(
+        s.session_row(&cookie).unwrap().0,
+        i64::MAX,
+        "lasting again after its first use"
+    );
+    // Long past the old 30 days: still signed in.
+    s.clock.advance(DAY * 400);
+    assert_eq!(s.status("/api/progress", &cookie).await, StatusCode::OK);
+
+    // A browser session is never made lasting.
+    let (_, headers, _) = s.send(login("sam", &pw)).await;
+    let browser = cookie_pair(&headers);
+    s.clock.advance(DAY * 2);
+    assert_eq!(s.status("/api/progress", &browser).await, StatusCode::OK);
+    assert!(s.session_row(&browser).unwrap().0 < i64::MAX);
+}
+
+#[tokio::test]
+async fn browser_login_unchanged_30_days() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    for name in [None, Some(Value::Null)] {
+        let req = match name {
+            None => login("sam", &pw),
+            Some(v) => device_login("sam", &pw, v),
+        };
+        let (status, headers, _) = s.send(req).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(max_age(&headers), SESSION_TTL_SECS);
+        let cookie = cookie_pair(&headers);
+        let (expires, device) = s.session_row(&cookie).unwrap();
+        assert_eq!(device, None, "no device for a browser sign-in");
+        assert!(expires < i64::MAX);
+        assert!(s.devices(&cookie).await.is_empty(), "no device row");
+        let (_, h, _) = s.send(get_with("/api/me", Some(&cookie))).await;
+        assert!(
+            h.get("set-cookie").is_none(),
+            "/api/me never re-sends a browser cookie"
+        );
+        // 31 idle days: signed out.
+        s.clock.advance(DAY * 31);
+        assert_eq!(s.status("/api/me", &cookie).await, StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test]
+async fn revoke_app_device_signs_it_out() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let phone = s.sign_in_app("sam", &pw, "iPhone").await;
+    let laptop = s.sign_in("sam", &pw).await;
+    let id = s.devices(&laptop).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(s.status("/api/progress", &phone).await, StatusCode::OK);
+    let (status, _, _) = s
+        .send(post_with(
+            &format!("/api/account/devices/{id}/revoke"),
+            Some(&laptop),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(s.session_row(&phone), None, "its session is deleted");
+    assert_eq!(
+        s.status("/api/progress", &phone).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(s.status("/api/me", &phone).await, StatusCode::UNAUTHORIZED);
+    let list = s.devices(&laptop).await;
+    assert_eq!(
+        (list[0]["kind"].clone(), list[0]["revoked"].clone()),
+        (json!("app"), json!(true))
+    );
+    // The browser session that revoked it is untouched.
+    assert_eq!(s.status("/api/progress", &laptop).await, StatusCode::OK);
+
+    // A device marked revoked by any other path is refused even while
+    // its session row is still there.
+    let tablet = s.sign_in_app("sam", &pw, "iPad").await;
+    let (_, tablet_device) = s.session_row(&tablet).unwrap();
+    s.db()
+        .execute(
+            "UPDATE devices SET revoked = 1 WHERE id = ?1",
+            [tablet_device.unwrap()],
+        )
+        .unwrap();
+    assert_eq!(
+        s.status("/api/progress", &tablet).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(s.session_row(&tablet), None, "and its session is deleted");
+}
+
+#[tokio::test]
+async fn disabled_account_device_session_refused() {
+    let s = Server::new();
+    let pw = generated();
+    let apw = generated();
+    let sam = s.user("sam", &pw);
+    s.admin("ada", &apw);
+    let admin = s.sign_in("ada", &apw).await;
+
+    // Disabled by the admin: refused at once, and re-enabling doesn't
+    // bring the app's sign-in back.
+    let phone = s.sign_in_app("sam", &pw, "iPhone").await;
+    let patch = |disabled: bool| {
+        Request::patch(format!("/api/admin/users/{}", sam.id))
+            .header("host", LAN)
+            .header("origin", LAN_ORIGIN)
+            .header("content-type", "application/json")
+            .header("cookie", admin.as_str())
+            .body(Body::from(json!({ "disabled": disabled }).to_string()))
+            .unwrap()
+    };
+    assert_eq!(s.send(patch(true)).await.0, StatusCode::OK);
+    assert_eq!(s.session_row(&phone), None);
+    assert_eq!(
+        s.status("/api/progress", &phone).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(s.send(patch(false)).await.0, StatusCode::OK);
+    assert_eq!(
+        s.status("/api/progress", &phone).await,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Password reset by the admin: once the link is used, the app is
+    // signed out too.
+    let phone = s.sign_in_app("sam", &pw, "iPhone").await;
+    let (status, _, link) = s
+        .send(post_with(
+            &format!("/api/admin/users/{}/reset", sam.id),
+            Some(&admin),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let secret = link["url"]
+        .as_str()
+        .unwrap()
+        .split("#/invite/")
+        .nth(1)
+        .unwrap();
+    let (status, _, _) = s
+        .send(post_json(
+            "/api/invite/redeem",
+            None,
+            json!({"secret": secret, "password": generated()}),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(s.session_row(&phone), None);
+    assert_eq!(
+        s.status("/api/progress", &phone).await,
+        StatusCode::UNAUTHORIZED
+    );
+    let rows: i64 = s
+        .db()
+        .query_row(
+            "SELECT COUNT(*) FROM devices WHERE user_id = ?1 AND revoked = 0",
+            [&sam.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 0, "every device of the user is revoked");
+}
+
+#[tokio::test]
+async fn admin_lists_and_revokes_user_devices() {
+    let s = Server::new();
+    let pw = generated();
+    let apw = generated();
+    let sam = s.user("sam", &pw);
+    let ada = s.admin("ada", &apw);
+    let admin = s.sign_in("ada", &apw).await;
+    let phone = s.sign_in_app("sam", &pw, "iPhone").await;
+    let ada_phone = s.sign_in_app("ada", &apw, "Ada's phone").await;
+
+    let list_path = format!("/api/admin/users/{}/devices", sam.id);
+    let (status, _, list) = s.send(get_with(&list_path, Some(&admin))).await;
+    assert_eq!(status, StatusCode::OK);
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 1, "only sam's devices");
+    assert_eq!(list[0]["kind"], "app");
+    assert_eq!(list[0]["name"], "iPhone");
+    let id = list[0]["id"].as_str().unwrap().to_string();
+
+    // A learner can't use the admin routes.
+    assert_eq!(s.status(&list_path, &phone).await, StatusCode::FORBIDDEN);
+    let revoke = format!("/api/admin/users/{}/devices/{id}/revoke", sam.id);
+    assert_eq!(
+        s.send(post_with(&revoke, Some(&phone))).await.0,
+        StatusCode::FORBIDDEN
+    );
+    // A device under the wrong user, and an unknown user, are 404.
+    let wrong = format!("/api/admin/users/{}/devices/{id}/revoke", ada.id);
+    assert_eq!(
+        s.send(post_with(&wrong, Some(&admin))).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        s.status("/api/admin/users/nobody/devices", &admin).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(s.status("/api/progress", &phone).await, StatusCode::OK);
+
+    assert_eq!(
+        s.send(post_with(&revoke, Some(&admin))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    // The revoke is logged: which device, whose, and by which admin.
+    let want = format!("admin \"ada\" revoked device {id} of \"sam\"");
+    assert!(
+        s.log.lock().unwrap().iter().any(|l| l == &want),
+        "the admin's revoke is logged"
+    );
+    assert_eq!(
+        s.status("/api/progress", &phone).await,
+        StatusCode::UNAUTHORIZED
+    );
+    let (_, _, list) = s.send(get_with(&list_path, Some(&admin))).await;
+    assert_eq!(list[0]["revoked"], true);
+    // The admin's own phone is untouched.
+    assert_eq!(s.status("/api/progress", &ada_phone).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn logout_revokes_device() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let phone = s.sign_in_app("sam", &pw, "iPhone").await;
+    let laptop = s.sign_in("sam", &pw).await;
+    let (status, h, _) = s.send(post_with("/api/logout", Some(&phone))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(max_age(&h), 0);
+    assert_eq!(s.status("/api/me", &phone).await, StatusCode::UNAUTHORIZED);
+    let list = s.devices(&laptop).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["revoked"], true, "signing out removes the device");
+    // A browser sign-out still ends only that browser's session.
+    let (status, _, _) = s.send(post_with("/api/logout", Some(&laptop))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(s.status("/api/me", &laptop).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn device_name_validated() {
+    let s = Server::new();
+    let pw = generated();
+    let sam = s.user("sam", &pw);
+    let sixty: String = "é".repeat(60);
+    let sixty_one: String = "é".repeat(61);
+    for bad in [
+        json!(""),
+        json!("   "),
+        json!(sixty_one),
+        json!("a\u{7}b"),
+        json!(5),
+    ] {
+        let (status, h, _) = s.send(device_login("sam", &pw, bad.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+        assert!(h.get("set-cookie").is_none(), "{bad}");
+    }
+    assert_eq!(session_rows(&s, &sam.id), 0, "no session for a bad name");
+    let cookie = s.sign_in_app("sam", &pw, &sixty).await;
+    let list = s.devices(&cookie).await;
+    assert_eq!(list[0]["name"], sixty.as_str());
+}

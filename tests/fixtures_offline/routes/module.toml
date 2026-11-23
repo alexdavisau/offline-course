@@ -1,0 +1,8 @@
+id = "routes"
+version = "0.1.0"
+title = "routes"
+kind = "tech"
+summary = "Phone window fixture."
+
+[certificate]
+complete_when = ["z1"]

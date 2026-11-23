@@ -77,6 +77,17 @@ pub(super) fn handlers() -> Vec<(Method, &'static str, MethodRouter<AppState>)> 
             get(super::authoring::authoring),
         ),
         (Method::GET, "/api/manage/courses/{id}", get(detail)),
+        // Saved answers for deleted courses (Phase 17).
+        (
+            Method::GET,
+            "/api/manage/courses/offline-saved",
+            get(offline_saved),
+        ),
+        (
+            Method::POST,
+            "/api/manage/courses/offline-saved/{id}/{version}/purge",
+            post(purge_saved),
+        ),
         (
             Method::POST,
             "/api/manage/courses/{id}/activate",
@@ -915,4 +926,127 @@ async fn set_visibility(
             Err(refusal(&server, &r))
         }
     }
+}
+
+/// `GET /api/manage/courses/offline-saved`: the answers phones sent for
+/// courses this server no longer loads (PWA design section 3.6), per
+/// course version: `[{module_id, module_version, answers, people, first,
+/// last}]`, `first` and `last` when the earliest and latest were made.
+/// Manage, Courses shows each as a notice. Only courses this person may
+/// manage (M5), and never a version loaded now: its answers are being
+/// recorded, not waiting (M2).
+async fn offline_saved(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+) -> ApiResult {
+    let (server, store) = stores(&state)?;
+    let rows = server
+        .offline_saved
+        .summary()
+        .map_err(|e| store_failed(&server, e))?;
+    let mut shown = Vec::with_capacity(rows.len());
+    for r in rows {
+        if super::offline::is_loaded(&state, &r.module_id, &r.module_version) {
+            continue;
+        }
+        let row = store
+            .course(&r.module_id)
+            .map_err(|e| store_failed(&server, e))?;
+        let what = row
+            .as_ref()
+            .map_or(Managed::Imported { imported_by: None }, managed);
+        if server.course_policy.can_manage(&actor, what) {
+            shown.push(r);
+        }
+    }
+    Ok(Json(json!(shown)).into_response())
+}
+
+/// `POST /api/manage/courses/offline-saved/{id}/{version}/purge`: **I've
+/// permanently deleted it**. Deletes the saved answers for `id` at
+/// `version` and marks that version, so later answers for it are
+/// discarded until it is imported again; audited with the actor. 403 for
+/// a course this person may not manage, 409 while that version is loaded
+/// (its answers are recorded, never deleted), 404 when none are saved.
+async fn purge_saved(
+    State(state): State<AppState>,
+    Extension(actor): Extension<User>,
+    Path((id, version)): Path<(String, String)>,
+) -> ApiResult {
+    let (server, store) = stores(&state)?;
+    let target = format!("{id} {version}");
+    let data = json!({ "version": version });
+    let refuse = |outcome: &str, e: ApiError| {
+        let mut data = data.clone();
+        data["reason"] = json!(e.message());
+        audit(
+            &server,
+            &store,
+            &actor,
+            "offline_purge",
+            Some(&id),
+            &target,
+            outcome,
+            data,
+        );
+        Err(e)
+    };
+    let row = store.course(&id).map_err(|e| store_failed(&server, e))?;
+    // A course with no row here (an id a `--modules` folder once had) is
+    // weighed as an imported course nobody owns.
+    let what = row
+        .as_ref()
+        .map_or(Managed::Imported { imported_by: None }, managed);
+    if !server.course_policy.can_manage(&actor, what) {
+        return refuse("forbidden", forbidden(&id));
+    }
+    // Under the mark hold (I1): an import's clear and replay of this
+    // version runs wholly before or after the check and the purge.
+    let now = crate::accounts::unix_seconds(server.clock.now());
+    let purged = {
+        let (state, id, version, by) =
+            (state.clone(), id.clone(), version.clone(), actor.id.clone());
+        tokio::task::spawn_blocking(move || {
+            let saved = &state.server.as_deref().expect("server state").offline_saved;
+            let hold = saved.hold_marks();
+            if super::offline::is_loaded(&state, &id, &version) {
+                return Ok(None);
+            }
+            saved.purge(&hold, &id, &version, &by, now).map(Some)
+        })
+        .await
+        .map_err(|e| store_failed(&server, anyhow::anyhow!("the purge stopped: {e}")))?
+        .map_err(|e| store_failed(&server, e))?
+    };
+    let Some(n) = purged else {
+        return refuse(
+            "refused",
+            error(
+                StatusCode::CONFLICT,
+                format!("{target} is loaded, so its saved answers are recorded, not deleted"),
+            ),
+        );
+    };
+    if n == 0 {
+        return refuse(
+            "not_found",
+            error(
+                StatusCode::NOT_FOUND,
+                format!("No saved answers for {target}"),
+            ),
+        );
+    }
+    let mut data = data;
+    data["answers"] = json!(n);
+    audit(
+        &server,
+        &store,
+        &actor,
+        "offline_purge",
+        Some(&id),
+        &target,
+        "ok",
+        data,
+    );
+    Ok(Json(json!({ "module_id": id, "module_version": version, "deleted": n })).into_response())
 }

@@ -22,6 +22,8 @@ import { draftSaver, saveTimeoutMs, SAVE_TIMEOUT_MS, TIMED_OUT } from "./drafts.
 import { osFamily, practiceOs, showOsBlocks, toolCheckMode, toolCommandText } from "../practice_os.js";
 import { practiceOsControl } from "./account.js";
 import { newAvatarLines } from "../avatars.js";
+import { phoneState, phoneLessonState } from "./module.js";
+import { phoneAwayPage } from "./phone.js";
 
 // ---------- "doing it on" (tested in tests/js/practice_os_control.test.mjs) ----------
 
@@ -1720,11 +1722,28 @@ function lockedLesson(l, id, key, m, ctx) {
 
 // ---------- the screen ----------
 
+/**
+ * On a phone (PWA design section 3.3), a lesson past the phone window: the
+ * next one the phone can't do shows its text and "Do this one on your
+ * computer" in place of the work area; one after it is locked. Null when
+ * the phone rules don't apply or the lesson is open on the phone.
+ */
+function phoneBlocked(l, id, key, m, me) {
+  const phone = phoneState(m, false, me);
+  if (!phone) return null;
+  const state = phoneLessonState(phone.window, key, false);
+  if (state === "open") return null;
+  const chapter = m.chapters.find((c) => c.lessons.some((x) => x.key === key));
+  return phoneAwayPage({ moduleId: id, moduleTitle: m.title, title: l.title, chapter: chapter ? chapter.title : null, html: state === "locked" ? null : l.html, state });
+}
+
 export async function lessonView({ id, key, preview }, ctx) {
   const [l, m] = await Promise.all([api.lesson(id, key), api.moduleDetail(id)]);
   // Navigated away meanwhile: open no session and bind no keys for a stale view.
   if (!ctx.live()) return null;
   if (l.locked) return lockedLesson(l, id, key, m, ctx);
+  const away = preview ? null : phoneBlocked(l, id, key, m, ctx.me);
+  if (away) return away;
   // A member of a live event playing this module: the JSON has `hint`
   // (whether and when it opens) in place of the hint itself.
   const member = !!l.hint && typeof l.hint === "object";

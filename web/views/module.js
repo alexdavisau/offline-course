@@ -2,15 +2,78 @@
 // member of a live event playing it (lessons carry `locked`), only the
 // event's lessons, with their table's progress: it re-reads them on each
 // status poll, so a teammate's pass and the reveal show without a reload.
+//
+// On a phone (the installed app, or a narrow window: offline/install.js
+// onPhone) the course is open up to the next lesson the phone can't do
+// (PWA design section 3.3, the module's `phone` window): that lesson says
+// where to do it, and the ones after it are locked. With no signal, the
+// installed app draws the course from the phone's storage instead
+// (offlineModuleView). A laptop sees the page as before.
 
 import * as api from "../api.js";
 import { h, icon, progressBar, projectBadge, moduleTile, moduleStatus, lessonHref, bestOnComputer, lessonsHere } from "../ui.js";
 import { certificateBanner } from "./certificate.js";
+import { phoneRules } from "../offline/install.js";
+import { phonePassed, offlineChip, stopState } from "./phone.js";
+
+/**
+ * Where lesson `key` stands on the phone, from the module's phone window:
+ * "open"; "computer" (the next lesson the phone can't do: Do this one on
+ * your computer); "signal" (offline, the next lesson that needs the
+ * server: Needs signal); or "locked" (after one of those).
+ */
+export function phoneLessonState(w, key, offline) {
+  if (offline) {
+    if ((w.offline_open || []).includes(key)) return "open";
+    if (key === w.blocked_offline) return stopState(w, key);
+    return "locked";
+  }
+  if ((w.online_open || []).includes(key)) return "open";
+  if (key === w.blocked_online) return "computer";
+  return "locked";
+}
+
+/** The phone rules for module `m` (`{window, offline}`), or null where they
+ * don't apply: not the server role on a phone (`me`: /api/me; phoneRules),
+ * or no window (an event, or someone else's view). */
+export function phoneState(m, offline, me) {
+  return m && m.phone && phoneRules(me) ? { window: m.phone, offline } : null;
+}
+
+/** What the phone says about a lesson it can't do now. */
+export const AWAY_LINE = { computer: "Do this one on your computer", signal: "Needs signal" };
+
+function awayRow(id, l, state) {
+  return h(
+    "li",
+    { class: `phone-away-li${l.done ? " done" : ""}`, "data-lesson": l.key },
+    h(
+      "a",
+      { href: lessonHref(id, l.key) },
+      h("span", { class: "tick" }, icon(state === "signal" ? "cloud" : "laptop")),
+      h("span", { class: "lesson-title" }, l.title, h("small", {}, AWAY_LINE[state])),
+    ),
+  );
+}
+
+function lockedRow(l) {
+  return h(
+    "li",
+    { class: "phone-locked", "data-lesson": l.key },
+    h(
+      "span",
+      { class: "phone-lesson-locked" },
+      h("span", { class: "tick" }, icon("lock")),
+      h("span", { class: "visually-hidden" }, "Locked on this phone: "),
+      h("span", { class: "lesson-title" }, l.title),
+    ),
+  );
+}
 
 function lessonRow(id, l) {
   return h(
     "li",
-    { class: l.done ? "done" : "" },
+    { class: l.done ? "done" : "", "data-lesson": l.key },
     h(
       "a",
       { href: lessonHref(id, l.key) },
@@ -21,6 +84,91 @@ function lessonRow(id, l) {
       l.runs_here === false ? h("span", { class: "tag tag-local" }, "Local app") : null,
       l.locked ? h("span", { class: "tag tag-locked" }, "Not open yet") : null,
     ),
+  );
+}
+
+/**
+ * One chapter's card. `phone` (phoneState) applies the phone window: a
+ * lesson the phone can't do says where to do it, the ones after it are
+ * locked (not links), and the count says how many are open here. Without
+ * it (a laptop) the card is as it always was.
+ */
+export function chapterCard(id, c, phone = null) {
+  const states = c.lessons.map((l) => (phone ? phoneLessonState(phone.window, l.key, phone.offline) : "open"));
+  const open = states.filter((s) => s === "open").length;
+  const cdone = c.lessons.filter((l) => l.done).length;
+  const count = open < c.lessons.length ? `${open} of ${c.lessons.length} here` : `${cdone} / ${c.lessons.length}`;
+  return h(
+    "section",
+    { class: "chapter card" },
+    h("div", { class: "chapter-head" }, h("h2", {}, c.title), h("span", { class: "count" }, count)),
+    h(
+      "ol",
+      { class: "lessons" },
+      c.lessons.map((l, i) => (states[i] === "open" ? lessonRow(id, l) : states[i] === "locked" ? lockedRow(l) : awayRow(id, l, states[i]))),
+    ),
+  );
+}
+
+/**
+ * The course from this phone's storage (the installed app with no
+ * signal): the lessons stored for it, by chapter, then the lesson that
+ * stops the phone. Null when the phone has no copy of it.
+ */
+export async function offlineModuleView({ id }, ctx) {
+  const store = ctx.phoneStore ? await ctx.phoneStore() : null;
+  const bundle = store ? await store.course(id) : null;
+  if (!bundle) return null;
+  const passed = await phonePassed(store, id);
+  const lessons = (bundle.lessons || []).map((l) => ({ key: l.key, title: l.title, chapter: l.chapter, done: l.done || passed.has(l.key) }));
+  const chapters = [];
+  for (const l of lessons) {
+    const last = chapters[chapters.length - 1];
+    if (last && last.title === l.chapter) last.lessons.push(l);
+    else chapters.push({ title: l.chapter, lessons: [l] });
+  }
+  const total = Object.keys(bundle.revision_map || {}).length || lessons.length;
+  const done = lessons.filter((l) => l.done).length;
+  const w = bundle.window || {};
+  const stop = w.blocked_offline;
+  const stopAs = stopState(w);
+  const status = moduleStatus(done, total);
+  return h(
+    "section",
+    { class: "page module phone-module" },
+    h("div", { class: "phone-crumbs" }, h("a", { class: "crumbs", href: "#/" }, "Library"), offlineChip()),
+    h(
+      "div",
+      { class: "module-head" },
+      moduleTile(bundle, 0, "large"),
+      h(
+        "div",
+        { class: "module-head-text" },
+        h("h1", {}, bundle.title),
+        h(
+          "div",
+          { class: "card-foot" },
+          h("span", { class: `tag tag-${status.key}` }, status.label),
+          progressBar(done, total, `${bundle.title}: ${done} of ${total} lessons done`),
+          h("span", { class: "count" }, `${done} / ${total}`),
+        ),
+      ),
+    ),
+    ...chapters.map((c) =>
+      h(
+        "section",
+        { class: "chapter card" },
+        h("div", { class: "chapter-head" }, h("h2", {}, c.title), h("span", { class: "count" }, `${c.lessons.filter((l) => l.done).length} / ${c.lessons.length} on this phone`)),
+        h("ol", { class: "lessons" }, c.lessons.map((l) => lessonRow(id, l))),
+      ),
+    ),
+    stopAs
+      ? h(
+          "section",
+          { class: "chapter card" },
+          h("ol", { class: "lessons" }, awayRow(id, { key: stop, title: "The next lesson", done: false }, stopAs)),
+        )
+      : null,
   );
 }
 
@@ -57,6 +205,7 @@ export async function moduleView({ id }, ctx) {
     const here = m.runs_here !== false || inEvent;
     const local = here && !inEvent ? m.local_lessons || 0 : 0;
     const status = here ? moduleStatus(done, lessons.length) : { key: "local", label: "Local app" };
+    const phone = phoneState(m, false, ctx.me);
     page.replaceChildren(
       h("p", { class: "crumbs" }, h("a", { href: "#/" }, "Library"), " › ", m.title),
       h(
@@ -81,15 +230,7 @@ export async function moduleView({ id }, ctx) {
       ),
       // Earned its certificate (never in an event: the server sends none).
       ...[certificateBanner(id, m.certificate)].filter(Boolean),
-      ...chapters.map((c) => {
-        const cdone = c.lessons.filter((l) => l.done).length;
-        return h(
-          "section",
-          { class: "chapter card" },
-          h("div", { class: "chapter-head" }, h("h2", {}, c.title), h("span", { class: "count" }, `${cdone} / ${c.lessons.length}`)),
-          h("ol", { class: "lessons" }, c.lessons.map((l) => lessonRow(id, l))),
-        );
-      }),
+      ...chapters.map((c) => chapterCard(id, c, phone)),
     );
   }
   draw(m);

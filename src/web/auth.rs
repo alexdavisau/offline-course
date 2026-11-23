@@ -20,8 +20,9 @@ use serde_json::json;
 use super::api::{internal, join_error};
 use super::client_ip::{client_ip, is_trusted, Peer};
 use super::{error, resolve_learner, ApiError, ApiJson, AppState};
+use crate::accounts::devices::MAX_APP_DEVICE_NAME_CHARS;
 use crate::accounts::invite::InviteError;
-use crate::accounts::session::SESSION_TTL_SECS;
+use crate::accounts::session::{APP_COOKIE_MAX_AGE_SECS, SESSION_TTL_SECS};
 use crate::accounts::{User, MAX_USERNAME_CHARS};
 use crate::server::{CookieSecure, PublicOrigin, Scheme, ServerConfig, ServerState, VERIFY_WAIT};
 
@@ -127,6 +128,24 @@ fn cookie(value: &str, max_age: i64, secure: bool) -> HeaderValue {
 struct Credentials {
     username: String,
     password: String,
+    /// The phone app names its device to get a lasting sign-in (PWA
+    /// design section 3.4). Absent or `null`: a browser sign-in.
+    #[serde(default)]
+    device_name: Option<String>,
+}
+
+/// A phone app's device name, trimmed: 1 to 60 characters, no control
+/// characters, or 422.
+fn app_device_name(raw: &str) -> Result<String, ApiError> {
+    let name = raw.trim();
+    let n = name.chars().count();
+    if !(1..=MAX_APP_DEVICE_NAME_CHARS).contains(&n) || name.chars().any(char::is_control) {
+        return Err(error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("A device name is 1 to {MAX_APP_DEVICE_NAME_CHARS} characters"),
+        ));
+    }
+    Ok(name.to_string())
 }
 
 fn server_or_500(state: &AppState) -> Result<Arc<ServerState>, ApiError> {
@@ -144,8 +163,13 @@ fn truncated(username: &str) -> &str {
 }
 
 /// 204 with the session cookie, 401 for any wrong username or password,
-/// 429 while the username or the client IP is locked out, or 503 when the
-/// password checks are all busy.
+/// 422 for a bad `device_name`, 429 while the username or the client IP is
+/// locked out, or 503 when the password checks are all busy.
+///
+/// With `device_name` it is the phone app's sign-in: an app device and a
+/// session linked to it that never expires, in a 400-day cookie that
+/// `/api/me` sends again before it runs out. Without, the 30-day browser
+/// session, as ever.
 ///
 /// The attempt is reserved against both keys before the password is
 /// checked, so parallel guesses can't all slip past the limit; a success
@@ -157,6 +181,11 @@ async fn login(
     ApiJson(creds): ApiJson<Credentials>,
 ) -> Result<Response, ApiError> {
     let server = server_or_500(&state)?;
+    let device_name = creds
+        .device_name
+        .as_deref()
+        .map(app_device_name)
+        .transpose()?;
     let cfg = &server.config;
     let client = client_ip(peer.0, &headers, &cfg.trusted_proxies);
     let typed = truncated(&creds.username).to_string();
@@ -197,17 +226,18 @@ async fn login(
 
     // The session is issued only while the verified hash is still the
     // user's password: a reset that commits during the check wins.
-    let session = match user {
-        Some((user, hash)) => server
-            .sessions
-            .create_if_password(&user.id, &hash)
-            .map_err(|e| {
-                refund();
-                internal(e)
-            })?,
-        None => None,
-    };
-    let Some((secret, _)) = session else {
+    let session = match (&user, &device_name) {
+        (Some((user, hash)), None) => server.sessions.create_if_password(&user.id, hash),
+        (Some((user, hash)), Some(name)) => {
+            server.sessions.create_app_if_password(&user.id, hash, name)
+        }
+        (None, _) => Ok(None),
+    }
+    .map_err(|e| {
+        refund();
+        internal(e)
+    })?;
+    let Some((secret, session)) = session else {
         // Already counted by the reservation.
         (server.log)(format!(
             "failed login: username {typed:?} client {client} peer {}",
@@ -217,13 +247,19 @@ async fn login(
     };
     server.limiter.clear(&user_key);
     server.limiter.refund(&ip_key);
+    let max_age = match (&session.device_id, &device_name) {
+        (Some(device), Some(name)) => {
+            (server.log)(format!(
+                "signed in app device {device} ({name:?}) for {typed:?}"
+            ));
+            APP_COOKIE_MAX_AGE_SECS
+        }
+        _ => SESSION_TTL_SECS,
+    };
     let secure = cookie_secure(cfg, &headers, peer.0);
     Ok((
         StatusCode::NO_CONTENT,
-        [(
-            header::SET_COOKIE,
-            cookie(&secret, SESSION_TTL_SECS, secure),
-        )],
+        [(header::SET_COOKIE, cookie(&secret, max_age, secure))],
     )
         .into_response())
 }
@@ -262,7 +298,8 @@ pub(super) fn too_many(wait: Duration) -> Response {
         .into_response()
 }
 
-/// Ends this browser's session, if any, and clears the cookie.
+/// Ends this browser's session, if any, and clears the cookie. Signing
+/// out the phone app also revokes its device.
 async fn logout(State(state): State<AppState>, peer: Peer, headers: HeaderMap) -> ApiResult {
     let server = server_or_500(&state)?;
     if let Some(secret) = session_cookie(&headers) {
@@ -279,14 +316,23 @@ async fn logout(State(state): State<AppState>, peer: Peer, headers: HeaderMap) -
 type ApiResult = Result<Response, ApiError>;
 
 /// Who this is. Server: the signed-in user (with `event` while they are a
-/// member of a live event), or 401. Local: the one
+/// member of a live event), or 401; the phone app's cookie is sent again
+/// here once it has under 200 days left. Local: the one
 /// learner, who may do everything (`display_name` is `null` before the
 /// first run).
-async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
+async fn me(State(state): State<AppState>, peer: Peer, headers: HeaderMap) -> ApiResult {
     if state.is_server() {
         let user = current_user(&state, &headers)
             .map_err(internal)?
             .ok_or_else(sign_in_first)?;
+        let renewed = match (server_state(&state), session_cookie(&headers)) {
+            (Some(server), Some(secret)) => {
+                let due = server.sessions.app_cookie_due(&secret).map_err(internal)?;
+                let secure = cookie_secure(&server.config, &headers, peer.0);
+                due.then(|| cookie(&secret, APP_COOKIE_MAX_AGE_SECS, secure))
+            }
+            _ => None,
+        };
         let mut body = json!({
             "role": "server",
             "id": user.id,
@@ -302,7 +348,11 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
         {
             body["event"] = event;
         }
-        return Ok(Json(body).into_response());
+        let mut res = Json(body).into_response();
+        if let Some(c) = renewed {
+            res.headers_mut().insert(header::SET_COOKIE, c);
+        }
+        return Ok(res);
     }
     let learner = resolve_learner(&state, &headers).map_err(internal)?;
     // The OS this app runs on (design section 3.5): the "doing it on"

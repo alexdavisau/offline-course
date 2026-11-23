@@ -1051,6 +1051,24 @@ The local app runs every lesson. On a server each lesson decides from its work a
 - **A module card** can be started when any of its lessons runs there. When some don't, it carries a **Best on a computer** tag and says how many run here ("12 of 52 lessons here; the rest in the local app"). A module none of whose lessons run there shows **Local app**.
 - So on a server with the sandbox the foundations, Python, SQL and case modules run whole. In `vim`, `shell` and `neovim-config` (`requires = ["local"]`) only their `answer` lessons run there, on any server, sandbox or not; their terminal, Neovim and `command` lessons stay in the local app, so their cards say **Best on a computer**, not **Local app**. Without the sandbox every module works on a phone for its `answer` lessons only: Python's concept lessons alongside its editor ones, say, or a case module's no-SQL chapters. `tests/server_role.rs` (`bundled_placement`, `server_route_matrix`) pins both.
 
+### 8.3.1 On a phone: what works offline
+
+You write nothing for this. The platform decides, per lesson, from the work area, the check and the `[run]` that section 8.3 already uses. The installed phone app (an iPhone's **Add to your home screen**) sorts every lesson into one of three tiers:
+
+| Tier | Which lessons | What the learner sees |
+| --- | --- | --- |
+| Offline | Work area `answer`, with a check of `answer`, `answers`, `choice`, or `criteria` made only of `answer` checks, and every `regex` pattern in it inside the subset below | Checked on the phone itself, with no signal; synced later |
+| Online | Everything else that section 8.3 says runs on the server: Python and SQL editor lessons, `tool` (pasted output) lessons, and `answer` lessons whose regex is outside the subset | **Needs signal**: done on the phone, checked by the server |
+| Computer | Whatever stays local-only on a server: terminal, Neovim and `command` lessons | **Do this one on your computer** |
+
+`story` and `tool` lessons are never offline. A module whose lessons are all offline works for a whole trip with no signal; a mixed one works up to its first lesson that needs signal.
+
+**The phone window.** A phone opens a lesson if it comes before the first lesson in its route that the learner hasn't passed and the phone can't do, or if it is already passed (finished work stays open for review). Online, the stopper is a Computer lesson; offline, it is any lesson that isn't Offline. A module with `[certificate] complete_when` has routes: each chapter before the one holding a `complete_when` lesson is windowed on its own, and that chapter and the ones after it open only once some route chapter has every lesson passed. A module whose first lesson is a Computer lesson shows **Start on your computer**. The server works the window out per learner; authors don't set it.
+
+**The regex subset.** The phone checks a `regex` answer in the browser, so a pattern is Offline only if the Rust server and a browser's JavaScript read it the same way (`offline_regex_ok`, `src/offline/tier.rs`). Inside the subset: literal characters and escaped punctuation (`^ $ \ . * + ? ( ) [ ] { } | /`, and `-` inside a class); `\d \D \w \W \s \S \b \B` and `.`; bracket classes without `[:`, `&&`, `--` or `~~`; `( )` and `(?: )` groups; `|`; the quantifiers `* + ? {n} {n,} {n,m}`, each with a lazy form; `^` and `$`; and one leading `(?i)`. Anything else (named groups, lookaround, backreferences, `\p{..}`, `(?x)` flags, a bare `}` or `]`) makes that lesson Online: it still works, with signal. The server runs a pattern as `^(?:p)[.!?]*$`, and the phone does the same, with `\d \w \s \b .` given Rust's Unicode meanings, so both give the same verdict; `tests/offline_parity.rs` pins that over a fixture of patterns and answers. If you want a lesson to work offline, keep its patterns plain.
+
+**Checked against the version it was given in.** An answer a phone gave offline is checked against the course version the phone had, not the server's newest, and the server records it under that version. If that version has since been deleted, the answers are kept and an admin sees "N answers from N people are saved for <id> <version>, which was deleted" as a notice on the course list under **Manage**, with **I've permanently deleted it**, which purges them (`GET /api/manage/courses/offline-saved`, admins and facilitators of that course).
+
 ## 9. Starters and solutions
 
 **Starters** are the files named in `editable`, kept in the lesson folder. They're copied into the learner's working copy the first time the lesson opens, and copied again on **Reset** (which first deletes the working copy). Only `editable` files are copied; check scripts stay in the lesson folder and are reached through `$LESSON_DIR`.
@@ -1095,6 +1113,8 @@ The local app runs every lesson. On a server each lesson decides from its work a
 5. **The last lesson of each chapter is a project** (`the last lesson in a chapter must be a project (set `project = true`)`).
 
 It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> — N lessons` when the module is clean.
+
+**Offline lessons and the parity fixture.** When you change the check, solution or an option's `why` of a lesson the phone checks offline, run `UPDATE_PARITY=1 cargo test --test offline_parity` and commit the new `tests/js/fixtures/offline_parity.json`, or `cargo test` reports it stale.
 
 **In the sandbox:** `trainer validate --sandbox --sandbox-runtime DIR <modules…>` runs steps 3 and 4 of every lesson whose check runs code inside the server's sandbox (section 10, On the server), as the server runs them: the learner's editable files as bytes, with the lesson folder standing in as the working copy. A lesson whose check runs code but can't be done on a server (a `command` check, a terminal or Neovim lesson, a `[run] cmd`: section 8.3) is skipped and named, `note: <id>: <key> skipped in the sandbox: <reason>`. It needs no `local` build, so it's the one `validate` the server image has, and it keeps its scratch files in a temporary folder of its own. `tests/sandbox_parity.rs` checks that every bundled `python` and `sql_rows` lesson gives the same verdict there as in the local app, on its starter, its solution and its mistake variants.
 

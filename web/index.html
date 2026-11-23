@@ -6,6 +6,12 @@
   <!-- Modules are not fully trusted: no inline or foreign scripts, no remote fetches. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Training</title>
+  <!-- The installable app (Plan 17): the manifest and Apple's home-screen tags. app.js keeps theme-color on the header's colour. -->
+  <meta name="theme-color" content="#171B27">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="/vendor/xterm.css">
   <link rel="stylesheet" href="/vendor/codemirror/codemirror.min.css">
   <link rel="stylesheet" href="/theme.css">

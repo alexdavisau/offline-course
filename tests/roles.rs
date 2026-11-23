@@ -220,6 +220,9 @@ struct Params<'a> {
     /// `{key}`: a lesson of the `{id}` course (Plan 2g Task 7: the
     /// Insights lesson route answers only for a real one).
     key: &'a str,
+    /// `{device}`: a device of the `{id}` user (Phase 17 Task 6: revoking
+    /// answers only for a real one).
+    device: &'a str,
 }
 
 /// `path` with each parameter replaced by a value: the test theme, `id`
@@ -240,9 +243,13 @@ fn concrete(path: &str, id: &str) -> String {
             a: "x",
             g: "x",
             key: "k",
+            device: "x",
         },
     )
 }
+
+/// The version of the course fixture's `notes` with a saved answer.
+const SAVED_VERSION: &str = "0.9.0";
 
 fn concrete_with(path: &str, p: &Params<'_>) -> String {
     path.replace("{*name}", "main.py")
@@ -257,6 +264,7 @@ fn concrete_with(path: &str, p: &Params<'_>) -> String {
         .replace("{src}", p.src)
         .replace("{a}", p.a)
         .replace("{g}", p.g)
+        .replace("{device}", p.device)
 }
 
 #[tokio::test]
@@ -289,8 +297,31 @@ async fn every_admin_route_rejects_learner_and_anonymous() {
 async fn every_admin_route_admits_admin() {
     let s = Server::new();
     let admin = s.cookie(&s.admin);
+    // A real device of the admin's, so revoking one answers 204.
+    let (_, device) = s
+        .state
+        .server
+        .as_deref()
+        .unwrap()
+        .devices
+        .add(&s.admin.id, "mac", "Mac")
+        .unwrap();
     for (method, path) in ADMIN_ROUTES {
-        let uri = concrete(path, &s.admin.id);
+        let uri = concrete_with(
+            path,
+            &Params {
+                id: &s.admin.id,
+                team: "x",
+                user: "x",
+                award: "x",
+                job: "x",
+                src: "x",
+                a: "x",
+                g: "x",
+                key: "k",
+                device: &device.id,
+            },
+        );
         let (status, _) = s.send(method, &uri, Some(&admin)).await;
         assert!(
             ![
@@ -372,6 +403,7 @@ impl Server {
                 a: "x",
                 g: "x",
                 key: "k",
+                device: "x",
             },
         )
     }
@@ -570,7 +602,24 @@ async fn local_role_theme_mutations_still_work() {
 const NOT_ROUTES: &[(&str, &str)] = &[
     (
         "/",
-        "server.rs: an origin URL's empty path, when parsing public_origin",
+        "server.rs: an origin URL's empty path, when parsing public_origin; \
+         web/mod.rs: the web manifest's start_url and scope",
+    ),
+    (
+        "/icons/icon-180.png",
+        "web/mod.rs: a manifest icon, a static file in web/icons",
+    ),
+    (
+        "/icons/icon-192.png",
+        "web/mod.rs: a manifest icon, a static file in web/icons",
+    ),
+    (
+        "/icons/icon-512.png",
+        "web/mod.rs: a manifest icon, a static file in web/icons",
+    ),
+    (
+        "/icons/icon-maskable-512.png",
+        "web/mod.rs: a manifest icon, a static file in web/icons",
     ),
     ("/data", "server.rs: the container's default data directory"),
     (
@@ -584,6 +633,10 @@ const NOT_ROUTES: &[(&str, &str)] = &[
     (
         "/theme-assets/{}/logo",
         "theme.rs: a format! string building a logo URL",
+    ),
+    (
+        "/module-assets/{}/",
+        "offline.rs: a format! string building the prefix of a lesson image URL",
     ),
     ("/odd'path/sh", "web/pty.rs: a shell path in a unit test"),
     (
@@ -835,6 +888,22 @@ impl Server {
             .remove(0)
             .id;
         let group = store.create_group("Probe group", Some(&by.id)).unwrap().id;
+        // An answer a phone sent for a version of `notes` not here, for
+        // the purge (Phase 17).
+        let saved = trainer::offline::saved::SavedAnswer {
+            change_id: "probe".into(),
+            user_id: by.id.clone(),
+            module_id: "notes".into(),
+            module_version: SAVED_VERSION.into(),
+            lesson_key: "colour".into(),
+            revision: 1,
+            given: json!("blue"),
+            phone_passed: true,
+            at: 1_800_000_000,
+            received_at: 1_800_000_000,
+        };
+        let server = self.state.server.as_deref().unwrap();
+        server.offline_saved.save(&saved, None).unwrap();
         let set = self.state.modules.snapshot();
         let notes = set.modules.iter().find(|m| m.id == "notes").unwrap();
         let lesson = notes.lessons().next().unwrap().key.clone();
@@ -870,8 +939,11 @@ impl Server {
                 a: &f.assignment,
                 g: &f.group,
                 key: &f.lesson,
+                device: "x",
             },
-        );
+        )
+        // The version of `notes` with an answer saved (Phase 17).
+        .replace("{version}", SAVED_VERSION);
         let mut req = Request::builder()
             .method(method.clone())
             .uri(&uri)

@@ -377,6 +377,18 @@ impl ProgressStore {
         Ok(done_keys(&self.events_for(learner_id)?, m))
     }
 
+    /// Keys of lessons with a `passed` event at any revision, across the
+    /// learner's identity set. A pass at an old revision still counts: the
+    /// phone window opens by what was ever passed (PWA design section 3.3,
+    /// "What done means"), unlike [`ProgressStore::done_lessons`].
+    pub fn passed_any_revision(
+        &self,
+        learner_id: &str,
+        m: &Module,
+    ) -> anyhow::Result<HashSet<String>> {
+        Ok(passed_keys(&self.events_for(learner_id)?, m))
+    }
+
     /// `learner_id` and every id joined to it by `learner_linked` events
     /// (each joins `detail.local_id` and `detail.server_id`), followed
     /// transitively. Both roles treat the set as one learner (§3.4). The
@@ -828,6 +840,20 @@ pub fn done_keys(events: &[Event], m: &Module) -> HashSet<String> {
             events
                 .iter()
                 .any(|e| e.lesson_id == id && is_current_pass(e, l))
+        })
+        .map(|l| l.key.clone())
+        .collect()
+}
+
+/// Keys of `m`'s lessons with a `passed` event at any revision, from a
+/// learner's events ([`ProgressStore::passed_any_revision`]).
+pub fn passed_keys(events: &[Event], m: &Module) -> HashSet<String> {
+    m.lessons()
+        .filter(|l| {
+            let id = m.lesson_id(l);
+            events
+                .iter()
+                .any(|e| e.lesson_id == id && e.kind == EventKind::Passed)
         })
         .map(|l| l.key.clone())
         .collect()

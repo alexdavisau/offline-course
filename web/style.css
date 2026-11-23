@@ -429,11 +429,20 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 
 .device-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 
-.device { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+/* A device: its kind's icon, its name over its kind and dates, and Remove (Plan 17). */
+.device { display: flex; align-items: center; gap: 12px; }
 
-.device .device-name { font-weight: 600; }
+.device .device-icon { flex: none; width: 38px; height: 38px; border-radius: var(--r-sm); background: var(--raised); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
 
-.device .meta { flex: 1 1 14rem; }
+.device .device-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+
+.device .device-name { font-weight: 600; overflow-wrap: anywhere; }
+
+.device button { flex: none; }
+
+.user-devices { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+
+.user-devices-list { align-self: stretch; }
 
 .account-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; margin: 0; }
 
@@ -1097,6 +1106,9 @@ button.outline { background: transparent; border-color: var(--line); font-weight
 
 /* Sync kept another device's version of a file as `<name>.conflict`. */
 .conflicts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.offline-saved-notice { border-left: 4px solid var(--fail); }
+.offline-saved-notice p { margin: 0 0 0.5rem; }
+
 .conflict-notice { margin: 0; padding: 10px 12px; border: 1px solid var(--fail); border-radius: 8px; }
 
 .answer { font-family: var(--font-mono); font-size: 1.05rem; }
@@ -1913,6 +1925,17 @@ dialog.table-sheet { top: auto; bottom: 0; left: 0; right: 0; width: 100%; max-h
 .award-box { border: 1px solid var(--line); border-radius: var(--r-md); margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .award-box legend { font-weight: 600; padding: 0 4px; }
 .award-box p { margin: 0; }
+/* "Add to your home screen" (Plan 17): a bottom sheet over the page, in Safari only. */
+dialog.install-sheet { top: auto; bottom: 0; left: 0; right: 0; width: 100%; border-radius: var(--r-xl) var(--r-xl) 0 0; gap: 14px; }
+.install-sheet .grab { width: 40px; height: 5px; border-radius: 999px; background: var(--line); align-self: center; }
+.install-head { display: flex; align-items: center; gap: 14px; }
+.install-head img { flex: none; border-radius: 13px; }
+.install-head h2 { font-size: 24px; }
+.install-steps { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.install-steps li { display: flex; align-items: center; gap: 12px; font-size: 16px; }
+.install-steps .num { flex: none; width: 30px; height: 30px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--surface)); }
+.install-steps .key { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 6px; background: var(--raised); border: 1px solid var(--line); font-weight: 600; font-size: 14px; vertical-align: middle; }
+.install-sheet > button { width: 100%; }
 /* The confirm sheet is at the top: the bar's Reveal and Close are at the bottom. */
 dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; padding-top: calc(16px + env(safe-area-inset-top)); border-radius: 0 0 var(--r-xl) var(--r-xl); }
 .confirm-actions { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -2442,3 +2465,117 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 .app-name-card, .availability-card { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 
 .availability-card .card-label { margin: 0; }
+
+/* ---------- the phone app (Phase 17 Task 10) ----------
+   Calm, not error-looking: offline, waiting and "needs your computer"
+   states use grey and violet tints; red stays for a wrong answer. Every
+   class here is the phone's own, so a laptop's pages are untouched. */
+:root, .theme-preview { --calm-tint: color-mix(in srgb, var(--muted) 10%, var(--surface)); }
+
+.phone-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--raised); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.phone-tag-calm { background: var(--calm-tint); border-color: var(--line); color: var(--muted); }
+.where.phone-ready, .where.phone-calm { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
+.where.phone-ready .icon { color: var(--accent); flex: none; }
+.where.phone-calm, .where.phone-calm .icon { color: var(--muted); }
+.where.phone-calm .icon { flex: none; }
+.page-head .phone-sync, .page-head .phone-chip { flex: none; }
+.phone-sync { min-height: 40px; padding: 0 14px; font-size: 14px; }
+
+/* Banners: answers waiting (violet: news, not a fault) and one-off notices. */
+.phone-notices { display: flex; flex-direction: column; gap: 10px; }
+.phone-notice { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--r-lg); background: var(--calm-tint); border: 1px solid var(--line); }
+.phone-notice > .icon { flex: none; margin-top: 2px; color: var(--muted); }
+.phone-notice .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.phone-notice strong { font-weight: 600; }
+.phone-notice .sub { font-size: 14px; color: var(--muted); line-height: 1.45; }
+.phone-notice .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.phone-notice.waiting { background: var(--xp-tint); border-color: color-mix(in srgb, var(--xp) 45%, var(--surface)); }
+.phone-notice.waiting > .icon { color: var(--xp); }
+.phone-notice.info { background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 40%, var(--surface)); }
+.phone-notice.info > .icon { color: var(--accent); }
+
+/* The course page: the lesson for the computer (or that needs signal), then the locked ones. */
+.lessons .phone-away-li a { background: var(--calm-tint); }
+.lessons .phone-away-li small { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }
+.lessons .phone-lesson-locked { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 12px; color: var(--muted); }
+.lessons .phone-locked .lesson-title { opacity: 0.85; }
+
+/* A lesson on the phone: one column, Check and Next in thumb reach at the bottom. */
+body:has(.phone-lesson) { padding-bottom: 0; }
+.phone-lesson { max-width: 44rem; width: 100%; box-sizing: border-box; padding: 16px 16px 0; display: flex; flex-direction: column; gap: 16px; min-height: calc(100dvh - 64px); overflow-wrap: anywhere; }
+.phone-crumbs { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+.phone-crumbs .crumbs { display: inline-flex; align-items: center; min-height: 44px; margin: 0; min-width: 0; }
+.phone-lesson-text { font-size: 17px; line-height: 1.6; min-width: 0; }
+.phone-lesson-text h1 { font-size: 26px; margin: 4px 0 8px; }
+.phone-lesson-text pre { overflow-x: auto; max-width: 100%; }
+.phone-lesson-text img { max-width: 100%; height: auto; }
+.phone-lesson-meta { margin: 0; font-size: 13px; color: var(--muted); font-weight: 500; }
+.phone-done-note { display: inline-flex; align-items: center; gap: 4px; color: var(--pass); }
+.phone-work { display: flex; flex-direction: column; gap: 14px; border-top: 1px solid var(--line); padding-top: 18px; }
+.phone-work-items { display: flex; flex-direction: column; gap: 14px; }
+.phone-box { display: flex; flex-direction: column; gap: 6px; }
+.phone-box label { font-weight: 600; font-size: 15px; }
+.phone-box input { width: 100%; min-height: 48px; font-size: 17px; box-sizing: border-box; }
+.phone-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.phone-question { font-weight: 600; }
+.phone-choice .meta { margin: 0; }
+.phone-option { display: flex; align-items: center; margin: 0; gap: 12px; min-height: 52px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); font-size: 16px; line-height: 1.4; cursor: pointer; box-sizing: border-box; }
+.phone-option input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.phone-option:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
+.phone-option-text > :first-child, .phone-question > :first-child { margin-top: 0; }
+.phone-option-text > :last-child, .phone-question > :last-child { margin-bottom: 0; }
+.phone-pass { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--pass); border-radius: var(--r-xl); background: var(--pass-tint); }
+.phone-pass .pass-word { font-family: var(--font-display); font-weight: 700; font-size: 21px; }
+.phone-option-text { flex: 1; min-width: 0; }
+.phone-option-text p, .phone-why p { margin: 0; }
+.phone-why { display: block; margin-top: 6px; font-size: 15px; color: var(--muted); line-height: 1.45; }
+.phone-verdict { display: flex; flex-direction: column; gap: 10px; }
+.phone-verdict:empty { display: none; }
+.phone-verdict-no { margin: 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--fail-tint); border: 1px solid color-mix(in srgb, var(--fail) 50%, var(--surface)); font-size: 15px; }
+.phone-calm-msg { margin: 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--calm-tint); border: 1px solid var(--line); font-size: 15px; }
+.phone-help { display: flex; gap: 8px; flex-wrap: wrap; }
+.phone-help:not(:has(> :not([hidden]))) { display: none; }
+.phone-hint-text { padding: 12px 14px; border-radius: var(--r-md); background: var(--xp-tint); border: 1px solid color-mix(in srgb, var(--xp) 40%, var(--surface)); }
+.phone-solution p { margin: 4px 0; }
+.phone-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: auto -16px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--ground);
+  border-top: 1px solid var(--line);
+}
+.phone-actions .sp { flex: 1; }
+.phone-actions > a, .phone-actions > button { flex: none; white-space: nowrap; }
+.phone-actions .big { min-height: 50px; padding: 0 26px; font-size: 16px; }
+.phone-actions .wide { flex: 1; }
+.phone-saved { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.phone-saved .icon { color: var(--xp); flex: none; }
+.phone-saved .note { font-size: 13px; color: var(--muted); line-height: 1.35; }
+
+/* A lesson the phone can't do now: a calm card in place of the work area. No Check. */
+.phone-away { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px; border-radius: var(--r-xl); background: var(--calm-tint); border: 1px dashed color-mix(in srgb, var(--muted) 45%, var(--surface)); }
+.phone-away h2 { font-size: 21px; margin: 0; }
+.phone-away p { margin: 0; font-size: 15px; color: var(--muted); line-height: 1.5; }
+.phone-away-badge { width: 44px; height: 44px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
+
+/* Sync my courses: the report, as a bottom sheet. */
+dialog.phone-sync-sheet { top: auto; bottom: 0; left: 0; right: 0; width: 100%; border-radius: var(--r-xl) var(--r-xl) 0 0; gap: 14px; }
+.phone-sync-sheet .grab { width: 40px; height: 5px; border-radius: 999px; background: var(--line); align-self: center; }
+.phone-report { font-family: var(--font-display); font-size: 22px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.phone-problems { margin: 0; padding-left: 1.2rem; color: var(--muted); }
+
+/* The account page's Storage. */
+.phone-storage h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.phone-storage h2 .count { font-family: var(--font-body); font-size: 14px; font-weight: 500; color: var(--muted); }
+.phone-storage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.phone-storage-item { display: flex; align-items: center; gap: 12px; }
+.phone-storage-item .device-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.phone-storage-item .device-name { font-weight: 600; overflow-wrap: anywhere; }
+.phone-storage-item button { flex: none; }
+.phone-refused h3 { font-size: 17px; margin: 12px 0 4px; }
+.phone-refused-list { margin: 0; padding-left: 1.2rem; overflow-wrap: anywhere; }

@@ -1,9 +1,11 @@
 // User management (#/admin/users, admin, server role): the list, adding a
-// user, copying an invite or reset link, roles and disabling. There is no
-// email: the admin copies the link and sends it however suits.
+// user, copying an invite or reset link, roles, disabling, and each
+// person's devices with Remove. There is no email: the admin copies the
+// link and sends it however suits.
 
 import * as api from "../api.js";
 import { h } from "../ui.js";
+import { deviceList } from "./account.js";
 
 const ROLES = [
   ["learner", "Learner"],
@@ -37,6 +39,38 @@ async function copyFrom(input) {
       return false;
     }
   }
+}
+
+/** A person's devices (PWA design section 3.4), behind a Devices button
+ * so the list reads them only when asked; each with its kind and Remove. */
+export function userDevices(u) {
+  const list = deviceList({
+    load: () => api.userDevices(u.id),
+    revoke: (d) => api.revokeUserDevice(u.id, d.id),
+    ask: (d) =>
+      d.kind === "app"
+        ? `Remove ${d.name} from ${u.display_name}? It is signed out at once.`
+        : `Remove ${d.name} from ${u.display_name}? It stops syncing with this server.`,
+    removed: (d) => `${d.name} is removed.`,
+    none: "No devices.",
+  });
+  const body = h("div", { class: "user-devices-list" }, list.el, list.status);
+  body.hidden = true;
+  const toggle = h(
+    "button",
+    {
+      type: "button",
+      "aria-expanded": "false",
+      onclick: async () => {
+        const open = body.hidden;
+        body.hidden = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+        if (open) await list.show();
+      },
+    },
+    "Devices",
+  );
+  return h("div", { class: "user-devices" }, toggle, body);
 }
 
 export async function adminUsersView(_params, ctx) {
@@ -176,6 +210,7 @@ export async function adminUsersView(_params, ctx) {
       h("div", { class: "user-head" }, h("div", { class: "user-name" }, h("strong", {}, u.display_name), self ? h("span", { class: "meta" }, " (you)") : null, h("div", { class: "meta" }, u.username)), status(u)),
       h("div", { class: "user-roles" }, roles, saveRoles),
       h("div", { class: "user-actions" }, linkButton, disableButton),
+      userDevices(u),
       msg,
     );
   }

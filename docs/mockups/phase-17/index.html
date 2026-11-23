@@ -1,0 +1,1070 @@
+<title>Training Phone App Mockups</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Public+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: a review sheet of real-size phone frames (390 x 844), grouped by
+   journey; each frame is the existing app (Studio theme) laid out phone-first.
+   On a phone the frames run edge to edge so each one reads as the real screen. */
+
+/* Page chrome tokens (the review sheet itself) */
+:root {
+  --pg-bg: #ECEAE4;
+  --pg-panel: #F6F5F1;
+  --pg-text: #1C1D21;
+  --pg-muted: #5A5F6B;
+  --pg-line: #D9D6CE;
+  --pg-accent: #0E6E66;
+  --pg-on-accent: #FFFFFF;
+
+  /* App tokens: Studio (themes/studio/theme.toml), light */
+  --ground: #F6F5F1;
+  --surface: #FFFFFF;
+  --raised: #EFEDE8;
+  --line: #E3E1DA;
+  --text: #1C1D21;
+  --muted: #5A5F6B;
+  --accent: #0E6E66;
+  --on-accent: #FFFFFF;
+  --xp: #6B4FBB;
+  --pass: #0E6E66;
+  --fail: #B4471F;
+  --code-kw: #6D28D9;
+  --frame: #1C1D21;
+
+  --font-display: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-body: "Public Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pg-bg: #0D100F; --pg-panel: #151918; --pg-text: #E6E8E6; --pg-muted: #9BA3A1;
+    --pg-line: #2A302F; --pg-accent: #4FC1B5; --pg-on-accent: #0B1312;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --pg-bg: #0D100F; --pg-panel: #151918; --pg-text: #E6E8E6; --pg-muted: #9BA3A1;
+  --pg-line: #2A302F; --pg-accent: #4FC1B5; --pg-on-accent: #0B1312;
+  color-scheme: dark;
+}
+
+/* A dark Studio, proposed: Studio ships light-only today. */
+.phone.m-dark {
+  --ground: #121615;
+  --surface: #1A1F1E;
+  --raised: #232A28;
+  --line: #2E3634;
+  --text: #E6E8E6;
+  --muted: #9BA3A1;
+  --accent: #4FC1B5;
+  --on-accent: #0B1312;
+  --xp: #A48FF2;
+  --pass: #4FC1B5;
+  --fail: #E58A63;
+  --code-kw: #B79CFF;
+  --frame: #000000;
+  color-scheme: dark;
+}
+.phone {
+  --track: color-mix(in srgb, var(--muted) 30%, var(--surface));
+  --accent-edge: color-mix(in srgb, var(--accent) 70%, black);
+  --pass-tint: color-mix(in srgb, var(--pass) 14%, var(--surface));
+  --fail-tint: color-mix(in srgb, var(--fail) 14%, var(--surface));
+  --xp-tint: color-mix(in srgb, var(--xp) 14%, var(--surface));
+  --accent-tint: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --calm-tint: color-mix(in srgb, var(--muted) 10%, var(--surface));
+  --r-sm: max(4px, calc(var(--radius) - 6px));
+  --r-md: max(6px, calc(var(--radius) - 2px));
+  --r-lg: calc(var(--radius) + 2px);
+  --r-xl: calc(var(--radius) + 4px);
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--pg-bg);
+  color: var(--pg-text);
+  font: 15px/1.5 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 48px;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--pg-panel); }
+:focus-visible { outline: 2px solid var(--pg-accent); outline-offset: 2px; }
+
+/* ---------- review sheet ---------- */
+.intro { max-width: 70ch; padding-block: 28px 8px; }
+.intro .kicker { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; color: var(--pg-muted); }
+.intro h1 { font-family: var(--font-display); font-weight: 700; font-size: 34px; line-height: 1.15; margin: 6px 0 10px; text-wrap: balance; }
+.intro p { margin: 0 0 8px; color: var(--pg-muted); }
+
+.controls {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  margin-inline: calc(-1 * max(16px, env(safe-area-inset-left, 0px)));
+  padding: 10px max(16px, env(safe-area-inset-left, 0px));
+  background: var(--pg-panel); border-bottom: 1px solid var(--pg-line);
+}
+.seg { display: inline-flex; border: 1px solid var(--pg-line); border-radius: 999px; padding: 3px; background: var(--pg-bg); }
+.seg button {
+  font: inherit; font-size: 14px; font-weight: 600; min-height: 36px; padding: 0 14px;
+  border: 0; border-radius: 999px; background: transparent; color: var(--pg-muted); cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--pg-accent); color: var(--pg-on-accent); }
+.jump { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1 1 260px; }
+.jump::-webkit-scrollbar { display: none; }
+.jump a { flex: none; font-size: 13px; font-weight: 600; color: var(--pg-text); text-decoration: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--pg-line); }
+
+.group { padding-top: 36px; scroll-margin-top: 64px; }
+.group > h2 { font-family: var(--font-display); font-size: 26px; font-weight: 700; margin: 0 0 4px; }
+.group > p { margin: 0 0 20px; color: var(--pg-muted); max-width: 70ch; }
+.screens { display: flex; flex-wrap: wrap; gap: 40px 32px; align-items: flex-start; }
+.screen { margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; width: 390px; max-width: 100%; }
+.screen.pair { width: auto; }
+.screen .frames { display: flex; flex-wrap: wrap; gap: 20px; }
+.screen figcaption { font-size: 14px; color: var(--pg-muted); max-width: 390px; }
+.screen figcaption b { color: var(--pg-text); font-weight: 600; }
+
+/* which theme the frames show */
+.m-dark { display: none !important; }
+.show-dark .m-light { display: none !important; }
+.show-dark .m-dark, .show-both .m-dark { display: flex !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .show-auto .m-light { display: none !important; }
+  :root:not([data-theme="light"]) .show-auto .m-dark { display: flex !important; }
+}
+:root[data-theme="dark"] .show-auto .m-light { display: none !important; }
+:root[data-theme="dark"] .show-auto .m-dark { display: flex !important; }
+
+/* ---------- the phone frame ---------- */
+.phone {
+  position: relative; display: flex; flex-direction: column;
+  width: 390px; max-width: 100%; height: 844px; flex: none;
+  background: var(--ground); color: var(--text);
+  font: 16px/1.5 var(--font-body);
+  border-radius: 46px; overflow: hidden;
+  box-shadow: 0 0 0 10px var(--frame), 0 18px 40px -12px color-mix(in srgb, var(--pg-text) 35%, transparent);
+  margin: 10px;
+}
+@media (max-width: 480px) {
+  .screen, .screen.pair { width: 100%; }
+  .screen .frames { gap: 28px; }
+  .phone {
+    width: auto; max-width: none; margin: 0;
+    margin-inline: calc(-1 * max(16px, env(safe-area-inset-left, 0px)));
+    border-radius: 0; box-shadow: none;
+    border-block: 1px solid var(--pg-line);
+  }
+  .screen .frames { flex-direction: column; flex-wrap: nowrap; }
+  .group > h2 { font-size: 23px; }
+}
+
+.sb { flex: none; height: 50px; display: flex; align-items: center; justify-content: space-between; padding: 6px 30px 0 34px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sb .r { display: flex; gap: 6px; align-items: center; }
+.sb svg { display: block; }
+.home { flex: none; height: 30px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; background: inherit; }
+.home::after { content: ""; width: 134px; height: 5px; border-radius: 999px; background: var(--text); opacity: 0.85; }
+.app { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; padding: 18px 16px 24px; display: flex; flex-direction: column; gap: 16px; }
+.scroll::-webkit-scrollbar { display: none; }
+
+.phone h1, .phone h2, .phone h3 { font-family: var(--font-display); line-height: 1.25; margin: 0; text-wrap: balance; }
+.phone p { margin: 0; }
+.phone code { font-family: var(--font-mono); font-size: 0.9em; }
+.phone pre { font-family: var(--font-mono); font-size: 12px; line-height: 1.5; background: var(--raised); padding: 10px 12px; border-radius: var(--r-md); margin: 0; overflow-x: auto; }
+.icon { flex: none; display: block; }
+
+/* top bar, as web/style.css at <= 800px */
+.tb { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 12px 4px 16px; min-height: 52px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.tb .logo { width: 30px; height: 30px; border-radius: 8px; overflow: hidden; flex: none; }
+.tb nav { display: flex; gap: 2px; font-size: 14px; margin-left: 4px; }
+.tb nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 9px; border-radius: var(--r-sm); color: var(--muted); text-decoration: none; white-space: nowrap; }
+.tb nav a.on { color: var(--text); background: var(--raised); }
+.tb .end { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.round { width: 36px; height: 36px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--raised); color: var(--text); border: 1px solid var(--line); }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--raised); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.crumbbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 6px; min-height: 52px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.crumbbar .back { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 6px; color: var(--accent); font-size: 15px; font-weight: 500; text-decoration: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.crumbbar .back span { overflow: hidden; text-overflow: ellipsis; }
+.crumbbar .end { margin-left: auto; display: flex; gap: 6px; align-items: center; flex: none; }
+
+/* buttons */
+.btn { font: inherit; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--raised); color: var(--text); text-decoration: none; cursor: default; white-space: nowrap; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); box-shadow: 0 3px 0 var(--accent-edge); }
+.btn.big { min-height: 52px; font-size: 17px; font-weight: 700; padding: 0 28px; }
+.btn.wide { flex: 1; }
+.btn.outline { background: transparent; font-weight: 500; font-size: 14px; }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); font-weight: 500; }
+.btn.small { min-height: 36px; font-size: 14px; padding: 0 12px; }
+.btn.danger { background: transparent; border-color: var(--fail); color: var(--fail); }
+
+/* bottom action bar: in thumb reach */
+.ab { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--ground); border-top: 1px solid var(--line); }
+.ab .sp { flex: 1; }
+.ab .note { font-size: 13px; color: var(--muted); line-height: 1.35; }
+
+/* library */
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.page-head h1 { font-size: 28px; font-weight: 700; }
+.continue { display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--r-xl); background: var(--xp-tint); border: 1px solid color-mix(in srgb, var(--xp) 45%, var(--surface)); }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; }
+.eyebrow::before { content: ""; width: 18px; height: 3px; border-radius: 999px; background: var(--xp); }
+.continue-title { font-family: var(--font-display); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.continue-meta { font-size: 14px; color: color-mix(in srgb, var(--text) 75%, var(--muted)); }
+.continue .btn { align-self: stretch; min-height: 48px; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.card-top { display: flex; align-items: center; gap: 12px; }
+.card-top .tags { margin-left: auto; display: flex; gap: 6px; }
+.card h2 { font-size: 19px; font-weight: 600; }
+.card .summary { font-size: 14px; color: var(--muted); line-height: 1.45; }
+.tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border-radius: var(--radius); font-family: var(--font-mono); font-weight: 600; font-size: 16px; }
+.tile.t1 { background: var(--accent); color: var(--ground); }
+.tile.t2 { background: var(--xp); color: var(--ground); }
+.tile.t3 { background: var(--code-kw); color: var(--ground); }
+.tile.t4 { background: var(--muted); color: var(--ground); }
+.tag { font-size: 12px; font-weight: 600; padding: 3px 10px; border: 1px solid transparent; border-radius: 999px; color: var(--text); white-space: nowrap; }
+.tag-progress { background: var(--xp-tint); border-color: var(--xp); }
+.tag-new { background: var(--accent-tint); border-color: var(--accent); }
+.tag-calm { background: var(--calm-tint); border-color: var(--line); color: var(--muted); }
+.foot { display: flex; align-items: center; gap: 10px; }
+.bar { flex: 1; height: 6px; background: var(--track); border-radius: 999px; overflow: hidden; }
+.bar > span { display: block; height: 100%; border-radius: 999px; background: var(--xp); }
+.count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.where { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--text); }
+.where .icon { color: var(--accent); }
+.where.calm, .where.calm .icon { color: var(--muted); }
+
+/* calm notices: offline, waiting, needs-computer (never error red) */
+.notice { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--r-lg); background: var(--calm-tint); border: 1px solid var(--line); }
+.notice .icon { color: var(--muted); margin-top: 2px; }
+.notice strong { display: block; font-weight: 600; }
+.notice .sub { font-size: 14px; color: var(--muted); line-height: 1.45; }
+.notice .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.notice.waiting { background: var(--xp-tint); border-color: color-mix(in srgb, var(--xp) 45%, var(--surface)); }
+.notice.waiting .icon { color: var(--xp); }
+.notice.info { background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 40%, var(--surface)); }
+.notice.info .icon { color: var(--accent); }
+.notice .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+
+/* lesson */
+.lesson-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); font-weight: 500; }
+.lesson-text h1 { font-size: 27px; font-weight: 700; }
+.lesson-text h2 { font-family: var(--font-body); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-top: 4px; }
+.lesson-text { display: flex; flex-direction: column; gap: 12px; font-size: 17px; line-height: 1.6; }
+.lesson-text p { overflow-wrap: anywhere; }
+.work { border-top: 1px solid var(--line); padding-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.q { font-size: 17px; line-height: 1.55; }
+.label { font-weight: 600; font-size: 15px; }
+.choose { color: var(--muted); font-size: 14px; font-weight: 600; }
+.row { display: flex; align-items: flex-start; gap: 12px; min-height: 52px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); font-size: 16px; line-height: 1.4; }
+.row .dot { flex: none; width: 22px; height: 22px; border-radius: 999px; border: 2px solid var(--muted); margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; }
+.row.sel { border-color: var(--accent); background: var(--accent-tint); }
+.row.sel .dot { border-color: var(--accent); }
+.row.sel .dot::after { content: ""; width: 10px; height: 10px; border-radius: 999px; background: var(--accent); }
+.row.correct { border-color: var(--pass); background: var(--pass-tint); }
+.row.correct .dot { border-color: var(--pass); background: var(--pass); color: var(--ground); }
+.row.dim { opacity: 0.6; }
+.why { margin: -2px 0 2px 36px; font-size: 15px; color: var(--muted); line-height: 1.45; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.input { font-family: var(--font-mono); font-size: 17px; min-height: 50px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--text); }
+.input.focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.verdict-no { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; padding: 12px 14px; border-radius: var(--r-md); background: var(--fail-tint); border: 1px solid color-mix(in srgb, var(--fail) 50%, var(--surface)); }
+.verdict-no .icon { color: var(--fail); margin-top: 2px; }
+.help { display: flex; gap: 8px; flex-wrap: wrap; }
+.pass { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--pass); border-radius: var(--r-xl); background: var(--pass-tint); }
+.tick { width: 36px; height: 36px; border-radius: 999px; background: var(--pass); color: var(--ground); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.pass-word { font-family: var(--font-display); font-weight: 700; font-size: 21px; }
+.xp { padding: 3px 10px; border-radius: 999px; background: var(--xp); color: var(--ground); font-weight: 700; font-size: 14px; margin-left: auto; }
+.saved { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.saved .icon { color: var(--xp); }
+
+.away { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px; border-radius: var(--r-xl); background: var(--calm-tint); border: 1px dashed color-mix(in srgb, var(--muted) 45%, var(--surface)); }
+.away .badge { width: 44px; height: 44px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
+.away h3 { font-family: var(--font-display); font-size: 21px; font-weight: 700; }
+.away p { font-size: 15px; color: var(--muted); line-height: 1.5; }
+
+/* course page lesson list */
+.chapter { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.chapter-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; }
+.chapter-head h2 { font-size: 19px; font-weight: 600; }
+.li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 15px; }
+.li .n { width: 22px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; flex: none; }
+.li .t { flex: 1; min-width: 0; }
+.li .st { flex: none; display: inline-flex; color: var(--muted); }
+.li.done .st { color: var(--pass); }
+.li.next { background: var(--accent-tint); font-weight: 600; }
+.li.next .st { color: var(--accent); }
+.li.away-li { background: var(--calm-tint); }
+.li.away-li .t small { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }
+.li.locked { color: var(--muted); }
+.li.locked .t { opacity: 0.8; }
+.tab-row { display: flex; gap: 8px; padding: 8px 16px; background: var(--ground); border-bottom: 1px solid var(--line); flex: none; }
+.tab-row .btn { flex: 1; }
+.tab-row .btn.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* profile */
+.section-title { font-family: var(--font-display); font-size: 21px; font-weight: 700; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.section-title .count { font-family: var(--font-body); }
+.list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.item:first-child { border-top: 0; }
+.item .ic { width: 38px; height: 38px; border-radius: 10px; background: var(--raised); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+.item .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.item .txt b { font-weight: 600; font-size: 15px; }
+.item .txt span { font-size: 13px; color: var(--muted); }
+.item .size { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.item.total { background: var(--raised); font-weight: 600; justify-content: space-between; }
+.meter { height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; display: flex; }
+.meter span { display: block; height: 100%; }
+.meter span:nth-child(1) { background: var(--accent); }
+.meter span:nth-child(2) { background: var(--xp); }
+.meter span:nth-child(3) { background: var(--code-kw); }
+.meter span:nth-child(4) { background: var(--muted); }
+
+/* sheets */
+.scrim { position: absolute; inset: 0; background: color-mix(in srgb, #000 38%, transparent); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-radius: 22px 22px 0 0; padding: 10px 20px 20px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 -8px 30px -10px color-mix(in srgb, #000 40%, transparent); }
+.sheet .grab { width: 40px; height: 5px; border-radius: 999px; background: var(--line); align-self: center; }
+.sheet h2 { font-size: 24px; font-weight: 700; }
+.steps { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.steps li { display: flex; gap: 12px; align-items: center; font-size: 16px; }
+.steps .num { flex: none; width: 30px; height: 30px; border-radius: 999px; background: var(--accent-tint); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--surface)); }
+.steps .key { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 6px; background: var(--raised); border: 1px solid var(--line); font-weight: 600; font-size: 14px; vertical-align: middle; }
+.done-steps li .num { background: var(--pass); color: var(--ground); border-color: var(--pass); }
+.report { font-family: var(--font-display); font-size: 22px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
+
+/* Safari chrome */
+.safari-bar { flex: none; padding: 8px 14px 6px; background: var(--raised); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.url { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 12px; background: var(--surface); font-size: 15px; color: var(--text); border: 1px solid var(--line); }
+.safari-icons { display: flex; justify-content: space-between; padding: 0 10px; color: var(--accent); }
+.share-hi { position: relative; }
+.share-hi::after { content: ""; position: absolute; inset: -6px; border-radius: 10px; border: 2px solid var(--accent); }
+
+/* launch */
+.launch { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--ground); }
+.launch .big-terry { width: 132px; height: 132px; border-radius: 30px; overflow: hidden; box-shadow: 0 10px 30px -10px color-mix(in srgb, var(--text) 40%, transparent); }
+.launch .name { font-family: var(--font-display); font-size: 30px; font-weight: 700; }
+.homescreen { flex: 1; padding: 28px 26px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px 18px; align-content: start; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 55%, var(--ground)), color-mix(in srgb, var(--xp) 50%, var(--ground))); }
+.app-ic { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.app-ic i { width: 62px; height: 62px; border-radius: 15px; display: block; background: color-mix(in srgb, #fff 30%, transparent); }
+.app-ic .terry-ic { width: 62px; height: 62px; border-radius: 15px; overflow: hidden; box-shadow: 0 0 0 3px #fff; }
+
+.admin-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.admin-row:first-child { border-top: 0; }
+.admin-row .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.admin-row .txt b { font-weight: 600; font-size: 15px; }
+.admin-row .txt span { font-size: 13px; color: var(--muted); font-family: var(--font-mono); }
+.confirm { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
+.confirm .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <clipPath id="terry-clip"><rect x="140" y="50" width="260" height="260" rx="40"/></clipPath>
+  </defs>
+  <symbol id="terry" viewBox="140 50 260 260">
+    <rect x="140" y="50" width="260" height="260" fill="#e7f6df"/>
+    <g clip-path="url(#terry-clip)">
+      <path d="M440 250 Q 560 270 620 330 Q 540 320 440 300 Z" fill="#5fb85f"/>
+      <rect x="330" y="290" width="38" height="78" rx="14" fill="#3f8f3f"/>
+      <rect x="395" y="290" width="38" height="78" rx="14" fill="#3f8f3f"/>
+      <path d="M322 368 h56 v10 h-56 z M387 368 h56 v10 h-56 z" fill="#3f8f3f"/>
+      <ellipse cx="380" cy="255" rx="105" ry="72" fill="#5fb85f"/>
+      <ellipse cx="355" cy="275" rx="58" ry="40" fill="#c9ecb4"/>
+      <path d="M330 186 l12 -20 l12 20 z M362 182 l12 -22 l12 22 z M396 186 l12 -20 l12 20 z M430 196 l11 -18 l11 18 z" fill="#3f8f3f"/>
+      <path d="M300 200 Q 300 260 340 270 L 360 210 Z" fill="#5fb85f"/>
+      <path d="M160 150 Q 160 100 230 100 L 300 100 Q 340 100 340 145 L 340 200 Q 280 196 200 192 Q 160 190 160 150 Z" fill="#5fb85f"/>
+      <path d="M178 200 Q 250 206 336 206 L 336 216 Q 250 218 180 214 Z" fill="#7a2b2b"/>
+      <path d="M180 192 l8 12 l8 -12 z M204 194 l8 12 l8 -12 z M228 195 l8 12 l8 -12 z M252 196 l8 12 l8 -12 z" fill="#fff"/>
+      <path d="M180 214 Q 175 244 220 246 L 320 246 Q 340 244 336 214 Z" fill="#3f8f3f"/>
+      <path d="M196 214 l8 -11 l8 11 z M222 214 l8 -11 l8 11 z M248 214 l8 -11 l8 11 z" fill="#fff"/>
+      <circle cx="182" cy="128" r="4" fill="#3f8f3f"/>
+      <circle cx="270" cy="130" r="17" fill="#fff"/>
+      <circle cx="265" cy="132" r="8" fill="#1f2a1f"/>
+      <circle cx="262" cy="129" r="2.5" fill="#fff"/>
+      <path d="M250 106 q 22 -10 40 4" stroke="#3f8f3f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <ellipse cx="300" cy="170" rx="14" ry="8" fill="#ff9fb2" opacity=".6"/>
+      <path d="M318 250 q 6 18 -10 22 q -8 2 -6 -6" stroke="#3f8f3f" stroke-width="10" fill="none" stroke-linecap="round"/>
+    </g>
+  </symbol>
+  <symbol id="i-signal" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="currentColor"/><rect x="10" y="3" width="3" height="9" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 16 12"><path d="M8 11.5 10.3 9a3.3 3.3 0 0 0-4.6 0zM3.6 6.9a6.2 6.2 0 0 1 8.8 0l1.5-1.6a8.4 8.4 0 0 0-11.8 0zM.2 3.2a11 11 0 0 1 15.6 0" fill="currentColor" stroke="currentColor" stroke-width=".6"/></symbol>
+  <symbol id="i-batt" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="17" height="9" rx="2" fill="currentColor"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" fill="currentColor" opacity=".45"/></symbol>
+  <symbol id="i-plane" viewBox="0 0 16 16"><path d="M15 9.5v-1.4L9.3 4.8V1.6a1.3 1.3 0 0 0-2.6 0v3.2L1 8.1v1.4l5.7-1.7v3.4L5 12.4v1.1l3-.8 3 .8v-1.1l-1.7-1.2V7.8z" fill="currentColor"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.3 7V5a2.7 2.7 0 0 1 5.4 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 20 16"><rect x="3.5" y="2" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M1 13.5h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 16 16"><rect x="4" y="1" width="8" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 12.5h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-cloud-off" viewBox="0 0 20 16"><path d="M5.5 13.5h9.2a3.3 3.3 0 0 0 .4-6.6 5 5 0 0 0-8.6-2.2M3.6 6.5A3.6 3.6 0 0 0 5.5 13.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M2 1.5l15 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 16 16"><path d="M13.5 6.5A5.6 5.6 0 0 0 3 4.6M2.5 9.5A5.6 5.6 0 0 0 13 11.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3 1.5v3.3h3.3M13 14.5v-3.3H9.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M10.5 3 5.5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-user" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 14.5a5.5 5.5 0 0 1 11 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 16 16"><path d="M5.5 11.5h5M6.3 14h3.4M8 1.5a4.5 4.5 0 0 0-2.6 8.2c.4.3.6.8.6 1.3h4c0-.5.2-1 .6-1.3A4.5 4.5 0 0 0 8 1.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-share" viewBox="0 0 16 18"><path d="M8 11V1.5M4.8 4.5 8 1.3l3.2 3.2M5 7H3.5v9.5h9V7H11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus-sq" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 5v6M5 8h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 16 16"><circle cx="3" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="13" cy="8" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="i-saved" viewBox="0 0 16 16"><path d="M8 1.5v8M5 6.5l3 3 3-3M2.5 11v2.5h11V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.2v4M8 4.8v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+</svg>
+
+<header class="intro">
+  <div class="kicker">Phase 17, Task 0 · design pass</div>
+  <h1>Training on your phone</h1>
+  <p>Every screen the phone app adds, at iPhone size (390 by 844), in the Studio theme. Open this on the iPhone: each frame fills the width, so it reads as the real screen.</p>
+  <p>Light is Studio as shipped. Dark is a proposed dark Studio, since Studio has no dark colours yet. Calm states (offline, waiting, needs your computer) use grey and violet tints; red is kept for a wrong answer.</p>
+</header>
+
+<div class="controls">
+  <div class="seg" role="group" aria-label="Theme shown in the frames">
+    <button type="button" id="show-auto" data-show="auto" aria-pressed="true">Auto</button>
+    <button type="button" id="show-light" data-show="light" aria-pressed="false">Light</button>
+    <button type="button" id="show-dark" data-show="dark" aria-pressed="false">Dark</button>
+    <button type="button" id="show-both" data-show="both" aria-pressed="false">Both</button>
+  </div>
+  <nav class="jump" aria-label="Sections">
+    <a href="#get-the-app">Get the app</a>
+    <a href="#library">Library and sync</a>
+    <a href="#lessons">Lessons</a>
+    <a href="#locked">Locked lessons</a>
+    <a href="#profile">Profile</a>
+    <a href="#admin">Manage</a>
+  </nav>
+</div>
+
+<main id="sheet" class="show-auto">
+
+<!-- ======================= GET THE APP ======================= -->
+<section class="group" id="get-the-app">
+  <h2>Get the app</h2>
+  <p>iOS has no install prompt, so the site explains it once, in Safari, then never again on that phone.</p>
+  <div class="screens">
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <header class="tb">
+              <svg class="logo" viewBox="140 50 260 260"><use href="#terry"/></svg>
+              <nav><a class="on">Library</a><a>My progress</a></nav>
+              <div class="end"><span class="round"><svg width="16" height="16"><use href="#i-user"/></svg></span></div>
+            </header>
+            <div class="scroll" style="opacity:.55">
+              <div class="page-head"><h1>Library</h1></div>
+              <div class="continue"><span class="eyebrow">Continue where you left off</span><span class="continue-title">Physical and social attacks</span><span class="continue-meta">Reading the signs · lesson 4 of 12</span></div>
+              <div class="card"><div class="card-top"><span class="tile t1">sp</span></div><h2>Security practitioner, part 2</h2></div>
+            </div>
+            <div class="scrim"></div>
+            <div class="sheet">
+              <span class="grab"></span>
+              <div style="display:flex;align-items:center;gap:14px">
+                <svg width="56" height="56" viewBox="140 50 260 260" style="border-radius:13px;flex:none"><use href="#terry"/></svg>
+                <h2>Add to your home screen</h2>
+              </div>
+              <p style="color:var(--muted);font-size:15px">The app stays signed in, and simple lessons work with no signal, on a train or a plane.</p>
+              <ol class="steps">
+                <li><span class="num">1</span><span>Tap <span class="key"><svg width="13" height="15"><use href="#i-share"/></svg> Share</span> in the bar below</span></li>
+                <li><span class="num">2</span><span>Choose <span class="key"><svg width="14" height="14"><use href="#i-plus-sq"/></svg> Add to Home Screen</span></span></li>
+                <li><span class="num">3</span><span>Open <b>Training</b> from your home screen and sign in once</span></li>
+              </ol>
+              <button class="btn wide" type="button" tabindex="-1">Not now</button>
+            </div>
+          </div>
+          <div class="safari-bar" style="position:relative;z-index:1">
+            <div class="url"><svg width="12" height="12"><use href="#i-lock"/></svg>trainer.herpaderpa.cc</div>
+            <div class="safari-icons"><svg width="16" height="16"><use href="#i-back"/></svg><svg width="16" height="16" style="opacity:.4;transform:scaleX(-1)"><use href="#i-back"/></svg><span class="share-hi"><svg width="16" height="18"><use href="#i-share"/></svg></span><svg width="16" height="16"><use href="#i-dots"/></svg></div>
+          </div>
+          <div class="home" style="background:var(--raised)"></div>
+        </div>
+      </div>
+      <figcaption><b>Safari install guide.</b> Section 3.1: shown in Safari on an iPhone when not installed; Not now dismisses it for good. The Share button is ringed.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb" style="color:#fff;position:absolute;inset:0 0 auto;z-index:1"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="homescreen" style="padding-top:78px">
+            <span class="app-ic"><i></i>Calendar</span><span class="app-ic"><i></i>Photos</span><span class="app-ic"><i></i>Maps</span><span class="app-ic"><i></i>Notes</span>
+            <span class="app-ic"><i></i>Mail</span><span class="app-ic"><svg class="terry-ic" viewBox="140 50 260 260"><use href="#terry"/></svg>Training</span><span class="app-ic"><i></i>Weather</span><span class="app-ic"><i></i>Clock</span>
+          </div>
+          <div class="home" style="position:absolute;inset:auto 0 0;background:transparent"></div>
+        </div>
+      </div>
+      <figcaption><b>App icon on the home screen.</b> Sections 3.1 and 3.9: Terry, named after the deployment's app name.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="launch">
+            <svg class="big-terry" viewBox="140 50 260 260"><use href="#terry"/></svg>
+            <span class="name">Training</span>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Launch screen.</b> Section 3.9: Terry on the theme's ground colour, so it matches light or dark.</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ======================= LIBRARY ======================= -->
+<section class="group" id="library">
+  <h2>Library and sync</h2>
+  <p>One rule per course card: how much of it this phone can do now. Sync my courses lives in the library header and on the profile.</p>
+  <div class="screens">
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <header class="tb">
+              <svg class="logo" viewBox="140 50 260 260"><use href="#terry"/></svg>
+              <nav><a class="on">Library</a><a>My progress</a></nav>
+              <div class="end"><span class="round"><svg width="16" height="16"><use href="#i-user"/></svg></span></div>
+            </header>
+            <div class="scroll">
+              <div class="page-head"><h1>Library</h1><span class="btn small"><svg width="15" height="15"><use href="#i-sync"/></svg>Sync my courses</span></div>
+              <div class="continue">
+                <span class="eyebrow">Continue where you left off</span>
+                <span class="continue-title">Physical and social attacks</span>
+                <span class="continue-meta">Reading the signs · lesson 4 of 12</span>
+                <span class="btn primary">Continue <svg width="16" height="16"><use href="#i-arrow"/></svg></span>
+              </div>
+              <div class="card">
+                <div class="card-top"><span class="tile t1">sp</span><span class="tags"><span class="tag tag-progress">In progress</span></span></div>
+                <h2>Security practitioner, part 2</h2>
+                <p class="where"><svg width="16" height="16" class="icon"><use href="#i-phone"/></svg>5 lessons ready on this phone</p>
+                <div class="foot"><div class="bar"><span style="width:6%"></span></div><span class="count">3 / 53</span></div>
+              </div>
+              <div class="card">
+                <div class="card-top"><span class="tile t2">sb</span><span class="tags"><span class="tag tag-progress">In progress</span></span></div>
+                <h2>Security basics, part 2</h2>
+                <p class="where"><svg width="16" height="16" class="icon"><use href="#i-phone"/></svg>62 lessons ready on this phone</p>
+                <div class="foot"><div class="bar"><span style="width:34%"></span></div><span class="count">24 / 70</span></div>
+              </div>
+              <div class="card">
+                <div class="card-top"><span class="tile t3">sq</span><span class="tags"><span class="tag tag-new">New</span></span></div>
+                <h2>SQL</h2>
+                <p class="where"><svg width="16" height="16" class="icon"><use href="#i-phone"/></svg>1 lesson ready on this phone</p>
+                <p class="where calm"><svg width="16" height="16" class="icon"><use href="#i-signal"/></svg>The rest work here with signal</p>
+                <div class="foot"><div class="bar"><span style="width:0"></span></div><span class="count">0 / 46</span></div>
+              </div>
+              <div class="card">
+                <div class="card-top"><span class="tile t4">sh</span><span class="tags"><span class="tag tag-calm">Start on your computer</span></span></div>
+                <h2>Shell</h2>
+                <p class="summary">The first lesson sets up a terminal. Once it's done there, the next lessons open here.</p>
+              </div>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Library, online.</b> Sections 3.3 and 3.7: per-course "N lessons ready on this phone", a course partly online-only, and Start on your computer.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="16" height="16"><use href="#i-plane"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <header class="tb">
+              <svg class="logo" viewBox="140 50 260 260"><use href="#terry"/></svg>
+              <nav><a class="on">Library</a><a>My progress</a></nav>
+              <div class="end"><span class="chip"><svg width="12" height="12"><use href="#i-cloud-off"/></svg>Offline</span><span class="round"><svg width="16" height="16"><use href="#i-user"/></svg></span></div>
+            </header>
+            <div class="scroll">
+              <div class="notice waiting">
+                <svg width="18" height="18" class="icon"><use href="#i-saved"/></svg>
+                <div class="body"><strong>3 answers waiting to sync</strong><span class="sub">Saved on this phone. They go to the server by themselves when you have signal.</span></div>
+              </div>
+              <div class="page-head"><h1>Library</h1><span class="btn small" style="opacity:.55"><svg width="15" height="15"><use href="#i-sync"/></svg>Sync my courses</span></div>
+              <div class="card">
+                <div class="card-top"><span class="tile t1">sp</span><span class="tags"><span class="tag tag-progress">In progress</span></span></div>
+                <h2>Security practitioner, part 2</h2>
+                <p class="where"><svg width="16" height="16" class="icon"><use href="#i-phone"/></svg>2 lessons ready on this phone</p>
+                <div class="foot"><div class="bar"><span style="width:11%"></span></div><span class="count">6 / 53</span></div>
+              </div>
+              <div class="card">
+                <div class="card-top"><span class="tile t2">sb</span><span class="tags"><span class="tag tag-progress">In progress</span></span></div>
+                <h2>Security basics, part 2</h2>
+                <p class="where"><svg width="16" height="16" class="icon"><use href="#i-phone"/></svg>62 lessons ready on this phone</p>
+                <div class="foot"><div class="bar"><span style="width:34%"></span></div><span class="count">24 / 70</span></div>
+              </div>
+              <div class="card">
+                <div class="card-top"><span class="tile t3">sq</span><span class="tags"><span class="tag tag-new">New</span></span></div>
+                <h2>SQL</h2>
+                <p class="where"><svg width="16" height="16" class="icon"><use href="#i-phone"/></svg>1 lesson ready on this phone</p>
+                <p class="where calm"><svg width="16" height="16" class="icon"><use href="#i-cloud-off"/></svg>Lesson 2 on: Needs signal</p>
+              </div>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Library, offline, with waiting changes.</b> Sections 3.3 and 3.6: the waiting-changes banner in violet (news, not a fault); SQL is open to lesson 1, then Needs signal.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <header class="tb">
+              <svg class="logo" viewBox="140 50 260 260"><use href="#terry"/></svg>
+              <nav><a class="on">Library</a><a>My progress</a></nav>
+              <div class="end"><span class="round"><svg width="16" height="16"><use href="#i-user"/></svg></span></div>
+            </header>
+            <div class="scroll" style="opacity:.55">
+              <div class="page-head"><h1>Library</h1></div>
+              <div class="card"><div class="card-top"><span class="tile t1">sp</span></div><h2>Security practitioner, part 2</h2></div>
+              <div class="card"><div class="card-top"><span class="tile t2">sb</span></div><h2>Security basics, part 2</h2></div>
+            </div>
+            <div class="scrim"></div>
+            <div class="sheet">
+              <span class="grab"></span>
+              <span class="eyebrow">Sync my courses</span>
+              <p class="report">4 courses, 212 lessons ready offline, 3.1 MB</p>
+              <ol class="steps done-steps">
+                <li><span class="num"><svg width="14" height="14"><use href="#i-check"/></svg></span><span>Sent 3 answers to the server</span></li>
+                <li><span class="num"><svg width="14" height="14"><use href="#i-check"/></svg></span><span>Downloaded lessons up to the next one that needs signal or your computer</span></li>
+                <li><span class="num"><svg width="14" height="14"><use href="#i-check"/></svg></span><span>Cleared Regex from this phone: finished</span></li>
+              </ol>
+              <span class="btn primary big">Done</span>
+            </div>
+          </div>
+          <div class="home" style="background:var(--surface)"></div>
+        </div>
+      </div>
+      <figcaption><b>Sync my courses, report.</b> Section 3.7: sends first, then downloads, then clears, and says what it did. The report line is the spec's wording.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <header class="tb">
+              <svg class="logo" viewBox="140 50 260 260"><use href="#terry"/></svg>
+              <nav><a class="on">Library</a><a>My progress</a></nav>
+              <div class="end"><span class="round"><svg width="16" height="16"><use href="#i-user"/></svg></span></div>
+            </header>
+            <div class="scroll">
+              <div class="notice info">
+                <svg width="18" height="18" class="icon"><use href="#i-info"/></svg>
+                <div class="body">
+                  <span><b>Security practitioner, part 2</b> was removed from the server; your 5 answers are saved there.</span>
+                  <div class="acts"><span class="btn small">OK</span></div>
+                </div>
+              </div>
+              <div class="page-head"><h1>Library</h1><span class="btn small"><svg width="15" height="15"><use href="#i-sync"/></svg>Sync my courses</span></div>
+              <div class="card">
+                <div class="card-top"><span class="tile t2">sb</span><span class="tags"><span class="tag tag-progress">In progress</span></span></div>
+                <h2>Security basics, part 2</h2>
+                <p class="where"><svg width="16" height="16" class="icon"><use href="#i-phone"/></svg>62 lessons ready on this phone</p>
+                <div class="foot"><div class="bar"><span style="width:34%"></span></div><span class="count">24 / 70</span></div>
+              </div>
+              <div class="card">
+                <div class="card-top"><span class="tile t3">sq</span><span class="tags"><span class="tag tag-new">New</span></span></div>
+                <h2>SQL</h2>
+                <p class="where"><svg width="16" height="16" class="icon"><use href="#i-phone"/></svg>1 lesson ready on this phone</p>
+                <p class="where calm"><svg width="16" height="16" class="icon"><use href="#i-signal"/></svg>The rest work here with signal</p>
+                <div class="foot"><div class="bar"><span style="width:0"></span></div><span class="count">0 / 46</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Removed-course notice, shown once.</b> Section 3.6: after a sync finds the course deleted. OK clears it for good; the course's download goes with it.</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ======================= LESSONS ======================= -->
+<section class="group" id="lessons">
+  <h2>Lessons</h2>
+  <p>Answer and choice lessons are one scrolling column, as on phones today. Check and Next sit in a bar at the bottom, in thumb reach, above the home bar.</p>
+  <div class="screens">
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="16" height="16"><use href="#i-plane"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <div class="crumbbar">
+              <a class="back"><svg width="16" height="16"><use href="#i-back"/></svg><span>Security practitioner, part 2</span></a>
+              <div class="end"><span class="chip"><svg width="12" height="12"><use href="#i-cloud-off"/></svg>Offline</span></div>
+            </div>
+            <div class="scroll">
+              <div class="lesson-text">
+                <span class="lesson-meta">Reading the signs · 3 of 12</span>
+                <h1>Network attacks</h1>
+                <p>At a depot, Sam finds a small box nobody approved, plugged in behind a printer and passing the office PCs' traffic through itself. On those PCs the booking site opens at an <code>http://</code> address with no padlock, though the site has sent every visitor to <code>https://</code> for years.</p>
+              </div>
+              <div class="work">
+                <span class="label">Which attack explains the missing padlock?</span>
+                <span class="choose">Choose one</span>
+                <div class="row"><span class="dot"></span><span>on-path, since the box sits between the PCs and the site</span></div>
+                <div class="row"><span class="dot"></span><span>sniffing, since the box can read whatever passes through it</span></div>
+                <div class="row"><span class="dot"></span><span>DNS cache poisoning, sending the name to a fake address</span></div>
+                <div class="row sel"><span class="dot"></span><span>protocol downgrade, keeping every browser on plain HTTP</span></div>
+              </div>
+            </div>
+            <div class="ab">
+              <span class="btn outline"><svg width="16" height="16"><use href="#i-bulb"/></svg>Hint</span>
+              <span class="sp"></span>
+              <span class="btn primary big">Check</span>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Choice lesson, offline.</b> Sections 3.5 and 3.9: full-width option rows as tap targets; Hint and Check in the bottom bar.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="16" height="16"><use href="#i-plane"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <div class="crumbbar">
+              <a class="back"><svg width="16" height="16"><use href="#i-back"/></svg><span>Security practitioner, part 2</span></a>
+              <div class="end"><span class="chip"><svg width="12" height="12"><use href="#i-cloud-off"/></svg>Offline</span></div>
+            </div>
+            <div class="scroll">
+              <div class="pass">
+                <span class="tick"><svg width="18" height="18"><use href="#i-check"/></svg></span>
+                <span class="pass-word">Passed</span>
+                <span class="xp">+10 XP</span>
+              </div>
+              <div class="work" style="border-top:0;padding-top:0">
+                <span class="label">Which attack explains the missing padlock?</span>
+                <div class="row dim"><span class="dot"></span><span>on-path, since the box sits between the PCs and the site</span></div>
+                <div class="row dim"><span class="dot"></span><span>sniffing, since the box can read whatever passes through it</span></div>
+                <div class="row dim"><span class="dot"></span><span>DNS cache poisoning, sending the name to a fake address</span></div>
+                <div class="row correct"><span class="dot"><svg width="12" height="12"><use href="#i-check"/></svg></span><span>protocol downgrade, keeping every browser on plain HTTP</span></div>
+                <p class="why">The box keeps each browser on plain HTTP instead of letting the site move it to HTTPS, so everything can be read: a downgrade.</p>
+              </div>
+            </div>
+            <div class="ab">
+              <span class="saved"><svg width="15" height="15" class="icon"><use href="#i-saved"/></svg><span class="note">Saved on this phone<br>1 answer waiting to sync</span></span>
+              <span class="sp"></span>
+              <span class="btn primary big">Next <svg width="16" height="16"><use href="#i-arrow"/></svg></span>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Choice lesson, passed offline.</b> Section 3.6: the pass is saved before the screen says Passed; the bar says so beside Next.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <div class="crumbbar">
+              <a class="back"><svg width="16" height="16"><use href="#i-back"/></svg><span>Security practitioner, part 2</span></a>
+            </div>
+            <div class="scroll">
+              <div class="lesson-text">
+                <span class="lesson-meta">Reading the signs · 11 of 12</span>
+                <h1>Read the indicators</h1>
+                <p>At 09:12, Tom asks you to look at <code>dock-pc-03</code>, where Kenji opened <code>rates-nov.xlsm</code> from an email.</p>
+<pre>PID   PPID  NAME           FOLDER
+2210  1904  calcsheet.exe  Programs
+3376  2210  powershell.exe System32
+3410  3376  svch0st.exe    Temp
+804   612   svchost.exe    System32</pre>
+              </div>
+              <div class="work">
+                <span class="label">Which process is the malware?</span>
+                <div class="input focus" id="ans-11">svchost.exe</div>
+                <div class="verdict-no"><svg width="16" height="16" class="icon"><use href="#i-cross"/></svg><span>Not yet. That one runs from <code>System32</code>. Look at each letter of the names, and at the folder each one runs from.</span></div>
+                <div class="help"><span class="btn outline">Show answer</span><span class="btn ghost">Reset</span></div>
+              </div>
+            </div>
+            <div class="ab">
+              <span class="btn outline"><svg width="16" height="16"><use href="#i-bulb"/></svg>Hint</span>
+              <span class="sp"></span>
+              <span class="btn primary big">Check</span>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Answer lesson, wrong first try.</b> Section 3.5: checked on the phone, same wording as the server; Show answer appears after a failed Check.</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ======================= LOCKED ======================= -->
+<section class="group" id="locked">
+  <h2>Locked lessons</h2>
+  <p>A course is open on the phone up to the next lesson it can't do. That lesson shows its text and says where to do it; the ones after wait, without looking like errors.</p>
+  <div class="screens">
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <div class="crumbbar">
+              <a class="back"><svg width="16" height="16"><use href="#i-back"/></svg><span>Library</span></a>
+            </div>
+            <div class="scroll">
+              <div style="display:flex;gap:14px;align-items:center"><span class="tile t1">sp</span><h1 style="font-size:24px">Security practitioner, part 2</h1></div>
+              <div class="foot"><div class="bar"><span style="width:6%"></span></div><span class="count">3 / 53</span></div>
+              <div class="chapter">
+                <div class="chapter-head"><h2>Reading the signs</h2><span class="count">5 of 12 here</span></div>
+                <div class="li done"><span class="n">1</span><span class="t">Malware families</span><span class="st"><svg width="16" height="16"><use href="#i-check"/></svg></span></div>
+                <div class="li done"><span class="n">2</span><span class="t">Indicators of compromise</span><span class="st"><svg width="16" height="16"><use href="#i-check"/></svg></span></div>
+                <div class="li done"><span class="n">3</span><span class="t">Network attacks</span><span class="st"><svg width="16" height="16"><use href="#i-check"/></svg></span></div>
+                <div class="li next"><span class="n">4</span><span class="t">Physical and social attacks</span><span class="st"><svg width="16" height="16"><use href="#i-arrow"/></svg></span></div>
+                <div class="li"><span class="n">5</span><span class="t">Injection</span><span class="st"></span></div>
+                <div class="li away-li"><span class="n">6</span><span class="t">Find the injection<small>Do this one on your computer</small></span><span class="st"><svg width="20" height="16"><use href="#i-laptop"/></svg></span></div>
+                <div class="li locked"><span class="n">7</span><span class="t">Traversal and forgery</span><span class="st"><svg width="14" height="14"><use href="#i-lock"/></svg></span></div>
+                <div class="li locked"><span class="n">8</span><span class="t">Privilege escalation</span><span class="st"><svg width="14" height="14"><use href="#i-lock"/></svg></span></div>
+                <div class="li locked"><span class="n">9</span><span class="t">Credential attacks</span><span class="st"><svg width="14" height="14"><use href="#i-lock"/></svg></span></div>
+                <div class="li locked"><span class="n">10</span><span class="t">Spot the spray</span><span class="st"><svg width="14" height="14"><use href="#i-lock"/></svg></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Course on the phone.</b> Section 3.3: open to lesson 5, lesson 6 marked for the computer, the rest locked in grey.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <div class="crumbbar">
+              <a class="back"><svg width="16" height="16"><use href="#i-back"/></svg><span>Security practitioner, part 2</span></a>
+            </div>
+            <div class="scroll">
+              <div class="lesson-text">
+                <span class="lesson-meta">Reading the signs · 6 of 12</span>
+                <h1>Find the injection</h1>
+              </div>
+              <div class="away">
+                <span class="badge"><svg width="22" height="18"><use href="#i-laptop"/></svg></span>
+                <h3>Do this one on your computer</h3>
+                <p>This lesson searches real log files in a terminal. When it's done on your computer, lessons 7 to 12 open here.</p>
+              </div>
+              <div class="lesson-text">
+                <h2>Concept</h2>
+                <p>An injection hides in the logs as input that doesn't belong: a quote and <code>OR 1=1</code> in a search box, or a path full of <code>../</code>. You'll search the web server's access log for the requests that carry one.</p>
+              </div>
+            </div>
+            <div class="ab">
+              <span class="btn wide">Back to the course</span>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Lesson the phone can't do.</b> Section 3.3: the text is readable; a calm card replaces the work area. No Check.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="16" height="16"><use href="#i-plane"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <div class="crumbbar">
+              <a class="back"><svg width="16" height="16"><use href="#i-back"/></svg><span>SQL</span></a>
+              <div class="end"><span class="chip"><svg width="12" height="12"><use href="#i-cloud-off"/></svg>Offline</span></div>
+            </div>
+            <div class="scroll">
+              <div class="lesson-text">
+                <span class="lesson-meta">Asking · 2 of 9</span>
+                <h1>Choosing columns with SELECT</h1>
+              </div>
+              <div class="away">
+                <span class="badge"><svg width="20" height="16"><use href="#i-cloud-off"/></svg></span>
+                <h3>Needs signal</h3>
+                <p>This lesson runs your SQL on the server. It opens as soon as you're back online; nothing you've done is lost.</p>
+              </div>
+              <div class="lesson-text">
+                <h2>Concept</h2>
+                <p>A database keeps its data in tables. The café's <code>orders</code> table has a row per order. <code>SELECT</code> asks for columns; <code>FROM</code> names the table.</p>
+              </div>
+            </div>
+            <div class="ab">
+              <span class="btn wide">Back to the course</span>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Needs signal.</b> Section 3.3 offline: an online-only lesson, same calm card, cloud instead of laptop.</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ======================= PROFILE ======================= -->
+<section class="group" id="profile">
+  <h2>Profile</h2>
+  <p>Devices and storage sit on today's account page, kept small. Phone sign-ins and desktop pairings are one list.</p>
+  <div class="screens">
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <header class="tb">
+              <svg class="logo" viewBox="140 50 260 260"><use href="#terry"/></svg>
+              <nav><a>Library</a><a>My progress</a></nav>
+              <div class="end"><span class="round" style="background:var(--accent);color:var(--on-accent);border-color:var(--accent)"><svg width="16" height="16"><use href="#i-user"/></svg></span></div>
+            </header>
+            <div class="scroll">
+              <div class="page-head"><h1>Alex Davis</h1></div>
+              <h2 class="section-title">Devices</h2>
+              <div class="list">
+                <div class="item"><span class="ic"><svg width="18" height="18"><use href="#i-phone"/></svg></span><span class="txt"><b>iPhone, added 13 Nov</b><span>Phone app · this phone</span></span><span class="btn small">Remove</span></div>
+                <div class="item"><span class="ic"><svg width="20" height="16"><use href="#i-laptop"/></svg></span><span class="txt"><b>MacBook Pro, paired 2 Oct</b><span>Local app · used yesterday</span></span><span class="btn small">Remove</span></div>
+              </div>
+              <h2 class="section-title">Storage <span class="count">3.1 MB on this phone</span></h2>
+              <div class="meter" aria-hidden="true"><span style="width:13%"></span><span style="width:39%"></span><span style="width:19%"></span><span style="width:29%"></span></div>
+              <div class="list">
+                <div class="item"><span class="tile t1" style="width:36px;height:36px;font-size:13px">sp</span><span class="txt"><b>Security practitioner, part 2</b><span><span class="size">0.4 MB</span> · 5 lessons</span></span><span class="btn small">Remove from phone</span></div>
+                <div class="item"><span class="tile t2" style="width:36px;height:36px;font-size:13px">sb</span><span class="txt"><b>Security basics, part 2</b><span><span class="size">1.2 MB</span> · 62 lessons</span></span><span class="btn small">Remove from phone</span></div>
+                <div class="item"><span class="tile t3" style="width:36px;height:36px;font-size:13px">re</span><span class="txt"><b>Regex</b><span><span class="size">0.6 MB</span> · 41 lessons</span></span><span class="btn small">Remove from phone</span></div>
+                <div class="item"><span class="tile t4" style="width:36px;height:36px;font-size:13px">ai</span><span class="txt"><b>AI fundamentals</b><span><span class="size">0.9 MB</span> · 104 lessons</span></span><span class="btn small">Remove from phone</span></div>
+              </div>
+              <span class="btn"><svg width="15" height="15"><use href="#i-sync"/></svg>Sync my courses</span>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Profile: Devices and Storage.</b> Sections 3.4 and 3.8: each device with its kind and Remove; space per course with Remove from phone, and the total.</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ======================= ADMIN ======================= -->
+<section class="group" id="admin">
+  <h2>Manage, Courses</h2>
+  <p>When answers arrive for a course that was deleted, the server keeps them and admins see a notice where they already manage courses.</p>
+  <div class="screens">
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <header class="tb">
+              <svg class="logo" viewBox="140 50 260 260"><use href="#terry"/></svg>
+              <nav><a>Library</a><a class="on">Manage</a></nav>
+              <div class="end"><span class="round"><svg width="16" height="16"><use href="#i-user"/></svg></span></div>
+            </header>
+            <div class="scroll">
+              <div class="page-head"><h1>Courses</h1></div>
+              <div class="notice info">
+                <svg width="18" height="18" class="icon"><use href="#i-info"/></svg>
+                <div class="body">
+                  <span>5 answers from 2 people are saved for <b>security-practitioner-2</b> 0.1.0, which was deleted.</span>
+                  <span class="sub">Import that version again and they count as passes.</span>
+                  <div class="acts"><span class="btn small">I've permanently deleted it</span></div>
+                </div>
+              </div>
+              <div class="list">
+                <div class="admin-row"><span class="tile t2" style="width:36px;height:36px;font-size:13px">sb</span><span class="txt"><b>Security basics, part 2</b><span>security-basics-2 0.3.0</span></span></div>
+                <div class="admin-row"><span class="tile t1" style="width:36px;height:36px;font-size:13px">sp</span><span class="txt"><b>Security practitioner, part 3</b><span>security-practitioner-3 0.1.0</span></span></div>
+                <div class="admin-row"><span class="tile t3" style="width:36px;height:36px;font-size:13px">sq</span><span class="txt"><b>SQL</b><span>sql 0.1.1</span></span></div>
+                <div class="admin-row"><span class="tile t4" style="width:36px;height:36px;font-size:13px">sh</span><span class="txt"><b>Shell</b><span>shell 0.4.0</span></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Deleted-course notice.</b> Section 3.6: in-app, on Manage, Courses; the button is the spec's wording.</figcaption>
+    </figure>
+
+    <figure class="screen">
+      <div class="frames">
+        <div class="phone m-light">
+          <div class="sb"><span>9:41</span><span class="r"><svg width="18" height="12"><use href="#i-signal"/></svg><svg width="16" height="12"><use href="#i-wifi"/></svg><svg width="27" height="13"><use href="#i-batt"/></svg></span></div>
+          <div class="app">
+            <header class="tb">
+              <svg class="logo" viewBox="140 50 260 260"><use href="#terry"/></svg>
+              <nav><a>Library</a><a class="on">Manage</a></nav>
+              <div class="end"><span class="round"><svg width="16" height="16"><use href="#i-user"/></svg></span></div>
+            </header>
+            <div class="scroll">
+              <div class="page-head"><h1>Courses</h1></div>
+              <div class="notice info">
+                <svg width="18" height="18" class="icon"><use href="#i-info"/></svg>
+                <div class="body">
+                  <span>5 answers from 2 people are saved for <b>security-practitioner-2</b> 0.1.0, which was deleted.</span>
+                  <div class="confirm">
+                    <b>Delete these 5 saved answers?</b>
+                    <span class="sub">They can't be got back. Answers for this version that arrive later are discarded. Importing security-practitioner-2 0.1.0 again ends that.</span>
+                    <div class="acts"><span class="btn small danger">Delete saved answers</span><span class="btn small ghost">Cancel</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="list">
+                <div class="admin-row"><span class="tile t2" style="width:36px;height:36px;font-size:13px">sb</span><span class="txt"><b>Security basics, part 2</b><span>security-basics-2 0.3.0</span></span></div>
+                <div class="admin-row"><span class="tile t1" style="width:36px;height:36px;font-size:13px">sp</span><span class="txt"><b>Security practitioner, part 3</b><span>security-practitioner-3 0.1.0</span></span></div>
+                <div class="admin-row"><span class="tile t3" style="width:36px;height:36px;font-size:13px">sq</span><span class="txt"><b>SQL</b><span>sql 0.1.1</span></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption><b>Permanently deleted, confirmation.</b> Section 3.6: confirmed in place, not in a browser dialog; the one red button on the page.</figcaption>
+    </figure>
+
+  </div>
+</section>
+</main>
+
+<script>
+(function () {
+  // Each frame is written once (light); a dark copy is cloned beside it.
+  document.querySelectorAll(".phone.m-light").forEach(function (p) {
+    var d = p.cloneNode(true);
+    d.classList.remove("m-light");
+    d.classList.add("m-dark");
+    d.querySelectorAll("[id]").forEach(function (el) { el.id = el.id + "-dark"; });
+    d.querySelectorAll("[for]").forEach(function (el) { el.setAttribute("for", el.getAttribute("for") + "-dark"); });
+    p.after(d);
+  });
+  var sheet = document.getElementById("sheet");
+  var buttons = document.querySelectorAll(".seg button");
+  function show(mode) {
+    sheet.className = "show-" + mode;
+    document.querySelectorAll(".screen").forEach(function (s) { s.classList.toggle("pair", mode === "both"); });
+    buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.show === mode)); });
+    try { localStorage.setItem("p17-show", mode); } catch (e) {}
+  }
+  buttons.forEach(function (b) { b.addEventListener("click", function () { show(b.dataset.show); }); });
+  var saved = null;
+  try { saved = localStorage.getItem("p17-show"); } catch (e) {}
+  if (saved && /^(auto|light|dark|both)$/.test(saved)) show(saved);
+})();
+</script>

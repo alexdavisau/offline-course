@@ -1,5 +1,6 @@
 // The account page (#/account, server role): who is signed in, their
-// preferences, pairing the local app, and signing out.
+// preferences, their devices (phone app and local app), pairing the local
+// app, and signing out.
 
 import * as api from "../api.js";
 import { h, icon } from "../ui.js";
@@ -7,6 +8,9 @@ import { PROGRESS_REMINDER } from "./insights_format.js";
 import { OS_NAMES, OS_LABELS, detectedLabel, appOsLabel } from "../practice_os.js";
 import { avatarPicker, chosenAvatar } from "../avatars.js";
 import { themePicker } from "../theme_choice.js";
+import { COMPUTER_NAME } from "../offline/install.js";
+import { waitingText, assetCacheName } from "../offline/sync.js";
+import { syncButton } from "./phone.js";
 
 /** Shown where a pairing address would be, when the server has no https:// one. */
 export const NO_HTTPS = "This server has no https:// address, so a computer can't pair with it yet.";
@@ -132,14 +136,117 @@ export function localTime(unixSeconds) {
     : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+/** The line under a device's name, starting with its kind. A desktop
+ * pairing (the local app): when it was paired and when it last synced. A
+ * phone app sign-in (kind "app") never syncs, so only when it signed in.
+ * `time` formats Unix seconds. */
+export function deviceSummary(d, time = localTime) {
+  if (d.kind === "app") return `${installedOnComputer(d) ? "Installed app" : "Phone app"}, signed in ${time(d.created_at)}`;
+  const synced = d.last_seen > d.created_at ? `last synced ${time(d.last_seen)}` : "not synced yet";
+  return `Local app, paired ${time(d.created_at)} · ${synced}`;
+}
+
+/** An app sign-in from a desktop (offline/install.js names it "Computer"). */
+const installedOnComputer = (d) => d.kind === "app" && d.name === COMPUTER_NAME;
+
+/** The device's icon: a phone for a phone app sign-in, else a laptop. */
+export function deviceKindIcon(d) {
+  return d.kind === "app" && !installedOnComputer(d) ? "phone" : "laptop";
+}
+
+/**
+ * A list of someone's live devices of both kinds (PWA design section 3.4),
+ * each with its kind and Remove. `load()` reads them; `revoke(d)` removes
+ * one after `ask(d)` is confirmed; `removed(d)` is what `status` says then.
+ * `show()` draws the list and returns the devices (null when they can't
+ * load). Returns `{el, status, show}`.
+ */
+export function deviceList({ load, revoke, ask, removed, none = "No devices yet." }) {
+  const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
+  const el = h("ul", { class: "device-list" });
+  async function show() {
+    let devices;
+    try {
+      devices = (await load()).filter((d) => !d.revoked);
+    } catch (e) {
+      el.replaceChildren(h("li", { class: "meta" }, `Couldn't load the devices: ${e.message}`));
+      return null;
+    }
+    if (!devices.length) {
+      el.replaceChildren(h("li", { class: "meta" }, none));
+      return devices;
+    }
+    el.replaceChildren(
+      ...devices.map((d) => {
+        const remove = h(
+          "button",
+          {
+            type: "button",
+            class: "outline",
+            onclick: async () => {
+              if (!window.confirm(ask(d))) return;
+              remove.disabled = true;
+              try {
+                await revoke(d);
+                status.textContent = removed(d);
+              } catch (e) {
+                status.textContent = `Not removed: ${e.message}`;
+              }
+              show();
+            },
+          },
+          "Remove",
+        );
+        return h(
+          "li",
+          { class: "device" },
+          h("span", { class: "device-icon", "aria-hidden": "true" }, icon(deviceKindIcon(d), 18)),
+          h("span", { class: "device-text" }, h("span", { class: "device-name" }, d.name), h("span", { class: "meta" }, deviceSummary(d))),
+          remove,
+        );
+      }),
+    );
+    return devices;
+  }
+  return { el, status, show };
+}
+
+/** The signed-in person's own devices, as the account page lists them. */
+function ownDevices() {
+  const list = deviceList({
+    load: api.devices,
+    revoke: (d) => api.revokeDevice(d.id),
+    ask: (d) =>
+      d.kind === "app"
+        ? `Remove ${d.name}? It is signed out and needs to sign in again to use the app.`
+        : `Remove ${d.name}? It stops syncing and keeps its own copy; you can pair it again later.`,
+    removed: (d) => (d.kind === "app" ? `${d.name} is signed out.` : `${d.name} can no longer sync.`),
+  });
+  const card = h(
+    "section",
+    { class: "account-card" },
+    h("h2", {}, "Devices"),
+    h("p", { class: "meta" }, "The phone app and the local app on your computers, wherever you're signed in."),
+    list.el,
+    list.status,
+  );
+  return { card, show: list.show };
+}
+
+/** The account page's Devices card, its list read at once. */
+export function devicesCard() {
+  const own = ownDevices();
+  own.show();
+  return own.card;
+}
+
 /** "Pair a device": a fresh key with its expiry and the address to pair
- * with, and the user's live devices, each with Revoke. While a key is
- * shown the list is checked every few seconds; the key goes away once a
- * new device pairs or it expires. */
-function pairCard() {
+ * with. While a key is shown the device list (`showDevices`, which
+ * returns the devices) is checked every few seconds; the key goes away
+ * once a new device pairs or it expires. */
+function pairCard(showDevices) {
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   const keyBox = h("div", { class: "pair-key", hidden: true });
-  const list = h("ul", { class: "device-list" });
   let known = new Set();
   let watch = null;
 
@@ -153,53 +260,6 @@ function pairCard() {
     keyBox.hidden = true;
     keyBox.replaceChildren();
     status.textContent = message;
-  }
-
-  /** Draws the live devices; returns them (or null when they can't load). */
-  async function showDevices() {
-    let devices;
-    try {
-      devices = (await api.devices()).filter((d) => !d.revoked);
-    } catch (e) {
-      list.replaceChildren(h("li", { class: "meta" }, `Couldn't load your devices: ${e.message}`));
-      return null;
-    }
-    if (!devices.length) {
-      list.replaceChildren(h("li", { class: "meta" }, "No devices paired yet."));
-      return devices;
-    }
-    list.replaceChildren(
-      ...devices.map((d) => {
-        const revoke = h(
-          "button",
-          {
-            type: "button",
-            class: "outline",
-            onclick: async () => {
-              if (!window.confirm(`Stop ${d.name} syncing? It keeps its own copy; you can pair it again later.`)) return;
-              revoke.disabled = true;
-              try {
-                await api.revokeDevice(d.id);
-                status.textContent = `${d.name} can no longer sync.`;
-              } catch (e) {
-                status.textContent = `Not revoked: ${e.message}`;
-              }
-              showDevices();
-            },
-          },
-          "Revoke",
-        );
-        const synced = d.last_seen > d.created_at ? `last synced ${localTime(d.last_seen)}` : "not synced yet";
-        return h(
-          "li",
-          { class: "device" },
-          h("span", { class: "device-name" }, d.name),
-          h("span", { class: "meta" }, `Paired ${localTime(d.created_at)} · ${synced}`),
-          revoke,
-        );
-      }),
-    );
-    return devices;
   }
 
   async function makeKey() {
@@ -240,9 +300,201 @@ function pairCard() {
     h("p", {}, h("button", { type: "button", class: "primary", onclick: makeKey }, "Make a pairing key")),
     keyBox,
     status,
-    h("h3", {}, "Your devices"),
-    list,
   );
+}
+
+// ---------- the phone app: Storage, and signing out with answers waiting ----------
+
+const mb = (bytes) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+/** What signing out asks while answers are still on this phone. */
+export function pendingSignOutText(n) {
+  return `${waitingText(n)}. They stay on this phone and go to the server when you sign in here again.\n\nPress OK to sign out anyway, or Cancel to stay and sync them first.`;
+}
+
+/** Signing out with answers waiting warns first (design section 3.6):
+ * resolves whether to go ahead. Cancel starts a sync (`sync()`) instead. */
+export async function confirmSignOut({ waiting, confirm, sync }) {
+  if (!waiting) return true;
+  if (confirm(pendingSignOutText(waiting))) return true;
+  sync();
+  return false;
+}
+
+/** The sign-out button's label while signing out waits (a sync in flight
+ * finishing, then the server). */
+export const SIGNING_OUT = "Signing out…";
+
+/** Shows SIGNING_OUT on `button` and disables it; returns the function
+ * that puts it back (signing out refused or cancelled). No button: a no-op. */
+export function markSigningOut(button) {
+  if (!button) return () => {};
+  const children = [...(button.childNodes || button.children)];
+  const disabled = button.disabled;
+  button.replaceChildren(SIGNING_OUT);
+  button.disabled = true;
+  return () => {
+    button.replaceChildren(...children);
+    button.disabled = disabled;
+  };
+}
+
+/** Shown, and nothing cleared, when signing out can't reach the server. */
+export const SIGN_OUT_NEEDS_SIGNAL = "Signing out needs signal.";
+
+/**
+ * Ends the session on the server: first waits for a sync in flight
+ * (`syncIdle()`, bounded by the sync's time limits), so no answer goes
+ * with the next person's session, then `logout()`. With no signal
+ * (`online()` false, or the request never reached the server) it refuses
+ * with `refuse(SIGN_OUT_NEEDS_SIGNAL)` and resolves false: the person
+ * stays signed in and nothing is cleared, as the cookie would stay live.
+ * Resolves true otherwise (any answer from the server ends the session).
+ */
+export async function endSession({ logout, refuse, syncIdle = async () => {}, online = () => !(globalThis.navigator && globalThis.navigator.onLine === false) }) {
+  if (!online()) {
+    refuse(SIGN_OUT_NEEDS_SIGNAL);
+    return false;
+  }
+  await syncIdle();
+  try {
+    await logout();
+  } catch (e) {
+    if (!e || e.status === 0) {
+      refuse(SIGN_OUT_NEEDS_SIGNAL);
+      return false;
+    }
+    // The server answered (the cookie is cleared or already gone).
+  }
+  return true;
+}
+
+/** Removes a course's download (and its images no other stored course
+ * uses) from the phone, and keeps it off: syncs skip it until it's put
+ * back. Its waiting answers are never touched. */
+export async function removeFromPhone(store, id, { userId = null, caches = globalThis.caches } = {}) {
+  const bundle = await store.course(id);
+  // Marked first: a sync running now doesn't put it back.
+  await store.markRemoved(id, bundle && bundle.title);
+  await store.removeCourse(id);
+  if (!bundle || !caches || userId === null) return;
+  const used = new Set((await store.courses()).flatMap((b) => b.assets || []));
+  const cache = await caches.open(assetCacheName(userId));
+  for (const path of bundle.assets || []) if (!used.has(path)) await cache.delete(path);
+}
+
+/**
+ * The installed app's Storage (design section 3.8): the space each stored
+ * course takes (the size the sync report counts, `listed.bytes`) with
+ * Remove from phone, the total, answers the server refused with why, and
+ * Sync my courses. `store()` resolves the phone store. Returns `{el, show}`.
+ */
+export function storageCard({ store, userId = null, ctx = null, caches = globalThis.caches }) {
+  const total = h("span", { class: "count" });
+  const list = h("ul", { class: "phone-storage-list" });
+  const refusedBox = h("div", { class: "phone-refused" });
+  const removedBox = h("div", { class: "phone-removed" });
+  const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
+  async function show() {
+    let s;
+    let courses;
+    let refused;
+    let removed;
+    try {
+      s = await store();
+      courses = await s.courses();
+      refused = await s.refused();
+      removed = await s.removedCourses();
+    } catch (e) {
+      list.replaceChildren(h("li", { class: "meta" }, `Couldn't read this phone's storage: ${e.message}`));
+      return;
+    }
+    const bytes = (b) => (b.listed && b.listed.bytes) || 0;
+    total.textContent = `${mb(courses.reduce((n, b) => n + bytes(b), 0))} on this phone`;
+    list.replaceChildren(
+      ...(courses.length
+        ? courses.map((b) => {
+            const n = (b.lessons || []).filter((l) => l.spec != null).length;
+            const remove = h("button", { type: "button", class: "outline small", onclick: async () => {
+              remove.disabled = true;
+              try {
+                await removeFromPhone(s, b.id, { userId, caches });
+                status.textContent = `${b.title} is off this phone. Its answers stay until they're sent.`;
+              } catch (e) {
+                status.textContent = `Not removed: ${e.message}`;
+              }
+              await show();
+            } }, "Remove from phone");
+            return h(
+              "li",
+              { class: "phone-storage-item", "data-course": b.id },
+              h("span", { class: "device-text" }, h("span", { class: "device-name" }, b.title), h("span", { class: "meta" }, `${mb(bytes(b))} · ${n} ${n === 1 ? "lesson" : "lessons"}`)),
+              remove,
+            );
+          })
+        : [h("li", { class: "meta" }, "Nothing on this phone yet. Sync my courses downloads the courses you're working on.")]),
+    );
+    removedBox.replaceChildren(
+      ...(removed.length
+        ? [
+            h("h3", {}, "Not on this phone"),
+            h(
+              "ul",
+              { class: "phone-storage-list" },
+              removed.map((r) => {
+                const back = h("button", { type: "button", class: "outline small", onclick: async () => {
+                  back.disabled = true;
+                  try {
+                    await s.unmarkRemoved(r.id);
+                  } catch (e) {
+                    status.textContent = `Not put back: ${e.message}`;
+                    await show();
+                    return;
+                  }
+                  status.textContent = `${r.title} goes back on this phone with the next sync.`;
+                  await show();
+                  if (ctx && ctx.syncCourses && !(globalThis.navigator && globalThis.navigator.onLine === false)) {
+                    await ctx.syncCourses({ manual: true });
+                    await show();
+                  }
+                } }, "Put back on phone");
+                return h("li", { class: "phone-storage-item phone-removed-item", "data-course": r.id }, h("span", { class: "device-text" }, h("span", { class: "device-name" }, r.title)), back);
+              }),
+            ),
+          ]
+        : []),
+    );
+    const byId = new Map(courses.map((b) => [b.id, b]));
+    refusedBox.replaceChildren(
+      ...(refused.length
+        ? [
+            h("h3", {}, "Answers the server didn't take"),
+            h("p", { class: "meta" }, "They stay on this phone. Sync my courses sends them again."),
+            h(
+              "ul",
+              { class: "phone-refused-list" },
+              refused.map(({ change, reason }) => {
+                const b = byId.get(change.module_id);
+                const l = b && (b.lessons || []).find((x) => x.key === change.lesson_key);
+                return h("li", {}, `${(b && b.title) || change.module_id}, ${(l && l.title) || change.lesson_key}: ${reason}`);
+              }),
+            ),
+          ]
+        : []),
+    );
+  }
+  const el = h(
+    "section",
+    { class: "account-card phone-storage" },
+    h("h2", {}, "Storage ", total),
+    h("p", { class: "meta" }, "Courses kept on this phone for when there's no signal."),
+    list,
+    removedBox,
+    status,
+    refusedBox,
+    ctx ? h("p", {}, syncButton(ctx, () => show())) : null,
+  );
+  return { el, show };
 }
 
 const ROLE_NAMES = { learner: "Learner", admin: "Admin", facilitator: "Facilitator" };
@@ -250,8 +502,12 @@ const ROLE_NAMES = { learner: "Learner", admin: "Admin", facilitator: "Facilitat
 /** `me` is /api/me; `onSignOut` ends this session; `prefs` and
  * `onPrefs` are the user's preferences and what applies a saved change;
  * `summary` (/api/progress) and `game` feed the avatar picker. */
-export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null }) {
+export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null, phone = null }) {
+  // The installed app: what this phone keeps (`phone` is {store, ctx}).
+  const storage = phone ? storageCard({ store: phone.store, userId: me.id, ctx: phone.ctx }) : null;
+  if (storage) storage.show();
   const roles = (me.roles || []).map((r) => ROLE_NAMES[r] || r).join(", ");
+  const devices = ownDevices();
   const details = h(
     "dl",
     { class: "account-details" },
@@ -277,7 +533,9 @@ export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, gam
     h("h1", {}, "Your account"),
     h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password. A reset also unpairs your devices."), h("p", { class: "meta" }, PROGRESS_REMINDER)),
     prefsCard(prefs || {}, onPrefs, undefined, me && me.os, { summary, game }, theme),
-    pairCard(),
+    devices.card,
+    storage ? storage.el : null,
+    pairCard(devices.show),
     admin,
     h(
       "section",

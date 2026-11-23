@@ -341,6 +341,7 @@ fn concrete(path: &str, id: &str) -> String {
         .replace("{version}", "1.0.0")
         .replace("{src}", "0123456789ab")
         .replace("{job}", "00000000-0000-0000-0000-000000000000")
+        .replace("{device}", "00000000-0000-0000-0000-00000000000d")
         .replace("{user}", "u-nobody")
         .replace("{team}", "t-nobody")
         .replace("{award}", "a-nobody")

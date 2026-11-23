@@ -20,6 +20,9 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/themes/{name}"),
     (Method::GET, "/module-assets/{id}/{file}"),
     (Method::GET, "/api/me"),
+    // The installable app (Plan 17 Task 7, server role, public).
+    (Method::GET, "/manifest.webmanifest"),
+    (Method::GET, "/sw.js"),
     // Sign-in (server role).
     (Method::POST, "/api/login"),
     (Method::POST, "/api/logout"),
@@ -76,6 +79,10 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/event/leaderboard"),
     // "Assigned to you" (Plan 2e Task 8, server role, session).
     (Method::GET, "/api/assigned"),
+    // The phone's offline bundles (Plan 17 Task 4, server role, session).
+    (Method::GET, "/api/offline/courses"),
+    (Method::GET, "/api/offline/courses/{id}"),
+    (Method::POST, "/api/offline/answers"),
     // "Get the app" (Plan 10 Task 11, server role, session).
     (Method::GET, "/api/downloads"),
     (Method::GET, "/downloads/{name}"),
@@ -102,6 +109,11 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/admin/users/{id}/invite"),
     (Method::POST, "/api/admin/users/{id}/reset"),
     (Method::PATCH, "/api/admin/users/{id}"),
+    (Method::GET, "/api/admin/users/{id}/devices"),
+    (
+        Method::POST,
+        "/api/admin/users/{id}/devices/{device}/revoke",
+    ),
     // Course management (server role only, Plan 2e).
     (Method::GET, "/api/manage/courses"),
     (Method::POST, "/api/manage/courses/upload"),
@@ -111,6 +123,11 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/manage/courses/{id}"),
     (Method::POST, "/api/manage/courses/{id}/activate"),
     (Method::DELETE, "/api/manage/courses/{id}"),
+    (Method::GET, "/api/manage/courses/offline-saved"),
+    (
+        Method::POST,
+        "/api/manage/courses/offline-saved/{id}/{version}/purge",
+    ),
     // GitHub sources (Task 5).
     (Method::GET, "/api/manage/sources"),
     (Method::POST, "/api/manage/sources"),

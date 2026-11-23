@@ -13,6 +13,124 @@ import { h, icon, progressBar, moduleTile, moduleStatus, moduleHref, lessonHref,
 import { offlineBanner } from "./offline.js";
 import { liveEvent, eventHome, memberLeaderboardHref } from "./event_bar.js";
 import { dueLabel, localToday, isFinished, statusTag, missingText } from "./reminders.js";
+import { phoneRules } from "../offline/install.js";
+import { waitingText } from "../offline/sync.js";
+import { phonePassed, phoneWaiting, syncButton, offlineChip, stopState } from "./phone.js";
+import { AWAY_LINE } from "./module.js";
+
+const lessonsWord = (n) => `${n} ${n === 1 ? "lesson" : "lessons"}`;
+/** Lessons in a stored bundle the phone can check itself. */
+const offlineReady = (bundle) => (bundle.lessons || []).filter((l) => l.spec != null).length;
+
+/**
+ * A card's phone lines (PWA design section 3.3): on a phone, for a module
+ * with a phone window (`phone_ready`, the lessons open on a phone now),
+ * either "Start on your computer" or how many lessons are ready on this
+ * phone. `bundle` is the installed app's stored copy of the course, if
+ * any: its lessons are the ones ready with no signal. `me` (/api/me):
+ * the phone rules are the server role's only (phoneRules). Null elsewhere.
+ */
+export function phoneLines(m, bundle = null, me = null) {
+  if (!phoneRules(me) || typeof m.phone_ready !== "number") return null;
+  if (m.phone_ready === 0 && m.total > 0) {
+    return { tag: h("span", { class: "tag phone-tag-calm" }, "Start on your computer"), lines: [h("p", { class: "where phone-calm" }, icon("laptop"), "The first lesson needs your computer. Once it's done there, the next lessons open here.")] };
+  }
+  const ready = bundle ? offlineReady(bundle) : m.phone_ready;
+  const lines = [h("p", { class: "where phone-ready" }, icon("phone"), `${lessonsWord(ready)} ready on this phone`)];
+  if (bundle && m.phone_ready > ready) lines.push(h("p", { class: "where phone-calm" }, icon("cloud"), "The rest work here with signal"));
+  return { tag: null, lines };
+}
+
+/** "3 answers waiting to sync", in violet (news, not a fault); null for none. */
+export function waitingBanner(n) {
+  if (!n) return null;
+  return h(
+    "div",
+    { class: "phone-notice waiting", role: "status" },
+    icon("sync", 18),
+    h("div", { class: "body" }, h("strong", {}, waitingText(n)), h("span", { class: "sub" }, "Saved on this phone. They go to the server by themselves when you have signal.")),
+  );
+}
+
+/** The phone's one-off notices (a deleted course's saved answers), each
+ * with OK, which clears it for good. Null when there are none. The text
+ * is the one sync stored (web/offline/sync.js). */
+export async function phoneNotices(store) {
+  let list = await store.notices();
+  if (!list.length) return null;
+  const box = h("div", { class: "phone-notices" });
+  const draw = () =>
+    box.replaceChildren(
+      ...list.map((n) =>
+        h(
+          "div",
+          { class: "phone-notice info", role: "status" },
+          icon("info", 18),
+          h(
+            "div",
+            { class: "body" },
+            h("span", {}, n.text),
+            h("div", { class: "acts" }, h("button", { type: "button", class: "small", onclick: async () => {
+              try {
+                await store.dismissNotice(n.id);
+              } catch (e) {
+                console.error("The notice couldn't be cleared:", e);
+                return;
+              }
+              list = list.filter((x) => x.id !== n.id);
+              draw();
+            } }, "OK")),
+          ),
+        ),
+      ),
+    );
+  draw();
+  return box;
+}
+
+/** The library from this phone's storage (the installed app with no
+ * signal): each stored course, how much of it is here, and what stops it. */
+export async function offlineLibraryView(_params, ctx) {
+  const store = ctx.phoneStore ? await ctx.phoneStore() : null;
+  if (!store) return null;
+  const bundles = await store.courses();
+  const page = h("section", { class: "page library phone-library" });
+  const banner = waitingBanner(await phoneWaiting(store));
+  if (banner) page.append(banner);
+  const notices = await phoneNotices(store);
+  if (notices) page.append(notices);
+  page.append(h("div", { class: "page-head" }, h("h1", {}, "Library"), offlineChip()));
+  if (!bundles.length) {
+    page.append(h("p", { class: "muted" }, "Nothing is on this phone yet. With signal, Sync my courses downloads the courses you're working on."));
+    return page;
+  }
+  const cards = [];
+  for (const [i, b] of bundles.entries()) {
+    const passed = await phonePassed(store, b.id);
+    const total = Object.keys(b.revision_map || {}).length || (b.lessons || []).length;
+    const done = (b.lessons || []).filter((l) => l.done || passed.has(l.key)).length;
+    const status = moduleStatus(done, total);
+    const w = b.window || {};
+    const stop = stopState(w);
+    cards.push(
+      h(
+        "article",
+        { class: `card module-card is-${status.key}`, "data-module": b.id },
+        h("div", { class: "card-top" }, moduleTile(b, i), h("span", { class: "card-tags" }, h("span", { class: `tag tag-${status.key}` }, status.label))),
+        h(
+          "div",
+          { class: "card-text" },
+          h("h2", {}, h("a", { href: moduleHref(b.id) }, b.title)),
+          h("p", { class: "where phone-ready" }, icon("phone"), `${lessonsWord(offlineReady(b))} ready on this phone`),
+          stop ? h("p", { class: "where phone-calm" }, icon(stop === "signal" ? "cloud" : "laptop"), `Next: ${AWAY_LINE[stop]}`) : null,
+        ),
+        h("div", { class: "card-foot" }, progressBar(done, total, `${b.title}: ${done} of ${total} lessons done`), h("span", { class: "count" }, `${done} / ${total}`)),
+      ),
+    );
+  }
+  page.append(h("div", { class: "cards-area" }, h("div", { class: "cards" }, cards)));
+  return page;
+}
 
 /** Compares `MAJOR.MINOR.PATCH` versions. */
 function newer(a, b) {
@@ -115,13 +233,17 @@ function loadProblems(errors) {
   );
 }
 
-function moduleCard(m, index, inEvent = false, update = null, onInstalled = null) {
+/** One module's card. `bundle`: the installed app's stored copy of it;
+ * `me`: who is looking (/api/me), for the phone lines. */
+export function moduleCard(m, index, inEvent = false, update = null, onInstalled = null, bundle = null, me = null) {
   // `false` on the server for a module none of whose lessons run here.
   // A member's event module counts the event's lessons, which all play here.
   const here = m.runs_here !== false || inEvent;
   // On the server, a module some of whose lessons run here says how many.
   const local = here && !inEvent ? m.local_lessons || 0 : 0;
   const status = here ? moduleStatus(m.done, m.total) : { key: "local", label: "Local app" };
+  // On a phone: what this phone can do of it (never for an event's module).
+  const phone = here && !inEvent ? phoneLines(m, bundle, me) : null;
   return h(
     "article",
     { class: `card module-card is-${status.key}`, "data-module": m.id },
@@ -132,7 +254,7 @@ function moduleCard(m, index, inEvent = false, update = null, onInstalled = null
       h(
         "span",
         { class: "card-tags" },
-        h("span", { class: `tag tag-${status.key}` }, status.label),
+        phone && phone.tag ? phone.tag : h("span", { class: `tag tag-${status.key}` }, status.label),
         local ? bestOnComputer() : null,
       ),
     ),
@@ -143,6 +265,7 @@ function moduleCard(m, index, inEvent = false, update = null, onInstalled = null
       h("h2", {}, h("a", { href: moduleHref(m.id) }, m.title)),
       m.summary ? h("p", { class: "summary" }, m.summary) : null,
       local ? h("p", { class: "meta where" }, lessonsHere(m.total - local, m.total)) : null,
+      ...(phone ? phone.lines : []),
     ),
     here
       ? h(
@@ -234,6 +357,9 @@ async function loadAssigned(ctx) {
 
 export async function libraryView(_params, ctx) {
   const [mods, errors, assigned] = await Promise.all([api.modules(), ctx.admin ? loadErrors() : [], loadAssigned(ctx)]);
+  // The installed app: its stored courses, waiting answers and notices.
+  const store = ctx.phoneStore ? await ctx.phoneStore() : null;
+  const bundles = store ? new Map((await store.courses()).map((b) => [b.id, b])) : new Map();
   const page = h("section", { class: "page library" });
   const cards = h("div", { class: "cards-area" });
 
@@ -263,7 +389,7 @@ export async function libraryView(_params, ctx) {
       return;
     }
     cards.replaceChildren(
-      local.length ? h("div", { class: "cards" }, local.map((m, i) => moduleCard(m, i, m.id === eventModule(), updates.get(m.id), refresh))) : "",
+      local.length ? h("div", { class: "cards" }, local.map((m, i) => moduleCard(m, i, m.id === eventModule(), updates.get(m.id), refresh, bundles.get(m.id) || null, ctx.me))) : "",
       remote.length
         ? h(
             "section",
@@ -293,8 +419,15 @@ export async function libraryView(_params, ctx) {
   page.append(eventSlot);
   const mine = assignedSection(assigned);
   if (mine) page.append(mine);
+  if (store) {
+    const banner = waitingBanner(await phoneWaiting(store));
+    if (banner) page.append(banner);
+    const notices = await phoneNotices(store);
+    if (notices) page.append(notices);
+  }
   if (ctx.summary && ctx.summary.continue) page.append(continueBanner(ctx.summary.continue, mods));
-  page.append(h("div", { class: "page-head" }, h("h1", {}, "Library")));
+  // Sync my courses: the installed app, in the library header (design section 3.7).
+  page.append(h("div", { class: "page-head" }, h("h1", {}, "Library"), store ? syncButton(ctx, () => ctx.live() && ctx.rerender()) : null));
   const watch = await offlineBanner(ctx, (now) => {
     offline = now;
     refresh();

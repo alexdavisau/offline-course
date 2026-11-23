@@ -661,6 +661,9 @@ fn work(ctx: Ctx, slot: &OwnedSemaphorePermit, bundles: Vec<Bundle>) -> JobState
     let bundled = crate::module::bundled_ids(ctx.modules_dir.as_deref());
     let mut state = JobState::Done;
     let mut reload = false;
+    // New courses activated here, not through a swap (which records
+    // their saved answers itself).
+    let mut activated_here = Vec::new();
     for b in bundles {
         if late(&ctx) {
             state = JobState::Interrupted {
@@ -671,6 +674,9 @@ fn work(ctx: Ctx, slot: &OwnedSemaphorePermit, bundles: Vec<Bundle>) -> JobState
         match course(&ctx, b, &bundled) {
             Ok((report, activated)) => {
                 reload |= activated;
+                if activated {
+                    activated_here.push((report.id.clone(), report.version.clone()));
+                }
                 (ctx.log)(format!(
                     "course import {}@{}: {}{} by {}",
                     report.id,
@@ -689,6 +695,11 @@ fn work(ctx: Ctx, slot: &OwnedSemaphorePermit, bundles: Vec<Bundle>) -> JobState
     }
     if reload {
         ctx.modules.reload();
+    }
+    // Answers a phone sent for these ids and versions while they weren't
+    // here (Phase 17).
+    for (id, version) in &activated_here {
+        crate::web::replay_logged(&ctx.app, id, version);
     }
     let outcome = match &state {
         JobState::Interrupted { reason } => reason.clone(),
@@ -801,6 +812,11 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
     });
     if plan == InstallPlan::NoOp {
         if !removed {
+            // Imported again, the same files (M3): its permanently deleted
+            // mark goes and its saved answers are recorded.
+            if !ctx.dry_run {
+                crate::web::replay_logged(&ctx.app, &report.id, &report.version);
+            }
             return Ok((done(report, Outcome::Noop, vec![]), false));
         }
         if ctx.dry_run {
@@ -877,6 +893,9 @@ fn course(ctx: &Ctx, b: Bundle, bundled: &HashSet<String>) -> Result<(CourseRepo
             false,
         ));
     }
+    // Committed, activated or not (M3): the version's permanently deleted
+    // mark goes and its saved answers are recorded at it.
+    crate::web::replay_logged(&ctx.app, &report.id, &report.version);
     if would == Outcome::Ready {
         // An upload is the explicit act: its update activates now, unless
         // a live event uses the course. A source's update waits for Update.

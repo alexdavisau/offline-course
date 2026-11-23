@@ -13,6 +13,7 @@ pub mod image;
 pub mod insights;
 pub mod module;
 pub mod nvim;
+pub mod offline;
 pub mod platform;
 pub mod process;
 pub mod progress;

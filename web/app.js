@@ -5,15 +5,16 @@
 
 import * as api from "./api.js";
 import { h, icon, errorBox, xpChip, streakChip, compactChip } from "./ui.js";
-import { libraryView } from "./views/library.js";
-import { moduleView } from "./views/module.js";
+import { libraryView, offlineLibraryView } from "./views/library.js";
+import { moduleView, offlineModuleView } from "./views/module.js";
+import { phoneLessonView, phoneWaiting, keptAtSignInText, sessionEnded } from "./views/phone.js";
 import { lessonView } from "./views/lesson.js";
 import { progressView } from "./views/progress.js";
 import { certificateView } from "./views/certificate.js";
 import { settingsView } from "./views/settings.js";
 import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
-import { accountView } from "./views/account.js";
+import { accountView, confirmSignOut, endSession, markSigningOut } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
 import { profilesView } from "./views/profiles.js";
 import { pairView } from "./views/pair.js";
@@ -38,6 +39,10 @@ import { authoringView } from "./views/authoring.js";
 import { reminders } from "./views/reminders.js";
 import { avatarImg, chosenAvatar } from "./avatars.js";
 import { appName, showAppName } from "./theme_choice.js";
+import { offerInstall, isStandalone, startServiceWorker } from "./offline/install.js";
+import { createStore } from "./offline/store.js";
+import { openIdb } from "./offline/idb.js";
+import { oneAtATime, syncNow, stillSignedIn } from "./offline/sync.js";
 
 const view = document.getElementById("view");
 const brand = document.getElementById("brand");
@@ -66,14 +71,140 @@ async function loadTheme() {
   try {
     siteTheme = await api.theme();
   } catch {
-    siteTheme = DEFAULT_THEME;
+    // No signal in the installed app: the theme it last had.
+    const kept = keptIdentity();
+    siteTheme = (kept && kept.theme) || DEFAULT_THEME;
   }
   applyPrefs();
   const logo = theme.logo_url ? h("img", { class: "logo", src: `${theme.logo_url}?v=${Date.now()}`, alt: "", width: 28, height: 28 }) : icon("mark", 28);
   // The app's name (`app_name`: the admin's on the server, whichever theme
   // is in use) in the header and the browser title; certificates name it too.
   showAppName(theme, brand, logo);
+  syncThemeColour();
 }
+
+/** The browser's bar, and the installed app's status bar, take the
+ * header's colour (the theme's surface, in the current light or dark). */
+function syncThemeColour() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const surface = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+  if (meta && surface) meta.setAttribute("content", surface);
+}
+
+/** The installable app (Plan 17 Task 7), server role only: the service
+ * worker in the installed app (removed from any other page), and in
+ * Safari on an iPhone or iPad the home-screen guide. Once per page load. */
+let pwaStarted = false;
+function startPwa() {
+  if (pwaStarted || !isServer()) return;
+  pwaStarted = true;
+  startServiceWorker().catch((e) => console.error("The app couldn't be set up for offline use:", e));
+  offerInstall({ appName: appName(theme), storage: storage() });
+  // Sync my courses quietly (design section 3.7): now, if there's signal,
+  // and whenever the signal comes back.
+  window.addEventListener("online", () => syncCourses());
+  if (navigator.onLine) syncCourses();
+}
+
+/** The installed app only (design section 3.4): a Safari tab is online only. */
+function standalone() {
+  return isStandalone();
+}
+
+// ---------- the installed app with no signal (design sections 3.5, 3.6) ----------
+
+/** A request that never reached the server (no signal, or it's down). */
+const noSignal = (e) => !!e && e.status === 0;
+
+// Who was signed in, kept so the installed app opens with no signal: /api/me,
+// /api/learner and /api/theme as they last answered. Standalone only.
+const PHONE_IDENTITY = "trainer.phoneIdentity";
+
+function keepIdentity() {
+  if (!standalone() || !isServer() || !me.id || !learner) return;
+  try {
+    storage().setItem(PHONE_IDENTITY, JSON.stringify({ me, learner, theme: siteTheme }));
+  } catch {
+    // Not kept: with no signal the app asks for the server instead.
+  }
+}
+
+function keptIdentity() {
+  if (!standalone()) return null;
+  try {
+    const kept = JSON.parse(storage().getItem(PHONE_IDENTITY) || "null");
+    return kept && kept.me && kept.me.id && kept.learner ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+function forgetIdentity() {
+  try {
+    storage().removeItem(PHONE_IDENTITY);
+  } catch {
+    // Nothing kept.
+  }
+}
+
+/** `online()`, or with no signal in the installed app, `offline()` (the
+ * page from the phone's storage); the network error when there is none. */
+async function offlineOr(online, offline) {
+  try {
+    return await online();
+  } catch (e) {
+    if (!noSignal(e) || !standalone()) throw e;
+    const page = await offline();
+    if (!page) throw e;
+    return page;
+  }
+}
+
+// The signed-in person's phone storage, opened once per person.
+let phoneStore = null; // {userId, store}
+async function phoneStoreFor(userId) {
+  if (!phoneStore || phoneStore.userId !== userId) phoneStore = { userId, store: createStore(await openIdb(userId)) };
+  return phoneStore.store;
+}
+
+/** The phone store for the installed app's signed-in person, else null. */
+async function currentPhoneStore() {
+  return standalone() && isServer() && me && me.id ? phoneStoreFor(me.id) : null;
+}
+
+/** The last sync's result (web/offline/sync.js syncNow), for the phone screens. */
+let lastSync = null;
+
+/**
+ * Sync my courses: one at a time, a trigger during a sync folded into one
+ * run after it. `{manual: true}` is the button (it sends refused answers
+ * again). Resolves the result, or null where the phone app doesn't sync
+ * (not installed, the local app, or nobody signed in). A 401 from the
+ * server shows the sign-in page through api.js's handler.
+ */
+const syncCourses = oneAtATime(async (opts = {}) => {
+  if (signingOut || !standalone() || !isServer() || !me || !me.id) return null;
+  // The store is this person's: the sync stops the moment someone else
+  // (or nobody) is signed in, so their answers never go with another's
+  // session (Task 10 review I4).
+  // Signing out stops it too, at its next request (final review M2).
+  const userId = me.id;
+  const sameUser = stillSignedIn(userId, { me: () => me, signingOut: () => signingOut });
+  let result;
+  try {
+    result = await syncNow({ api, store: await phoneStoreFor(userId), userId, manual: !!opts.manual, sameUser });
+  } catch (e) {
+    console.error("Sync my courses failed:", e);
+    return null;
+  }
+  if (result.otherUser) return null;
+  // Signed out (the device removed, or the session ended): every answer
+  // stays on the phone and goes after that person signs in again (review
+  // focus 3). The 401 went through api.js's unauthorised handler, which
+  // shows the sign-in page with the count waiting (final review M1).
+  lastSync = result;
+  return lastSync;
+});
 
 /** The theme follows who is signed in and their choice (server role):
  * a fresh /theme.css and /api/theme, then the header. */
@@ -124,7 +255,10 @@ function refreshThemeCss() {
   const old = document.querySelector('link[rel="stylesheet"][href^="/theme.css"]');
   if (!old) return;
   const fresh = h("link", { rel: "stylesheet", href: `/theme.css?v=${Date.now()}` });
-  const done = () => old.remove();
+  const done = () => {
+    old.remove();
+    syncThemeColour();
+  };
   fresh.addEventListener("load", done);
   fresh.addEventListener("error", done);
   old.after(fresh);
@@ -313,6 +447,11 @@ async function loadMe() {
 
 /** What the sign-in page says first, once: why the session ended. */
 let signInNotice = null;
+/** Answers on the phone when a sync was told to sign in: the sign-in page
+ * says they're kept, until someone signs in. */
+let waitingAtSignIn = null; // {n, name}
+/** Signing out is under way: no sync starts meanwhile. */
+let signingOut = false;
 
 /**
  * Forget who was signed in and show the sign-in page, then come back here.
@@ -333,6 +472,7 @@ function signedOut(expired = false) {
   learner = undefined;
   summary = null;
   prefs = {};
+  forgetIdentity();
   if (siteTheme) applyPrefs();
   renderHeader();
   // Signed out: the default theme again.
@@ -342,12 +482,24 @@ function signedOut(expired = false) {
   location.hash = "#/login";
 }
 
-// A session can end at any request (expired, signed out elsewhere, disabled).
+// A session can end at any request (expired, signed out elsewhere,
+// disabled). In the installed app the sign-in page then says how many
+// answers are waiting on the phone (final review M1).
+const sessionEnd = sessionEnded({
+  phone: () => standalone() && isServer() && !!me && !!me.id,
+  store: currentPhoneStore,
+  me: () => me,
+  keep: (w) => (waitingAtSignIn = w),
+  signedOut: () => {
+    if (isServer()) signedOut(true);
+  },
+});
 api.setUnauthorisedHandler(() => {
-  if (isServer()) signedOut(true);
+  if (isServer()) sessionEnd();
 });
 
 async function signedIn() {
+  waitingAtSignIn = null;
   stopEventPoll();
   reminder.reset();
   me = await api.me();
@@ -357,6 +509,7 @@ async function signedIn() {
   applyPrefs();
   learner = undefined;
   eventStart = true;
+  if (navigator.onLine) syncCourses();
   const to = afterLogin || "#/";
   afterLogin = null;
   location.hash = to;
@@ -389,16 +542,37 @@ function storage() {
   }
 }
 
-async function signOut() {
+async function signOut(ev) {
+  const button = (ev && ev.currentTarget) || null;
+  // The installed app: answers not on the server yet stay on the phone, but
+  // say so and offer to sync first (design section 3.6).
+  if (standalone() && isServer() && me.id) {
+    let waiting = 0;
+    try {
+      waiting = await phoneWaiting(await phoneStoreFor(me.id));
+    } catch (e) {
+      console.error("Couldn't count the answers waiting on this phone:", e);
+    }
+    if (!(await confirmSignOut({ waiting, confirm: (q) => confirm(q), sync: () => syncCourses({ manual: true }).then(() => route()) }))) return;
+  }
   // Typing not on the server yet would be lost from this device: ask first (M3).
   if ((unsavedWork() || hasKeptDrafts(storage(), me && me.id)) && !confirm("Some of your typing isn't saved to the server yet, and signing out removes it from this device.\n\nPress OK to sign out anyway, or Cancel to stay.")) return;
+  // A sync in flight finishes first, and none starts until this is done;
+  // with no signal the session can't end (its cookie would stay live), so
+  // the person stays signed in and nothing is cleared (review I3, I4).
+  // The button says so meanwhile (final review M2).
+  signingOut = true;
+  const restore = markSigningOut(button);
+  let ended = false;
+  try {
+    ended = await endSession({ logout: () => api.logout(), refuse: (msg) => alert(msg), syncIdle: () => syncCourses.idle() });
+  } finally {
+    signingOut = false;
+    if (!ended) restore();
+  }
+  if (!ended) return;
   // Nothing typed is sent, or kept, once the person chose to leave (N4).
   discardOpenDrafts();
-  try {
-    await api.logout();
-  } catch {
-    // The cookie is cleared or already gone; show the sign-in page either way.
-  }
   afterLogin = null;
   signedOut();
 }
@@ -419,6 +593,8 @@ const quitDeps = {
 
 /** Re-reads progress after a pass so the XP and streak chips keep up. */
 async function refreshHeader() {
+  // A lesson passed: send it and fetch what that opened.
+  syncCourses();
   try {
     await loadSummary();
   } catch {
@@ -484,10 +660,19 @@ async function route() {
   try {
     if (siteTheme === undefined) await loadTheme();
     if (me === undefined) {
-      me = await loadMe();
+      try {
+        me = await loadMe();
+      } catch (e) {
+        // The installed app with no signal opens as who was signed in.
+        const kept = noSignal(e) ? keptIdentity() : null;
+        if (!kept) throw e;
+        me = kept.me;
+        learner = kept.learner;
+      }
       await loadPrefs();
       applyPrefs();
     }
+    startPwa();
     if (!live()) return;
     const first = parseHash().parts;
     // An invite or reset link opens whether or not someone is signed in here.
@@ -507,7 +692,8 @@ async function route() {
       }
       renderHeader();
       setNav(null);
-      const notice = signInNotice;
+      const kept = waitingAtSignIn ? keptAtSignInText(waitingAtSignIn.n, waitingAtSignIn.name) : null;
+      const notice = [signInNotice, kept].filter(Boolean).join(" ") || null;
       signInNotice = null;
       return show(loginView({ onSignedIn: signedIn, notice }));
     }
@@ -520,8 +706,10 @@ async function route() {
       try {
         learner = await api.getLearner();
       } catch (e) {
-        if (e.status !== 404) throw e;
-        learner = null;
+        const kept = noSignal(e) ? keptIdentity() : null;
+        if (kept && kept.me.id === me.id) learner = kept.learner;
+        else if (e.status !== 404) throw e;
+        else learner = null;
       }
     }
     if (!learner) {
@@ -538,9 +726,10 @@ async function route() {
       reminder.show();
     }
     if (!live()) return;
+    keepIdentity();
     // `onPrefs` and `rerender`: a setup lesson's "doing it on" control saves
     // a preference and, when the tool check's mode changes, draws the page again.
-    const ctx = { theme, prefs: () => prefs, onPrefs: prefsSaved, rerender: route, learner, summary, live, onLeave, refreshHeader, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
+    const ctx = { theme, prefs: () => prefs, onPrefs: prefsSaved, rerender: route, learner, summary, live, onLeave, refreshHeader, syncCourses, lastSync: () => lastSync, phoneStore: currentPhoneStore, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
 
     const { parts, params } = parseHash();
     // A member of a live event starts in it: the landing until the case
@@ -553,13 +742,18 @@ async function route() {
     }
     if (parts.length === 0) {
       setNav("library");
-      show(await libraryView({}, ctx));
+      show(await offlineOr(() => libraryView({}, ctx), () => offlineLibraryView({}, ctx)));
     } else if (parts[0] === "m" && parts.length === 2) {
       setNav("library");
-      show(await moduleView({ id: parts[1] }, ctx));
+      show(await offlineOr(() => moduleView({ id: parts[1] }, ctx), () => offlineModuleView({ id: parts[1] }, ctx)));
     } else if (parts[0] === "l" && parts.length === 3) {
       setNav("library");
-      show(await lessonView({ id: parts[1], key: parts[2], preview: params.get("preview") === "1" }, ctx));
+      const at = { id: parts[1], key: parts[2] };
+      const preview = params.get("preview") === "1";
+      // The installed app checks a stored lesson on the phone, with signal
+      // or without (design section 3.5); anything else goes to the server.
+      const onPhone = preview ? null : await phoneLessonView(at, ctx, { needSpec: true });
+      show(onPhone || (await offlineOr(() => lessonView({ ...at, preview }, ctx), () => phoneLessonView(at, ctx))));
     } else if (parts[0] === "certificate" && parts.length === 2) {
       setNav("progress");
       show(await certificateView({ id: parts[1] }, ctx));
@@ -568,7 +762,7 @@ async function route() {
       show(await progressView({}, ctx));
     } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
       setNav(null);
-      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved, summary, game: !!theme.game, theme: siteTheme }));
+      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved, summary, game: !!theme.game, theme: siteTheme, phone: standalone() && me.id ? { store: () => phoneStoreFor(me.id), ctx } : null }));
     } else if (parts[0] === "get-app" && parts.length === 1 && isServer() && me.id) {
       setNav("get-app");
       show(await getAppView({ prefs }));

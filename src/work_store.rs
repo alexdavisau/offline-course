@@ -635,6 +635,70 @@ impl WorkStore {
         }
     }
 
+    /// Saves boxes made at `edited_at` (Unix seconds) on `device_id`,
+    /// such as an answer a phone checked offline (PWA design section 3.6):
+    /// only when no saved draft changed after them, so a later edit made
+    /// here is never replaced by an older one. `true` when they were
+    /// saved. A time the store won't take (over 400 days old) is saved at
+    /// the server's time, when there is no newer draft.
+    pub fn save_draft_made_at(
+        &self,
+        learner: &str,
+        m: &Module,
+        l: &Lesson,
+        draft: &DraftContent,
+        edited_at: i64,
+        device_id: &str,
+    ) -> Result<bool, WorkError> {
+        let files = match self {
+            WorkStore::Disk(_) => {
+                // Disk keeps no edit times: the boxes are saved.
+                let d = Draft {
+                    base_seq: None,
+                    content: draft.clone(),
+                };
+                self.save_draft(learner, m, l, &d)?;
+                return Ok(true);
+            }
+            WorkStore::Db(files) => files,
+        };
+        let (name, text) = match draft {
+            DraftContent::Answers(a) => {
+                answers_only(l)?;
+                (ANSWERS_FILE, answers_file(a))
+            }
+            DraftContent::Answer(a) => {
+                file_route_name(l, ANSWER_FILE)?;
+                (ANSWER_FILE, a.clone())
+            }
+        };
+        let stored = files.get(learner, &m.id, &l.key, revision(l), name)?;
+        if stored.as_ref().is_some_and(|f| f.edited_at > edited_at) {
+            return Ok(false);
+        }
+        let base_seq = stored.map(|f| f.seq);
+        let put = files.put(
+            learner,
+            &m.id,
+            &l.key,
+            revision(l),
+            name,
+            &text,
+            edited_at,
+            device_id,
+            base_seq,
+        );
+        match put {
+            Err(FileError::BadClock) => {
+                files.save(learner, &m.id, &l.key, revision(l), name, &text, base_seq)?;
+            }
+            r => {
+                r?;
+            }
+        }
+        Ok(true)
+    }
+
     fn save_answer(
         &self,
         learner: &str,
