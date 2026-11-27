@@ -9,6 +9,9 @@ export class ApiError extends Error {
   }
 }
 
+/** What a request that never reached the server fails with (status 0). */
+export const UNREACHABLE = "Can't reach the training app. Is it still running?";
+
 // Called on a 401 from any endpoint but sign-in and /api/me (the server
 // role sets it to show the sign-in page).
 let onUnauthorised = null;
@@ -52,7 +55,7 @@ async function send(method, path, body, raw, rawType, init) {
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError(0, "Can't reach the training app. Is it still running?");
+    throw new ApiError(0, UNREACHABLE);
   }
   let data = null;
   try {

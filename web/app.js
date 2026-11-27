@@ -4,7 +4,7 @@
 // place server-rendered lesson HTML goes in.
 
 import * as api from "./api.js";
-import { h, icon, errorBox, xpChip, streakChip, compactChip, helpMenu } from "./ui.js";
+import { h, icon, errorBox, xpChip, streakChip, compactChip, helpMenu, adminNav } from "./ui.js";
 import { libraryView, offlineLibraryView } from "./views/library.js";
 import { moduleView, offlineModuleView } from "./views/module.js";
 import { phoneLessonView, phoneWaiting, keptAtSignInText, sessionEnded } from "./views/phone.js";
@@ -803,7 +803,10 @@ async function route() {
       setNav("admin");
       const [, tab, sub, id] = parts;
       const two = parts.length === 2;
-      if (tab === "site" && two) show(siteNameView(ctx));
+      // The installed app with no signal: Admin is the server's, so it says
+      // so as other server-only pages do, rather than a form that can't save.
+      if (standalone() && navigator.onLine === false) show(h("section", { class: "page manage-page" }, h("h1", {}, "Admin"), adminNav(tab, me), errorBox(new Error(api.UNREACHABLE))));
+      else if (tab === "site" && two) show(siteNameView(ctx));
       else if (tab === "themes" && two) show(await settingsView({ name: params.get("name"), base: "#/admin/themes" }, ctx));
       else if (tab === "users" && two) show(await adminUsersView({}, ctx));
       else if (tab === "courses" && two) show(await manageCoursesView({}, ctx));

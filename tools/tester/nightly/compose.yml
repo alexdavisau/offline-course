@@ -126,6 +126,34 @@ services:
       - ${RESULTS_DIR:?set RESULTS_DIR}:/results
     networks: [nightly]
 
+  # Every role's header, Admin tabs and profile
+  # (tools/tester/test/header_roles.test.mjs), run by run-nightly.sh after
+  # pwa, on the same scratch trainer. It uses the init service's admin to make
+  # four scratch accounts (learner, facilitator, admin, admin and
+  # facilitator), imports the packed pwa-phone and header-event fixture
+  # courses, and drives Chromium at desktop and phone sizes. Its screenshots
+  # go under /results/header/. A failing scenario fails the nightly run.
+  header:
+    image: trainer-nightly-tester:latest
+    pull_policy: never
+    depends_on:
+      trainer:
+        condition: service_healthy
+    init: true
+    shm_size: 1gb
+    env_file: ${NIGHTLY_ENV_FILE:?set NIGHTLY_ENV_FILE}
+    environment:
+      TESTER_ADMIN_USER: nightly-admin
+      HEADER_TARGET: http://trainer:8800
+      PWA_ALLOW_REMOTE: "1"
+      PWA_COURSE_ZIP: /tmp/pwa-phone.zip
+      HEADER_EVENT_ZIP: /tmp/header-event.zip
+      HEADER_RESULTS: /results
+    entrypoint: ["sh", "-c", "trainer pack test/fixtures/pwa-phone --out \"$$PWA_COURSE_ZIP\" && trainer pack test/fixtures/header-event --out \"$$HEADER_EVENT_ZIP\" && exec node --test test/header_roles.test.mjs"]
+    volumes:
+      - ${RESULTS_DIR:?set RESULTS_DIR}:/results
+    networks: [nightly]
+
 volumes:
   nightly-data:
 
