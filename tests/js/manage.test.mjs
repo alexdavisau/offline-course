@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parseDiagnostic, groupDiagnostics, authoringSection, authoringHref, outcomeText, packageLine, backoffMs, transient, sourceText, EMPTY_LIBRARY } from "../../web/views/manage_courses.js";
-import { visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText, coursePageParts, bundledText } from "../../web/views/manage_course.js";
+import { courseHref, visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText, coursePageParts, bundledText } from "../../web/views/manage_course.js";
 import { dueLabel, daysUntil, localToday, reminderItems, isFinished, DUE_SOON_DAYS, missingText, STATUS_LABELS, reminders, DISMISSED_KEY } from "../../web/views/reminders.js";
 import { updateAllPlan, applyBody, waitForCheck, STANDING_LINE } from "../../web/views/manage_updates.js";
 import { flightLock } from "../../web/ui.js";
@@ -410,7 +410,8 @@ test("an empty Courses screen says so and offers both ways in", () => {
   assert.equal(EMPTY_LIBRARY.title, "No courses yet");
   assert.equal(EMPTY_LIBRARY.importLabel, "Import course");
   assert.equal(EMPTY_LIBRARY.sourceLabel, "Add a source");
-  assert.equal(EMPTY_LIBRARY.sourceHref, "#/manage/sources");
+  assert.equal(EMPTY_LIBRARY.sourceHref, "#/admin/sources");
+  assert.equal(courseHref("a b"), "#/admin/courses/c/a%20b");
 });
 
 test("a --modules course is labelled neutrally, never as shipping with the server", () => {

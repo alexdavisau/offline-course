@@ -1,4 +1,4 @@
-// Updates (#/manage/updates, Plan 2e Task 6): a standing line about live
+// Updates (#/admin/updates, Plan 2e Task 6): a standing line about live
 // events, the ready versions with Update per course (disabled, naming the
 // event, while one is live), Update all behind a confirm sheet listing
 // what it skips and why and the draft events that follow, Check now, the
@@ -6,7 +6,7 @@
 // their diagnostics (never applicable). Titles and diagnostics are text.
 
 import * as api from "../api.js";
-import { h, errorBox, confirmSheet, manageNav, when, flightLock } from "../ui.js";
+import { h, errorBox, confirmSheet, adminNav, when, flightLock } from "../ui.js";
 import { diagnosticsList, backoffMs, transient } from "./manage_courses.js";
 import { liveLine, courseHref } from "./manage_course.js";
 
@@ -203,7 +203,7 @@ function content(u, ctx, msg, run, refresh, lock) {
   );
 
   return [
-    manageNav("updates"),
+    adminNav("updates", ctx.me),
     h("div", { class: "page-head" }, h("h1", {}, "Updates")),
     h("p", { class: "banner standing-line" }, STANDING_LINE),
     h("div", { class: "card-actions" }, check, all),

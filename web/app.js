@@ -16,6 +16,7 @@ import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
 import { accountView, confirmSignOut, endSession, markSigningOut } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
+import { siteNameView } from "./views/admin_site.js";
 import { profilesView } from "./views/profiles.js";
 import { pairView } from "./views/pair.js";
 import { getAppView } from "./views/get_app.js";
@@ -35,7 +36,7 @@ import { manageUpdatesView } from "./views/manage_updates.js";
 import { manageGroupsView } from "./views/manage_groups.js";
 import { insightsRoute } from "./views/manage_insights.js";
 import { splitHash } from "./links.js";
-import { atLeast, oldRoute, topNav } from "./nav.js";
+import { adminTabs, atLeast, firstAdminTab, oldRoute, topNav } from "./nav.js";
 import { authoringView } from "./views/authoring.js";
 import { reminders } from "./views/reminders.js";
 import { avatarImg, chosenAvatar } from "./avatars.js";
@@ -780,9 +781,6 @@ async function route() {
     } else if (parts[0] === "sync" && parts.length === 1 && !isServer()) {
       setNav(null);
       show(await pairView({}, ctx));
-    } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && atLeast(me, "admin")) {
-      setNav(null);
-      show(await adminUsersView({}, ctx));
     } else if (parts[0] === "facilitator" && atLeast(me, "facilitator")) {
       setNav("events");
       const [, e, id, sub] = parts;
@@ -801,19 +799,29 @@ async function route() {
       setNav(null);
       forgetEventLink(storage());
       show(await eventEntryView({ id: parts[1], team: parts[3] || null }, ctx));
-    } else if (parts[0] === "manage" && atLeast(me, "facilitator")) {
-      setNav("manage");
-      const [, sub, id] = parts;
-      if (parts.length === 1) show(await manageCoursesView({}, ctx));
-      else if (sub === "c" && parts.length === 3) show(await manageCourseView({ id }, ctx));
-      else if (sub === "sources" && parts.length === 2) show(await manageSourcesView({}, ctx));
-      else if (sub === "updates" && parts.length === 2) show(await manageUpdatesView({}, ctx));
-      else if (sub === "groups" && parts.length === 2) show(await manageGroupsView({}, ctx));
-      else if (sub === "insights") {
+    } else if (parts[0] === "admin" && parts.length === 1 && firstAdminTab(me)) {
+      // The Admin link (spec section 3): Site name for an admin, Courses
+      // for a facilitator.
+      location.replace(`#/admin/${firstAdminTab(me)}`);
+      return;
+    } else if (parts[0] === "admin" && adminTabs(me).some((t) => t.key === parts[1])) {
+      // A tab `me` may open (web/nav.js); any other is Page not found below,
+      // never a page whose requests the server refuses.
+      setNav("admin");
+      const [, tab, sub, id] = parts;
+      const two = parts.length === 2;
+      if (tab === "site" && two) show(siteNameView(ctx));
+      else if (tab === "themes" && two) show(await settingsView({ name: params.get("name"), base: "#/admin/themes" }, ctx));
+      else if (tab === "users" && two) show(await adminUsersView({}, ctx));
+      else if (tab === "courses" && two) show(await manageCoursesView({}, ctx));
+      else if (tab === "courses" && sub === "c" && parts.length === 4) show(await manageCourseView({ id }, ctx));
+      else if (tab === "groups" && two) show(await manageGroupsView({}, ctx));
+      else if (tab === "updates" && two) show(await manageUpdatesView({}, ctx));
+      else if (tab === "sources" && two) show(await manageSourcesView({}, ctx));
+      else if (tab === "insights") {
         const r = insightsRoute(parts, params);
         show(r ? await r.view(r.params, ctx) : notFound());
-      }
-      else show(notFound());
+      } else show(notFound());
     } else if (parts[0] === "help" && parts[1] === "authoring" && parts.length === 2 && topNav(me).help) {
       // The ? menu's guide (spec section 8): every signed-in person, and the local app.
       setNav(null);

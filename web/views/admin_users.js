@@ -1,10 +1,10 @@
-// User management (#/admin/users, admin, server role): the list, adding a
-// user, copying an invite or reset link, roles, disabling, and each
-// person's devices with Remove. There is no email: the admin copies the
+// User management (Admin, Users: #/admin/users, admin, server role): the
+// list, adding a user, copying an invite or reset link, roles, disabling,
+// and each person's devices with Remove. There is no email: the admin copies the
 // link and sends it however suits.
 
 import * as api from "../api.js";
-import { h } from "../ui.js";
+import { h, adminNav } from "../ui.js";
 import { deviceList } from "./account.js";
 
 const ROLES = [
@@ -230,7 +230,7 @@ export async function adminUsersView(_params, ctx) {
   return h(
     "section",
     { class: "page admin-users" },
-    h("p", { class: "crumbs" }, h("a", { href: "#/account" }, "Your account"), " / Users"),
+    adminNav("users", me),
     h("h1", {}, "Users"),
     linkPanel,
     addForm,

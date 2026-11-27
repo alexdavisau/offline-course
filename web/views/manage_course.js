@@ -1,4 +1,4 @@
-// One course (#/manage/c/<id>, Plan 2e): its versions with Activate (roll
+// One course (#/admin/courses/c/<id>, Plan 2e): its versions with Activate (roll
 // back or forward) behind a confirm sheet that names the draft events
 // following the change; its visibility (people and groups); its
 // assignments with each person's progress; its log; and Remove. While a
@@ -7,7 +7,7 @@
 // diagnostics are set as text.
 
 import * as api from "../api.js";
-import { h, errorBox, confirmSheet, manageNav, when, enc, flightLock } from "../ui.js";
+import { h, errorBox, confirmSheet, adminNav, when, enc, flightLock } from "../ui.js";
 import { peoplePicker, personName } from "./manage_groups.js";
 import { dueLabel, localToday, statusTag, missingText } from "./reminders.js";
 
@@ -230,7 +230,7 @@ export function bundledText(parts) {
 export async function manageCourseView({ id }, ctx) {
   const c = await api.manageCourse(id);
   const page = h("section", { class: "page manage-page manage-course" });
-  const crumbs = h("p", { class: "crumbs" }, h("a", { href: "#/manage" }, "Courses"));
+  const crumbs = h("p", { class: "crumbs" }, h("a", { href: "#/admin/courses" }, "Courses"));
   const live = liveLine(c.live_events);
   const head = h(
     "div",
@@ -238,7 +238,7 @@ export async function manageCourseView({ id }, ctx) {
     h("h1", {}, c.title || c.id),
     h("span", { class: "pill-row" }, c.active_version ? h("span", { class: "tag" }, `Version ${c.active_version}`) : h("span", { class: "tag tag-fail" }, "Removed")),
   );
-  page.append(manageNav("courses"), crumbs, head, h("p", { class: "meta" }, `Course id ${c.id}`));
+  page.append(adminNav("courses", ctx.me), crumbs, head, h("p", { class: "meta" }, `Course id ${c.id}`));
   if (live) page.append(h("p", { class: "banner live-hold", role: "status" }, live));
   const parts = coursePageParts(c);
   if (c.kind === "bundled") {
@@ -351,7 +351,7 @@ export async function manageCourseView({ id }, ctx) {
           rmsg.replaceChildren();
           try {
             await api.removeCourse(c.id);
-            location.hash = "#/manage";
+            location.hash = "#/admin/courses";
           } catch (e) {
             rmsg.replaceChildren(errorBox(e));
           }
@@ -501,4 +501,4 @@ function newAssignment(c, groupList, names, ctx) {
   );
 }
 
-export const courseHref = (id) => `#/manage/c/${enc(id)}`;
+export const courseHref = (id) => `#/admin/courses/c/${enc(id)}`;

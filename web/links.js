@@ -3,7 +3,7 @@
 
 /**
  * A location hash split into its decoded path segments and its query:
- * `#/manage/insights/c/de%2Fmo?x=1` gives parts `["manage", "insights",
+ * `#/admin/insights/c/de%2Fmo?x=1` gives parts `["admin", "insights",
  * "c", "de/mo"]`. The path is split on `/` before decoding, so an encoded
  * `/`, `#` or `?` stays inside its segment.
  */

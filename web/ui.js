@@ -1,6 +1,8 @@
 // Shared DOM helpers, icons and the small pieces several views draw.
 // Strings always become text nodes; nothing here writes markup.
 
+import { adminTabs } from "./nav.js";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Builds an element. String children become text nodes, never markup. */
@@ -331,18 +333,14 @@ export function helpMenu({ items = [["Authoring", "#/help/authoring"]] } = {}) {
   return wrap;
 }
 
-/** The course management screens' section links (Plan 2e). */
-export function manageNav(current) {
+/**
+ * The Admin page's tab row (Plan 18, spec section 3): only the tabs `me`
+ * may open (web/nav.js), with `current` marked.
+ */
+export function adminNav(current, me) {
   return subNav(
-    "Course management",
-    [
-      ["courses", "Courses", "#/manage"],
-      ["updates", "Updates", "#/manage/updates"],
-      ["sources", "Sources", "#/manage/sources"],
-      ["groups", "Groups", "#/manage/groups"],
-      ["authoring", "Authoring", "#/manage/authoring"],
-      ["insights", "Insights", "#/manage/insights"],
-    ],
+    "Admin",
+    adminTabs(me).map(({ key, label, href }) => [key, label, href]),
     current,
   );
 }
