@@ -851,3 +851,124 @@ async fn an_unreadable_rule_stays_closed_when_only_the_approval_changes() {
         .await
         .contains(&"brand".to_string()));
 }
+
+// ---- Phase 18: an empty "who can use it" list means everyone ---------------
+
+/// The raw `visibility_json` stored for theme `name`.
+fn stored_rule(env: &Env, name: &str) -> String {
+    let conn = trainer::db::open(&env.data.join("progress.db")).unwrap();
+    conn.query_row(
+        "SELECT visibility_json FROM theme_access WHERE name = ?1",
+        [name],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn theme_only_empty_saves_as_all() {
+    let env = Env::new();
+    let v = env
+        .access(
+            "brand",
+            json!({"approved": true, "visibility": {"mode": "only", "targets": []}}),
+        )
+        .await;
+    assert_eq!(v["visibility"]["mode"], "all", "{v}");
+    assert_eq!(stored_rule(&env, "brand"), r#"{"mode":"all"}"#);
+    let (_, detail) = env
+        .json(Method::GET, "/api/themes/brand", Some(&env.ada), None)
+        .await;
+    assert_eq!(detail["access"]["visibility"]["mode"], "all", "{detail}");
+    assert!(env
+        .eligible(Some(&env.kim))
+        .await
+        .contains(&"brand".to_string()));
+}
+
+#[tokio::test]
+async fn stored_only_empty_reads_as_everyone() {
+    let env = Env::new();
+    let conn = trainer::db::open(&env.data.join("progress.db")).unwrap();
+    conn.execute(
+        "INSERT INTO theme_access (name, approved, visibility_json, updated_by, updated_at) \
+         VALUES ('brand', 1, '{\"mode\":\"only\",\"targets\":[]}', NULL, 1) \
+         ON CONFLICT (name) DO UPDATE SET approved = 1, \
+         visibility_json = excluded.visibility_json",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        env.listed("brand").await["access"]["visibility"]["mode"],
+        "all"
+    );
+    assert!(env
+        .eligible(Some(&env.kim))
+        .await
+        .contains(&"brand".to_string()));
+}
+
+#[tokio::test]
+async fn theme_except_rule_kept_until_replaced() {
+    let env = Env::new();
+    let rule = json!({"mode": "except", "targets": [{"user": env.kim.id}]});
+    env.access("brand", json!({"approved": true, "visibility": rule}))
+        .await;
+    env.access("brand", json!({"approved": false})).await;
+    assert_eq!(env.listed("brand").await["access"]["visibility"], rule);
+}
+
+#[tokio::test]
+async fn unapproving_keeps_the_list() {
+    let env = Env::new();
+    let rule = json!({"mode": "only", "targets": [{"user": env.lee.id}]});
+    env.access("brand", json!({"approved": true, "visibility": rule}))
+        .await;
+    env.access("brand", json!({"approved": false})).await;
+    env.access("brand", json!({"approved": true})).await;
+    assert_eq!(env.listed("brand").await["access"]["visibility"], rule);
+    assert!(env
+        .eligible(Some(&env.lee))
+        .await
+        .contains(&"brand".to_string()));
+    assert!(!env
+        .eligible(Some(&env.kim))
+        .await
+        .contains(&"brand".to_string()));
+}
+
+#[tokio::test]
+async fn unreadable_theme_rule_stays_fail_closed() {
+    let env = Env::new();
+    env.access("brand", json!({"approved": true})).await;
+    let conn = trainer::db::open(&env.data.join("progress.db")).unwrap();
+    conn.execute(
+        "UPDATE theme_access SET visibility_json = '{\"mode\":\"later\"}' WHERE name = 'brand'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        env.listed("brand").await["access"]["visibility"],
+        Value::Null
+    );
+    assert!(!env
+        .eligible(Some(&env.kim))
+        .await
+        .contains(&"brand".to_string()));
+}
+
+#[test]
+fn course_only_empty_still_hides() {
+    use std::collections::HashSet;
+    use trainer::courses::targets::Person;
+    use trainer::courses::visibility::{Mode, Visibility};
+    let none = HashSet::new();
+    let kim = Person {
+        id: "kim",
+        groups: &none,
+    };
+    let rule = Visibility {
+        mode: Mode::Only(vec![]),
+    };
+    assert!(!rule.admits(Some(&kim)));
+}

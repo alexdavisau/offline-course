@@ -30,7 +30,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::ThemeSummary;
 use crate::courses::targets::{Person, Target};
-use crate::courses::visibility::Visibility;
+use crate::courses::visibility::{Mode, Visibility};
 
 /// The longest app name, in characters.
 pub const MAX_APP_NAME_CHARS: usize = 40;
@@ -184,6 +184,16 @@ pub struct AccessChange {
     pub visibility: Option<Visibility>,
 }
 
+/// A theme's rule as it applies: an "only these people" list with nobody
+/// in it means everyone (Phase 18). Themes only: a course's `Only([])`
+/// still means nobody. Anything else passes through unchanged.
+fn theme_rule(v: Visibility) -> Visibility {
+    match v.mode {
+        Mode::Only(ref targets) if targets.is_empty() => Visibility::ALL,
+        _ => v,
+    }
+}
+
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS theme_access (
          name TEXT PRIMARY KEY,
          approved INTEGER NOT NULL,
@@ -329,7 +339,7 @@ impl ThemeAccessStore {
             now_access.approved = a;
         }
         if let Some(v) = &change.visibility {
-            now_access.visibility = Some(v.clone());
+            now_access.visibility = Some(theme_rule(v.clone()));
         }
         // A rule this version can't read stays as stored until replaced.
         let rule_json = match &now_access.visibility {
@@ -387,7 +397,7 @@ fn rows_in(conn: &Connection) -> anyhow::Result<HashMap<String, Access>> {
             name,
             Access {
                 approved,
-                visibility: Visibility::parse(&rule),
+                visibility: Visibility::parse(&rule).map(theme_rule),
             },
         );
     }
