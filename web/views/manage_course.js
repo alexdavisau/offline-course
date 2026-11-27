@@ -65,10 +65,20 @@ let editorSeq = 0;
  * last two the people (a search) and groups (a list) they name.
  * `names` maps a user id to how they read; `groups` are the live groups.
  * `legend` and `what` word it for something other than a course (a
- * theme's "Available to", Phase 15).
+ * theme's "Who can use it", Phase 18).
+ *
+ * `listOnly` (a theme, spec section 4): no mode radios, only the list, and
+ * an empty list means everyone, so `value()` reads `all` or `only`. A
+ * stored Except or unreadable rule starts it empty. A course never sets it:
+ * there `Only([])` keeps meaning nobody.
  */
-export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, onChange = () => {}, legend = "Who sees this course", what = "see this course", noun = "it" }) {
-  let state = visState(rule);
+export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, onChange = () => {}, legend = "Who sees this course", what = "see this course", noun = "it", listOnly = false }) {
+  const listState = (r) => {
+    const s = visState(r);
+    return { mode: "only", targets: s.mode === "except" ? [] : s.targets };
+  };
+  let state = listOnly ? listState(rule) : visState(rule);
+  const value = () => (listOnly ? { mode: state.targets.length ? "only" : "all", targets: state.targets } : state);
   const n = ++editorSeq;
   const group = `vis-${n}`;
   const groupName = new Map(groups.map((g) => [g.id, g.name]));
@@ -78,9 +88,9 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
   const set = (next) => {
     state = next;
     draw();
-    onChange(state);
+    onChange(value());
   };
-  const radios = Object.entries(VISIBILITY_MODES).map(([mode, text]) => {
+  const radios = listOnly ? [] : Object.entries(VISIBILITY_MODES).map(([mode, text]) => {
     const id = `${group}-${mode}`;
     const input = h("input", { type: "radio", id, name: group, value: mode, checked: state.mode === mode, onchange: () => set(visMode(state, mode)) });
     return h("label", { class: "choice", for: id }, input, h("span", {}, text));
@@ -110,7 +120,7 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
     "Add group",
   );
   function draw() {
-    summary.textContent = visSummary(state, label, what);
+    summary.textContent = visSummary(value(), label, what);
     if (state.mode === "all") return targetsBox.replaceChildren();
     targetsBox.replaceChildren(
       state.targets.length
@@ -121,7 +131,9 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
               h("li", { class: "member-row" }, h("span", { class: "member-name" }, label(t)), h("button", { type: "button", "aria-label": `Take ${label(t)} off the list`, onclick: () => set(visRemove(state, t)) }, "Remove")),
             ),
           )
-        : h("p", { class: "meta" }, state.mode === "only" ? `Add the people or groups who may ${what.replace(/ this \w+$/, "")} ${noun}.` : `Add the people or groups who may not ${what.replace(/ this \w+$/, "")} ${noun}.`),
+        : listOnly
+          ? "" // an empty theme list needs no hint: its summary says everyone
+          : h("p", { class: "meta" }, state.mode === "only" ? `Add the people or groups who may ${what.replace(/ this \w+$/, "")} ${noun}.` : `Add the people or groups who may not ${what.replace(/ this \w+$/, "")} ${noun}.`),
       picker.el,
       h("div", { class: "field" }, h("label", { for: groupSelectId }, "Add a group"), h("div", { class: "inline-row" }, groupSelect, addGroup)),
     );
@@ -130,9 +142,9 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
   const el = h("fieldset", { class: "choices visibility-editor" }, h("legend", {}, legend), ...radios, summary, targetsBox);
   return {
     el,
-    value: () => state,
+    value,
     reset: (r) => {
-      state = visState(r);
+      state = listOnly ? listState(r) : visState(r);
       for (const l of radios) {
         const i = l.querySelector("input");
         i.checked = i.value === state.mode;

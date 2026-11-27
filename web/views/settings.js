@@ -12,7 +12,7 @@
 import * as api from "../api.js";
 import { h, icon, errorBox, progressBar, projectBadge, adminNav } from "../ui.js";
 import { appName } from "../theme_choice.js";
-import { visibilityEditor, visRule, visChanged, knownPeople } from "./manage_course.js";
+import { visibilityEditor, visState, visSummary, visChanged, knownPeople } from "./manage_course.js";
 
 const COLOUR_TOKENS = ["ground", "surface", "raised", "line", "text", "muted", "accent", "on_accent", "xp", "pass", "fail"];
 const CODE_TOKENS = ["keyword", "string", "number", "comment", "def", "builtin", "operator"];
@@ -216,12 +216,12 @@ function messageList(cls, items) {
 // ---------- the screen ----------
 
 /** The tags a theme carries in the list: built-in, the one in use (the
- * default, on the server), unapproved (server), broken. */
+ * default, on the server), not enabled (server), broken. */
 export function themeTags(t, server = false) {
   const tags = [];
   if (t.builtin) tags.push(["tag", "Built-in"]);
   if (t.active) tags.push(["tag tag-complete", server ? "Default" : "In use"]);
-  if (server && t.access && !t.access.approved) tags.push(["tag", "Unapproved"]);
+  if (server && t.access && !t.access.approved) tags.push(["tag", "Not enabled"]);
   if (t.error) tags.push(["tag tag-fail", "Broken"]);
   return tags;
 }
@@ -308,59 +308,104 @@ export function appNameCard(ctx) {
  * version (`visibility: null`): it admits no learner until replaced. */
 export const UNREADABLE_RULE = "This rule can't be read by this version; choose who may use it.";
 
+const readableRule = (r) => !!r && (r.mode === "all" || r.mode === "only");
+
 /**
- * The body of an availability save. `stored` is the rule as the server
- * sent it (`null`: one this version can't read); `touched` is whether the
- * admin changed the editor. An unreadable rule is sent only once the admin
- * has chosen one, so saving the approval alone never opens it to everyone
- * (the server keeps a field left out).
+ * The body of a theme access save (spec section 4). `enabled` is the tick
+ * box; `targets` the Who can use it list, where empty means everyone;
+ * `stored` the rule as the server sent it (`null`: one this version can't
+ * read); `touched` whether the admin changed the list. The list is sent
+ * when the stored rule is everyone or a list, or once the admin has changed
+ * it, so saving Enabled alone never overwrites an Except or unreadable
+ * rule (the server keeps a field left out). An empty list goes as `all`,
+ * never `Only([])`, which the default theme refuses.
  */
-export function accessBody(approved, editorState, stored, touched) {
-  const body = { approved };
-  if (stored !== null && stored !== undefined) body.visibility = visRule(editorState);
-  else if (touched) body.visibility = visRule(editorState);
+export function themeAccessBody(enabled, targets, stored, touched) {
+  const body = { approved: enabled };
+  if (readableRule(stored) || touched) body.visibility = targets.length ? { mode: "only", targets: targets.map((t) => ({ ...t })) } : { mode: "all" };
   return body;
 }
 
-/** A theme's approval and who may use it (server role, `detail.access`).
- * The default is always approved for everyone, so it shows a note instead. */
+/** A theme's Enabled tick box and Who can use it list (server role,
+ * `detail.access`). The default is always enabled for everyone, so its
+ * tick box is fixed, with a note, and there is nothing to save. */
 export async function availabilityCard(name, detail, say, ctx) {
   const a = detail.access;
   if (a.default) {
-    return h("div", { class: "card availability-card" }, h("h2", { class: "card-label" }, "Availability"), h("p", { class: "meta" }, "This is the default theme, so it is approved and available to everyone. Make another theme the default to restrict it."));
+    return h(
+      "div",
+      { class: "card availability-card" },
+      h("h2", { class: "card-label" }, "Availability"),
+      h("label", { class: "switch locked", for: "theme-enabled" }, Object.assign(h("input", { type: "checkbox", id: "theme-enabled" }), { checked: true, disabled: true }), h("span", {}, "Enabled")),
+      h("p", { class: "meta" }, "This is the default theme, so it is enabled for everyone. Make another theme the default to restrict it."),
+    );
   }
   const [groupList, names] = await Promise.all([api.groups().then((g) => g.groups).catch(() => []), knownPeople()]);
+  const groupName = new Map(groupList.map((g) => [g.id, g.name]));
+  const targetName = (t) => (t.user ? names.get(t.user) || "A person" : `the group ${groupName.get(t.group) || "that was removed"}`);
   let saved = { approved: !!a.approved, visibility: a.visibility === undefined ? null : a.visibility };
   let touched = false;
-  const approved = h("input", { type: "checkbox", id: "theme-approved", role: "switch", checked: saved.approved });
+  const enabled = Object.assign(h("input", { type: "checkbox", id: "theme-enabled" }), { checked: saved.approved });
   const save = h("button", { type: "button", class: "primary", disabled: true }, "Save availability");
   const msg = h("div", { "aria-live": "polite" });
   const warning = h("p", { class: "banner rule-unreadable", role: "alert", hidden: saved.visibility !== null }, UNREADABLE_RULE);
-  const ruleChanged = () => (saved.visibility === null ? touched : visChanged(editor.value(), saved.visibility));
-  const changed = () => approved.checked !== saved.approved || ruleChanged();
-  const editor = visibilityEditor({
-    rule: saved.visibility,
-    groups: groupList,
-    names,
-    ctx,
-    legend: "Available to",
-    what: "use this theme",
-    onChange: () => {
-      touched = true;
-      save.disabled = !changed();
-    },
-  });
-  approved.addEventListener("change", () => (save.disabled = !changed()));
+  const keptNote = Object.assign(h("p", { class: "meta" }, "Unticked, nobody can choose it. The list is kept, so ticking it again restores it."), { hidden: saved.approved });
+  const who = h("div", { class: "theme-who" });
+  // The list editor; none while a stored Except rule is shown as its text.
+  let editor = null;
+  const targets = () => (editor ? editor.value().targets : []);
+  const ruleChanged = () => (readableRule(saved.visibility) ? visChanged(editor.value(), saved.visibility) : touched);
+  const changed = () => enabled.checked !== saved.approved || ruleChanged();
+  const refresh = () => {
+    save.disabled = !changed();
+    keptNote.hidden = enabled.checked;
+  };
+  const showList = (rule) => {
+    editor = visibilityEditor({
+      rule,
+      groups: groupList,
+      names,
+      ctx,
+      listOnly: true,
+      legend: "Who can use it",
+      what: "use this theme",
+      onChange: () => {
+        touched = true;
+        refresh();
+      },
+    });
+    who.replaceChildren(editor.el);
+  };
+  if (saved.visibility && saved.visibility.mode === "except") {
+    const replace = h(
+      "button",
+      {
+        type: "button",
+        onclick: () => {
+          // Choosing a list is the change: Save then sends it, even empty.
+          touched = true;
+          showList(null);
+          refresh();
+        },
+      },
+      "Replace with a list",
+    );
+    const summary = visSummary(visState(saved.visibility), targetName, "use this theme");
+    who.append(h("fieldset", { class: "choices visibility-editor" }, h("legend", {}, "Who can use it"), h("div", { class: "except-box" }, h("p", { class: "vis-summary" }, summary), replace)));
+  } else {
+    showList(saved.visibility);
+  }
+  enabled.addEventListener("change", refresh);
   save.addEventListener("click", async () => {
     msg.replaceChildren();
     save.disabled = true;
     try {
-      const r = await api.setThemeAccess(name, accessBody(approved.checked, editor.value(), saved.visibility, touched));
+      const r = await api.setThemeAccess(name, themeAccessBody(enabled.checked, targets(), saved.visibility, touched));
       saved = { approved: r.approved, visibility: r.visibility === undefined ? null : r.visibility };
       touched = false;
       warning.hidden = saved.visibility !== null;
       msg.replaceChildren(h("p", { class: "meta" }, "Saved."));
-      say(r.approved ? `${detail.theme.display_name} is approved.` : `${detail.theme.display_name} is not approved, so nobody can choose it.`);
+      say(r.approved ? `${detail.theme.display_name} is enabled.` : `${detail.theme.display_name} is not enabled, so nobody can choose it.`);
     } catch (e) {
       msg.replaceChildren(errorBox(e));
       save.disabled = false;
@@ -370,10 +415,11 @@ export async function availabilityCard(name, detail, say, ctx) {
     "div",
     { class: "card availability-card" },
     h("h2", { class: "card-label" }, "Availability"),
-    h("label", { class: "switch", for: "theme-approved" }, approved, h("span", {}, "Approved")),
-    h("p", { class: "meta" }, "Only approved themes can be chosen. Admins and facilitators may use every approved theme."),
+    h("label", { class: "switch", for: "theme-enabled" }, enabled, h("span", {}, "Enabled")),
+    h("p", { class: "meta" }, "Ticked: people can choose it in their profile."),
     warning,
-    editor.el,
+    who,
+    keptNote,
     h("div", { class: "card-actions" }, save),
     msg,
   );

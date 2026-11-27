@@ -2480,6 +2480,13 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 
 .availability-card .card-label { margin: 0; }
 
+/* A stored Except rule, shown as its text until replaced (spec section 4). */
+.except-box { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); }
+
+.except-box .vis-summary { margin: 0; }
+
+.switch.locked { cursor: default; color: var(--muted); }
+
 /* ---------- the phone app (Phase 17 Task 10) ----------
    Calm, not error-looking: offline, waiting and "needs your computer"
    states use grey and violet tints; red stays for a wrong answer. Every
