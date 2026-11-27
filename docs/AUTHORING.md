@@ -2445,3 +2445,14 @@ text = "The data inventory marks finance.revenue_monthly as endorsed. Its Septem
 id = "owner"
 text = "Priya Raman in Finance owns the revenue glossary term and finance.revenue_monthly."
 ````
+
+## 16. Handing a course over
+
+You don't need admin rights to write a course. Build and test it on your own computer, then give it to an admin outside the app: by email, a shared drive or a message.
+
+1. Pack it. Run `trainer pack my-course --out my-course.zip`, or zip the folder yourself. Keep the folder inside the zip, so `example-course/module.toml` and not a bare `module.toml`.
+2. Check it first. `trainer pack` runs `trainer validate` on the folder for you; if you zip it yourself, run `trainer validate my-course` first and fix every error.
+3. Send the zip to an admin. They add it in the app under Admin, then Courses (upload a zip), or, if the course lives on GitHub, under Admin, then Sources.
+4. The admin's upload runs the same checks as `validate` and shows any problems before the course goes in.
+
+If you are an admin yourself, skip the hand-over: upload the zip under Admin, then Courses.

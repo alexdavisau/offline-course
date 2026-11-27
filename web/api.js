@@ -301,6 +301,9 @@ export const setVisibility = (id, rule) => request("PUT", `${coursePath(id)}/vis
 export const starterZipUrl = "/api/manage/starter.zip";
 // The authoring reference: {html, toc: [{id, title, level}]}.
 export const authoring = () => request("GET", "/api/manage/authoring");
+// The same guide and starter for every signed-in person (and the local app).
+export const helpStarterZipUrl = "/api/help/starter.zip";
+export const helpAuthoring = () => request("GET", "/api/help/authoring");
 
 // GitHub sources. Tokens are write-only: a source carries only
 // `secret: {set, set_at, set_by}`.

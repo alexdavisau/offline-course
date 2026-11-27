@@ -114,6 +114,10 @@ pub const ALL_ROUTES: &[(Method, &str)] = &[
         Method::POST,
         "/api/admin/users/{id}/devices/{device}/revoke",
     ),
+    // Help (both roles): the authoring guide and starter module for every
+    // signed-in person (Phase 18 Task 2).
+    (Method::GET, "/api/help/authoring"),
+    (Method::GET, "/api/help/starter.zip"),
     // Course management (server role only, Plan 2e).
     (Method::GET, "/api/manage/courses"),
     (Method::POST, "/api/manage/courses/upload"),
