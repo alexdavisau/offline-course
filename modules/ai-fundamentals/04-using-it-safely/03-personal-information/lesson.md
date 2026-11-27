@@ -30,7 +30,7 @@ A gym manager wants help answering a member's complaint about a broken locker. T
 > **(b)** 14 Wattle Street, Newtown
 > **(c)** The casserole dish arrived with a cracked lid
 > **(d)** She wants a replacement sent
-> **(e)** 0412 555 019
+> **(e)** 0491 572 549
 
 Which details must Daniel take out first? Type the letters, in any order, such as "a, c".
 
