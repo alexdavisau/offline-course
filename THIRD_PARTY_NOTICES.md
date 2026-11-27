@@ -14,7 +14,7 @@ Trainersaurus itself is licensed under the 0BSD licence (see `LICENSE`). It bund
 | SQLite (same runtime) | 3.54.1 | Public domain | `third_party/python-wasi/LICENSE-SQLite.txt` |
 | wasi-libc and musl (same runtime) | wasi-sdk 33 | Apache-2.0 WITH LLVM-exception, MIT, BSD, CC0 | `third_party/python-wasi/wasi-libc/` |
 
-Copyright lines marked "(from upstream LICENSE)" are the upstream project's published holder line, not text found in this repository. Check them against the upstream LICENSE file for the version named.
+Copyright lines marked "(from upstream LICENSE, checked 2026-11-28)" were copied from the upstream project's LICENSE file on that date, not from text in this repository.
 
 Rust crate dependencies (see `Cargo.lock`) have their own licences and are not listed here.
 
@@ -27,7 +27,7 @@ CompTIA and Security+ are trademarks of CompTIA, Inc. ISC2 is a trademark of ISC
 MIT licence. The minified files carry no notice of their own.
 
 ```
-Copyright (C) 2017 by Marijn Haverbeke <marijnh@gmail.com> and others (from upstream LICENSE)
+Copyright (C) 2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others (from upstream LICENSE, checked 2026-11-28)
 
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -42,8 +42,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT licence. `web/vendor/xterm.css` keeps its own header. The addon is part of the same upstream project.
 
 ```
-Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js) (from upstream LICENSE)
-Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com) (from upstream LICENSE)
+Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js) (from upstream LICENSE, checked 2026-11-28)
+Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com) (from upstream LICENSE, checked 2026-11-28)
 Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
 
 
@@ -74,7 +74,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT licence. Source: Passwords/Common-Credentials/10-million-password-list-top-100000.txt, filtered to 12 or more characters (see `src/accounts/VERSIONS.txt`).
 
 ```
-Copyright (c) 2018 Daniel Miessler (from upstream LICENSE)
+Copyright (c) 2018 Daniel Miessler (from upstream LICENSE, checked 2026-11-28)
 
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
