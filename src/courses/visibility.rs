@@ -111,8 +111,7 @@ impl Viewer {
     /// logged and hide every imported course (fail closed).
     pub fn load(state: &AppState, user: Option<&User>) -> Viewer {
         let server = state.server.as_ref().filter(|_| state.is_server());
-        let manager =
-            user.is_some_and(|u| u.has_role(UserRole::Admin) || u.has_role(UserRole::Facilitator));
+        let manager = user.is_some_and(|u| u.at_least(UserRole::Facilitator));
         let set = state.modules.snapshot();
         let mut viewer = Viewer {
             everything: server.is_none() || manager,

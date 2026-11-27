@@ -822,9 +822,8 @@ const MAX_PICKED: usize = 50;
 /// The most names one add request may carry.
 const MAX_ADDED: usize = 200;
 
-/// `GET /api/facilitator/users?q=[&event=<id>]`: up to 50 enabled
-/// accounts that can play (learners; with `event` naming a test event,
-/// facilitators too, Plan 2d.1) whose username or display name contains
+/// `GET /api/facilitator/users?q=`: up to 50 enabled
+/// accounts that can play (any role: roles are additive) whose username or display name contains
 /// `q` (any case), by username: `{id, username, display_name,
 /// live_event?}`. Nothing else about a user: no roles, no password or
 /// session data.
@@ -837,12 +836,8 @@ async fn find_users(
         .get("q")
         .map(|q| q.trim().to_lowercase())
         .unwrap_or_default();
-    let test = match q.get("event") {
-        Some(id) => server.events.get(id).map_err(event_error)?.settings.test,
-        None => false,
-    };
     let mut out = Vec::new();
-    for u in pickable(&server, &wanted, test)? {
+    for u in pickable(&server, &wanted)? {
         let mut row = json!({
             "id": u.id,
             "username": u.username,
@@ -860,23 +855,15 @@ async fn find_users(
 
 /// The people picker's search, shared with the course managers' picker
 /// (`GET /api/manage/people`, Plan 2e E38): up to [`MAX_PICKED`] enabled
-/// learners (and facilitators too with `facilitators`) whose username or
+/// accounts with a role (roles are additive) whose username or
 /// display name contains `wanted` (already lower-cased), by username.
-pub(super) fn pickable(
-    server: &ServerState,
-    wanted: &str,
-    facilitators: bool,
-) -> Result<Vec<User>, ApiError> {
+pub(super) fn pickable(server: &ServerState, wanted: &str) -> Result<Vec<User>, ApiError> {
     let mut users: Vec<User> = server
         .accounts
         .list()
         .map_err(internal)?
         .into_iter()
-        .filter(|u| {
-            !u.disabled
-                && (u.has_role(UserRole::Learner)
-                    || (facilitators && u.has_role(UserRole::Facilitator)))
-        })
+        .filter(|u| !u.disabled && u.at_least(UserRole::Learner))
         .filter(|u| {
             wanted.is_empty()
                 || username_key(&u.username).contains(wanted)

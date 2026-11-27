@@ -134,7 +134,7 @@ fn eligible_on(
 ) -> anyhow::Result<Vec<String>> {
     let rows = server.theme_access.rows()?;
     let list = store.list();
-    if user.has_role(UserRole::Admin) || user.has_role(UserRole::Facilitator) {
+    if user.at_least(UserRole::Facilitator) {
         return Ok(access::eligible(&list, default, &rows, Chooser::Manager));
     }
     let groups = server.theme_access.groups_of(&user.id)?;

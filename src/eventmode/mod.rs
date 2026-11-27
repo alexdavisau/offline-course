@@ -775,7 +775,7 @@ impl EventStore {
             return Ok(());
         }
         Err(EventError::Conflict(format!(
-            "Only a test event takes accounts without the learner role; remove {} first, \
+            "Only a test event takes accounts without a role; remove {} first, \
              or keep it a test event",
             names.join(", ")
         )))

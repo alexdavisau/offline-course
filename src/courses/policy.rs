@@ -53,10 +53,10 @@ impl CoursePolicy {
             Managed::Imported { imported_by } => imported_by,
             Managed::Source { added_by } => added_by,
         };
-        if user.has_role(UserRole::Admin) {
+        if user.at_least(UserRole::Admin) {
             return true;
         }
-        if !user.has_role(UserRole::Facilitator) {
+        if !user.at_least(UserRole::Facilitator) {
             return false;
         }
         match self.scope {

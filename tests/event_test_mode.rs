@@ -324,10 +324,9 @@ async fn the_switch_is_stored_listed_and_moves_only_before_the_start() {
 }
 
 #[tokio::test]
-async fn facilitators_play_only_in_a_test_event() {
+async fn facilitator_may_play_in_a_real_event() {
     let s = Server::new();
     let cole = s.user_with("cole", &[UserRole::Facilitator]);
-    let admin = s.user_with("ada", &[UserRole::Admin]);
     let real = event(&s, 1, false).await;
     let test = event(&s, 1, true).await;
 
@@ -337,69 +336,13 @@ async fn facilitators_play_only_in_a_test_event() {
         s.fac(Method::POST, &path, Some(body)).await.1
     }
     let r = add(&s, &real, &cole).await;
-    assert_eq!(r["added"], json!([]), "{r}");
-    assert!(
-        r["refused"][0]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("only in a test event"),
-        "{r}"
-    );
-    let r = add(&s, &test, &admin).await;
-    assert_eq!(
-        r["added"],
-        json!([]),
-        "an admin-only account still can't: {r}"
-    );
+    assert_eq!(r["added"][0]["username"], "cole", "{r}");
+    assert_eq!(r["refused"], json!([]), "{r}");
     let r = add(&s, &test, &cole).await;
     assert_eq!(r["added"][0]["username"], "cole", "{r}");
 
-    // The picker offers facilitators for a test event only.
-    let names = |body: &Value| -> Vec<String> {
-        body.as_array()
-            .unwrap()
-            .iter()
-            .map(|u| u["username"].as_str().unwrap().to_string())
-            .collect()
-    };
-    let (_, found) = s
-        .fac(Method::GET, "/api/facilitator/users?q=co", None)
-        .await;
-    assert!(!names(&found).contains(&"cole".to_string()), "{found}");
-    let (_, found) = s
-        .fac(
-            Method::GET,
-            &format!("/api/facilitator/users?q=co&event={}", real.id),
-            None,
-        )
-        .await;
-    assert!(!names(&found).contains(&"cole".to_string()), "{found}");
-    let (_, found) = s
-        .fac(
-            Method::GET,
-            &format!("/api/facilitator/users?q=co&event={}", test.id),
-            None,
-        )
-        .await;
-    assert_eq!(names(&found), vec!["cole".to_string()], "{found}");
-
-    // A test event with a facilitator on it can't become a real one.
+    // A test event holding a facilitator can become a real one.
     let path = format!("/api/facilitator/events/{}", test.id);
-    let (status, body) = s
-        .fac(
-            Method::PATCH,
-            &path,
-            Some(json!({"settings": {"test": false}})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert!(body["error"].as_str().unwrap().contains("cole"), "{body}");
-    s.fac(
-        Method::DELETE,
-        &format!("/api/facilitator/events/{}/members/{}", test.id, cole.id),
-        None,
-    )
-    .await;
     let (status, body) = s
         .fac(
             Method::PATCH,
@@ -409,8 +352,6 @@ async fn facilitators_play_only_in_a_test_event() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
-
-// --------------------------------------------------------------- deleting
 
 fn count(conn: &Connection, sql: &str, id: &str) -> i64 {
     conn.query_row(sql, [id], |r| r.get(0)).unwrap()

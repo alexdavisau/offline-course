@@ -42,6 +42,16 @@ impl UserRole {
             _ => None,
         }
     }
+
+    /// Roles are additive: learner 0 < facilitator 1 < admin 2. Never use
+    /// the derived `Ord` (it sorts learner, admin, facilitator).
+    pub fn rank(self) -> u8 {
+        match self {
+            UserRole::Learner => 0,
+            UserRole::Facilitator => 1,
+            UserRole::Admin => 2,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -60,6 +70,12 @@ pub struct User {
 impl User {
     pub fn has_role(&self, role: UserRole) -> bool {
         self.roles.contains(&role)
+    }
+
+    /// Whether any role held ranks at or above `role` (roles are additive).
+    /// False for an account with no roles.
+    pub fn at_least(&self, role: UserRole) -> bool {
+        self.roles.iter().any(|r| r.rank() >= role.rank())
     }
 }
 
@@ -633,5 +649,53 @@ mod dummy_hash_tests {
     fn dummy_hash_parses() {
         assert!(PasswordHash::new(DUMMY_HASH).is_ok());
         assert!(!password::verify("x", DUMMY_HASH));
+    }
+}
+
+#[cfg(test)]
+mod role_rank_tests {
+    use super::{User, UserRole};
+    use UserRole::{Admin, Facilitator, Learner};
+
+    fn user(roles: &[UserRole]) -> User {
+        User {
+            id: "u".into(),
+            username: "u".into(),
+            display_name: "u".into(),
+            roles: roles.to_vec(),
+            team_id: None,
+            created_at: 0,
+            disabled: false,
+        }
+    }
+
+    /// Roles are additive: rank learner 0 < facilitator 1 < admin 2, and a
+    /// person is "at least R" when any role they hold ranks at or above R.
+    #[test]
+    fn at_least_is_additive() {
+        assert_eq!(
+            (Learner.rank(), Facilitator.rank(), Admin.rank()),
+            (0, 1, 2)
+        );
+        // (roles, at least learner, facilitator, admin)
+        let cases: &[(&[UserRole], [bool; 3])] = &[
+            (&[], [false, false, false]),
+            (&[Learner], [true, false, false]),
+            (&[Facilitator], [true, true, false]),
+            (&[Learner, Facilitator], [true, true, false]),
+            (&[Admin], [true, true, true]),
+            (&[Learner, Admin], [true, true, true]),
+            (&[Admin, Facilitator], [true, true, true]),
+            (&[Learner, Admin, Facilitator], [true, true, true]),
+        ];
+        for (roles, want) in cases {
+            let u = user(roles);
+            let got = [
+                u.at_least(Learner),
+                u.at_least(Facilitator),
+                u.at_least(Admin),
+            ];
+            assert_eq!(&got, want, "{roles:?}");
+        }
     }
 }

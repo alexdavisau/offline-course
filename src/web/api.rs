@@ -1232,7 +1232,7 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
 /// [`ProgressStore::record_open`]: crate::progress::ProgressStore::record_open
 fn record_open(state: &AppState, user: &User, g: &Gate, t: &Target) {
     let own = matches!(g, Gate::Own { .. });
-    let staff = user.has_role(UserRole::Admin) || user.has_role(UserRole::Facilitator);
+    let staff = user.at_least(UserRole::Facilitator);
     if !state.is_server() || !own || staff {
         return;
     }

@@ -76,7 +76,7 @@ async fn people(
         .get("q")
         .map(|q| q.trim().to_lowercase())
         .unwrap_or_default();
-    let out: Vec<Value> = super::facilitator::pickable(&server, &wanted, false)?
+    let out: Vec<Value> = super::facilitator::pickable(&server, &wanted)?
         .into_iter()
         .map(|u| json!({"id": u.id, "username": u.username, "display_name": u.display_name}))
         .collect();

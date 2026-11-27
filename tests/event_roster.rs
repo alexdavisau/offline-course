@@ -108,7 +108,7 @@ async fn facilitator_adds_by_id_and_by_pasted_usernames() {
     let body = s
         .add(
             &ev,
-            json!({"user_ids": [kim.id], "usernames": ["sam", "ghost", "lee", "ada", "SAM"],
+            json!({"user_ids": [kim.id], "usernames": ["sam", "ghost", "lee", "SAM"],
                    "team": ev.teams[1]}),
         )
         .await;
@@ -128,8 +128,7 @@ async fn facilitator_adds_by_id_and_by_pasted_usernames() {
         reason("lee").contains("already in the live event"),
         "{body}"
     );
-    assert!(reason("ada").contains("isn't a learner account"), "{body}");
-    assert_eq!(refused.len(), 3, "{body}");
+    assert_eq!(refused.len(), 2, "{body}");
 
     let (_, detail) = s
         .fac(
@@ -214,7 +213,7 @@ async fn facilitator_adds_by_id_and_by_pasted_usernames() {
 }
 
 #[tokio::test]
-async fn user_picker_returns_learners_only_and_no_secrets() {
+async fn user_picker_returns_staff_and_learners_and_no_secrets() {
     let s = Server::new();
     let sam = s.learner("sam");
     s.user_with("ada", &[UserRole::Admin]);
@@ -238,7 +237,7 @@ async fn user_picker_returns_learners_only_and_no_secrets() {
 
     let (status, list) = s.fac(Method::GET, "/api/facilitator/users", None).await;
     assert_eq!(status, StatusCode::OK, "{list}");
-    assert_eq!(usernames(&list), ["both", "pat", "sam"]);
+    assert_eq!(usernames(&list), ["ada", "both", "fay", "pat", "sam"]);
     for row in list.as_array().unwrap() {
         let mut keys: Vec<&str> = row
             .as_object()
@@ -291,6 +290,25 @@ async fn user_picker_returns_learners_only_and_no_secrets() {
         .send_as(Some(&cookie), Method::GET, "/api/facilitator/users", None)
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+/// Roles are additive: an admin with no learner role sits at a real
+/// event's table, and an account with no role at all is still refused.
+#[tokio::test]
+async fn admin_without_learner_role_can_be_seated() {
+    let s = Server::new();
+    let ada = s.user_with("ada", &[UserRole::Admin]);
+    let nobody = s.user_with("nobody", &[]);
+    let ev = s.event("case-0", 1, json!({})).await;
+    let body = s.add(&ev, json!({"user_ids": [ada.id, nobody.id]})).await;
+    assert_eq!(usernames(&body["added"]), ["ada"], "{body}");
+    let refused = body["refused"].as_array().unwrap();
+    assert_eq!(refused.len(), 1, "{body}");
+    assert_eq!(refused[0]["username"], "nobody", "{body}");
+    assert!(
+        refused[0]["reason"].as_str().unwrap().contains("no role"),
+        "{body}"
+    );
 }
 
 // -------------------------------------------------------------- seating

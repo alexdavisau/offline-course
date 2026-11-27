@@ -900,7 +900,7 @@ pub fn facts(input: &Input, now: i64) -> Facts {
             username: user.username.clone(),
             display_name: user.display_name.clone(),
             disabled: user.disabled,
-            staff: user.has_role(UserRole::Admin) || user.has_role(UserRole::Facilitator),
+            staff: user.at_least(UserRole::Facilitator),
             last_active,
             courses,
             assignments,

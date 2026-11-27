@@ -410,13 +410,12 @@ impl Server {
 }
 
 #[tokio::test]
-async fn every_facilitator_route_rejects_non_facilitators() {
+async fn every_facilitator_route_rejects_learners_members_and_anonymous() {
     let s = Server::new();
     let fay = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
     let f = s.event_fixture(&fay);
     let learner = s.learner_cookie();
     let member = s.cookie(&f.member);
-    let admin = s.cookie(&s.admin);
     for (method, path) in FACILITATOR_ROUTES {
         let uri = s.event_uri(path, &f);
         let (status, _) = s.send(method, &uri, None).await;
@@ -425,11 +424,7 @@ async fn every_facilitator_route_rejects_non_facilitators() {
             StatusCode::UNAUTHORIZED,
             "anonymous: {method} {path}"
         );
-        for (who, cookie) in [
-            ("learner", &learner),
-            ("member of the event", &member),
-            ("admin without facilitator", &admin),
-        ] {
+        for (who, cookie) in [("learner", &learner), ("member of the event", &member)] {
             let (status, _) = s.send(method, &uri, Some(cookie)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{who}: {method} {path}");
         }
@@ -463,6 +458,90 @@ async fn every_facilitator_route_admits_facilitator() {
             .contains(&status),
             "facilitator: {method} {path} gave {status} {body}"
         );
+    }
+}
+
+/// Roles are additive: an admin with no facilitator role is admitted to
+/// every facilitator route.
+#[tokio::test]
+async fn every_facilitator_route_admits_admin_without_facilitator() {
+    let s = Server::new();
+    let fay = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
+    let f = s.event_fixture(&fay);
+    let ada = s.cookie(&s.admin);
+    let events = &s.state.server.as_deref().unwrap().events;
+    for (method, path) in FACILITATOR_ROUTES {
+        events
+            .add_members(&f.event, &[&f.member.id], Some(&f.team), &fay.id)
+            .unwrap();
+        let uri = s.event_uri(path, &f);
+        let (status, body) = s.send(method, &uri, Some(&ada)).await;
+        assert!(
+            ![
+                StatusCode::UNAUTHORIZED,
+                StatusCode::FORBIDDEN,
+                StatusCode::NOT_IMPLEMENTED,
+                StatusCode::NOT_FOUND,
+                StatusCode::METHOD_NOT_ALLOWED,
+            ]
+            .contains(&status),
+            "admin: {method} {path} gave {status} {body}"
+        );
+    }
+}
+
+/// Every signed-in role case has the learner functions, and so does the
+/// local app (role `local`, which reports admin).
+#[tokio::test]
+async fn every_role_case_has_the_learner_functions() {
+    let s = Server::new();
+    let cases: [(&str, &[UserRole]); 6] = [
+        ("learner", &[UserRole::Learner]),
+        ("facilitator only", &[UserRole::Facilitator]),
+        (
+            "facilitator and learner",
+            &[UserRole::Learner, UserRole::Facilitator],
+        ),
+        ("admin only", &[UserRole::Admin]),
+        ("admin and learner", &[UserRole::Learner, UserRole::Admin]),
+        (
+            "admin and facilitator",
+            &[UserRole::Admin, UserRole::Facilitator],
+        ),
+    ];
+    let reads = [
+        "/api/modules",
+        "/api/modules/events",
+        "/api/lessons/events/first",
+        "/api/progress",
+        "/api/me",
+    ];
+    for (i, (who, roles)) in cases.iter().enumerate() {
+        let u = s.user(&format!("case{i}"), roles);
+        let cookie = s.cookie(&u);
+        for path in reads {
+            let (status, body) = s.send(&Method::GET, path, Some(&cookie)).await;
+            assert_eq!(status, StatusCode::OK, "{who}: GET {path} {body}");
+        }
+        let (status, body) = send(
+            &s.app,
+            LAN,
+            LAN_ORIGIN,
+            &Method::PUT,
+            "/api/prefs",
+            Some(&cookie),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{who}: PUT /api/prefs {body}");
+    }
+    let data = tempfile::tempdir().unwrap();
+    let app = local_app(data.path(), &fixtures_events());
+    // The local app has no accounts: progress and prefs live in its own
+    // profile files, not behind `/api/progress` or `/api/prefs`.
+    for path in reads.iter().filter(|p| **p != "/api/progress") {
+        let (status, body) = send(&app, LOCAL, LOCAL_ORIGIN, &Method::GET, path, None, None).await;
+        assert_eq!(status, StatusCode::OK, "local: GET {path} {body}");
     }
 }
 
