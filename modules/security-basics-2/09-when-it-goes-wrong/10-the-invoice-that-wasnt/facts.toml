@@ -1,6 +1,6 @@
 [[facts]]
 id = "lookalike"
-text = "The email came from coastline-pakaging.com, one letter off Coastline's real domain, coastline-packaging.com."
+text = "The email came from coastline-pakaging.example, one letter off Coastline's real domain, coastline-packaging.example."
 
 [[facts]]
 id = "master-number"

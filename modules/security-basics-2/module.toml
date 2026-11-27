@@ -1,5 +1,5 @@
 id = "security-basics-2"
-version = "0.2.0"
+version = "0.2.1"
 title = "Security basics, part 2"
 kind = "tech"
 summary = "The ideas behind cyber security, part 2: networks, zero trust and the cloud, security operations, handling an incident, and getting ready for the exam. Builds on Security basics, part 1 (What we are protecting, Risk and controls, Rules, ethics and measurement, Who can do what, and Protecting data). With part 1, prepares you for the ISC2 Certified in Cybersecurity (CC) exam."

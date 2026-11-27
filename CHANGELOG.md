@@ -8,7 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- AI fundamentals 0.1.1: the personal-information lesson ("Using it safely", lesson 3) used `0412 555 019`, which ACMA doesn't reserve, so it could be someone's real mobile. It now uses ACMA's reserved fictional mobile `0491 572 549`. The answer letters are unchanged.
+- AI fundamentals 0.1.2: the "Trusted context" lesson no longer mentions a specific vendor's product.
+- Security practitioner 0.1.1, parts 1 to 4: each summary now says the course is independent and not affiliated with CompTIA.
+- Security basics 0.2.1: the phishing examples in part 2, chapter 9 use reserved `.example` lookalike domains (`coastline-packaging.example` and its misspellings) instead of `.com` names that could belong to a real business.
+- Case 0 0.1.3: two seed customers renamed (Dev Ramanan, Odette Marchand) so they don't match real people; golden outputs and the lesson table updated, the counts and answers are unchanged.
+- AI fundamentals 0.1.1: the personal-information lesson ("Using it safely", lesson 3) used a mobile number that ACMA doesn't reserve, so it could be someone's real mobile. It now uses ACMA's reserved fictional mobile `0491 572 549`. The answer letters are unchanged.
 
 ### Added
 

@@ -12,6 +12,6 @@ needs = ["master-number"]
 text = "Call the number in the email's signature, since it's right there"
 to = "called-attacker"
 +++
-You look at the sender's address. It's `coastline-pakaging.com`. Coastline's address in the supplier file is `coastline-packaging.com`. One letter is missing.
+You look at the sender's address. It's `coastline-pakaging.example`. Coastline's address in the supplier file is `coastline-packaging.example`. One letter is missing.
 
 Maybe Coastline has a new address with a typo in it. Maybe it isn't Coastline at all. The supplier file also has a phone number for Coastline's accounts team, and it isn't the one in the email.

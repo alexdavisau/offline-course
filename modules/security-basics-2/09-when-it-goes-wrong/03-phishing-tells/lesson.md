@@ -33,12 +33,12 @@ The link text and the real address **differ**: a strong tell.
 
 ## Try it
 
-Lucia receives this email. Coastline Packaging, one of Larkspur's suppliers, always emails from `coastline-packaging.com`. Its lines:
+Lucia receives this email. Coastline Packaging, one of Larkspur's suppliers, always emails from `coastline-packaging.example`. Its lines:
 
 - **(a)** Subject: Your March statement
 - **(b)** Hi Lucia,
 - **(c)** Your March statement is attached. Call us if anything looks wrong.
-- **(d)** From: `accounts@coastline-packagng.com`
+- **(d)** From: `accounts@coastline-packagng.example`
 - **(e)** Coastline Packaging, accounts team
 
 Which line is the strongest tell?
@@ -47,4 +47,4 @@ Type the letter, then press **Check**. Press **Reset** to clear your answer.
 
 ## Check
 
-The answer must be d (also accepted: (d), d), line d, option d, D, lead-ins such as It's d, and d followed by a reason). The domain `coastline-packagng.com` is missing an i. a, b, c and e fail: each is what a real statement email would also say.
+The answer must be d (also accepted: (d), d), line d, option d, D, lead-ins such as It's d, and d followed by a reason). The domain `coastline-packagng.example` is missing an i. a, b, c and e fail: each is what a real statement email would also say.

@@ -72,11 +72,11 @@ Match each action to what it does: stop the spread, remove the cause, bring thin
 
 Tom's notes for the report.
 
-**The invoice email.** Coastline's real domain is `coastline-packaging.com`. The original email's lines:
+**The invoice email.** Coastline's real domain is `coastline-packaging.example`. The original email's lines:
 
 - **(a)** Hi Kenji,
 - **(b)** Our bank has changed. Please pay invoice 5120 ($38,400) to the new account below, today.
-- **(c)** From: `accounts@coastline-pakaging.com`
+- **(c)** From: `accounts@coastline-pakaging.example`
 - **(d)** Regards, Accounts team, Coastline Packaging
 - **(e)** Phone: 02 5550 0147
 

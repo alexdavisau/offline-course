@@ -24,7 +24,7 @@ CREATE TABLE billing_accounts (
 
 INSERT INTO billing_accounts VALUES
   (1001, 'Harriet Cole',      'active', '2023-02-11', NULL),
-  (1002, 'Dev Patel',         'active', '2023-03-02', NULL),
+  (1002, 'Dev Ramanan',         'active', '2023-03-02', NULL),
   (1003, 'Lena Kowalski',     'active', '2023-03-19', NULL),
   (1004, 'Marcus Webb',       'closed', '2023-04-05', '2026-04-22'),
   (1005, 'Yuki Tanaka',       'active', '2023-05-14', NULL),
@@ -39,7 +39,7 @@ INSERT INTO billing_accounts VALUES
   (1014, 'Farid Haddad',      'active', '2023-12-01', NULL),
   (1015, 'Ngaio Parata',      'active', '2024-01-15', NULL),
   (1016, 'Peter Vasilakis',   'active', '2024-02-03', NULL),
-  (1017, 'Sophie Laurent',    'active', '2024-02-27', NULL),
+  (1017, 'Odette Marchand',    'active', '2024-02-27', NULL),
   (1018, 'Kwame Asante',      'active', '2024-03-18', NULL),
   (1019, 'Eleanor Price',     'closed', '2024-04-09', '2026-02-14'),
   (1020, 'Rafael Costa',      'active', '2024-05-02', NULL),
