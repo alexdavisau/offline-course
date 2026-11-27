@@ -14,7 +14,7 @@ hint = "which source is kept by someone responsible for it, and is up to date fo
 
 An assistant answering from its general training may be out of date, and it knows little or nothing about your organisation's own records. Answers get better when you point it at **trusted, current sources** and ask it to work from those.
 
-*Trusted* means someone responsible keeps the source right. *Current* means it covers the period you are asking about. A maintained report, a policy or a data set fits (in Alation, a data product and its trust flags are this kind of trusted context).
+*Trusted* means someone responsible keeps the source right. *Current* means it covers the period you are asking about. A maintained report, a policy or a data set fits.
 
 This is the context idea from earlier, chosen with care. It also gives you something to check against. You still read the answer, but now you know where to look.
 

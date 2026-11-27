@@ -446,3 +446,11 @@ The course tester plays every course in a real browser against a scratch server 
 ## Community
 
 Questions, ideas and bug reports are welcome on Discord: [chat about Trainersaurus](https://discord.com/channels/1562238953594298560/1562292563606765568).
+
+## Trademarks
+
+CompTIA and Security+ are trademarks of CompTIA, Inc. ISC2 is a trademark of ISC2, Inc. Trainersaurus is not affiliated with or endorsed by either. The Security practitioner course is independent study material written to the published exam objectives.
+
+## Third-party notices
+
+Bundled third-party software and its licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

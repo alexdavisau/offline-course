@@ -37,7 +37,7 @@ These customers appear in the feed more than once:
 
 | customer_id | name | rows_in_feed |
 |---|---|---|
-| 1002 | Dev Patel | 2 |
+| 1002 | Dev Ramanan | 2 |
 | 1004 | Marcus Webb | 2 |
 | 1005 | Yuki Tanaka | 2 |
 | 1009 | Arjun Mehta | 2 |

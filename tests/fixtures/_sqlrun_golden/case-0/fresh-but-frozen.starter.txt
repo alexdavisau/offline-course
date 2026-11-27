@@ -1,7 +1,7 @@
 customer_id        name
 -----------  ----------------
        1001  Harriet Cole
-       1002  Dev Patel
+       1002  Dev Ramanan
        1003  Lena Kowalski
        1005  Yuki Tanaka
        1006  Bridget O'Neill
@@ -13,7 +13,7 @@ customer_id        name
        1014  Farid Haddad
        1015  Ngaio Parata
        1016  Peter Vasilakis
-       1017  Sophie Laurent
+       1017  Odette Marchand
        1018  Kwame Asante
        1020  Rafael Costa
        1021  Mei Lin Wong
