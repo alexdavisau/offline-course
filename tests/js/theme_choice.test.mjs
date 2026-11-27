@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { walk, FakeEl } from "./fake_dom.mjs";
 import { appName, showAppName, themePicker } from "../../web/theme_choice.js";
-import { prefsCard } from "../../web/views/account.js";
+import { prefsCard, prefsSaver, themeCard } from "../../web/views/account.js";
 import { previewBrand, themeTags, themeAccessBody, availabilityCard, settingsView, UNREADABLE_RULE } from "../../web/views/settings.js";
 
 const find = (el, pred) => walk(el).find((n) => n.tag && pred(n));
@@ -26,13 +26,13 @@ test("the picker is left out with one theme", () => {
   assert.equal(themePicker({ theme: apiTheme(["arcade"]), onPick() {} }), null);
   assert.equal(themePicker({ theme: { eligible: [] }, onPick() {} }), null);
   assert.equal(themePicker({ theme: {}, onPick() {} }), null);
-  // And so from the preferences card.
-  const card = prefsCard({}, () => {}, undefined, null, null, apiTheme(["arcade"]));
+  // And so from the Theme card.
+  const card = themeCard({ theme: apiTheme(["arcade"]), saver: prefsSaver({}, () => {}) });
   assert.equal(find(card, (n) => n.className.includes("theme-picker-pref")), undefined);
   assert.equal(radios(card).length, 0);
-  // Without /api/theme at all (the local app's profiles page): none either.
-  const local = prefsCard({}, () => {});
-  assert.equal(find(local, (n) => n.className.includes("theme-picker-pref")), undefined);
+  // The preferences card never has one (Plan 18: it moved to the Theme card).
+  const prefs = prefsCard(prefsSaver({}, () => {}));
+  assert.equal(find(prefs, (n) => n.className.includes("theme-picker-pref")), undefined);
 });
 
 test("with two or more themes the picker offers each, with a swatch", () => {
@@ -83,14 +83,14 @@ test("a saved choice that isn't available any more says so and stays", () => {
   assert.equal(note.hidden, true);
 });
 
-test("the preferences card saves a theme choice with the other keys", async () => {
+test("the Theme card saves a theme choice with the other keys", async () => {
   const sent = [];
   const saved = [];
   globalThis.fetch = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
     return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => JSON.parse(opts.body), text: async () => opts.body };
   };
-  const card = prefsCard({ theme: "brand", reduced_motion: null }, (p) => saved.push(p), undefined, null, null, apiTheme(["arcade", "studio"], { chosen: "brand", chosen_unavailable: true }));
+  const card = themeCard({ theme: apiTheme(["arcade", "studio"], { chosen: "brand", chosen_unavailable: true }), saver: prefsSaver({ theme: "brand", reduced_motion: null }, (p) => saved.push(p)) });
   const note = find(card, (n) => n.className.includes("theme-unavailable"));
   assert.equal(note.hidden, false);
   const studio = radios(card).find((r) => r.attrs.value === "studio");
@@ -100,6 +100,7 @@ test("the preferences card saves a theme choice with the other keys", async () =
   delete globalThis.fetch;
   assert.equal(sent.length, 1, JSON.stringify(sent));
   assert.equal(sent[0].theme, "studio");
+  assert.equal(sent[0].reduced_motion, null);
   assert.equal(saved.at(-1).theme, "studio");
   assert.equal(note.hidden, true);
 });
@@ -143,8 +144,8 @@ test("with only the default left, an unavailable saved choice still gets its not
   assert.equal(radios(p.el).length, 0);
   assert.equal(p.el.textContent, "Your chosen theme isn't available to you any more; you're on Arcade.");
   assert.equal(p.el.hidden, false);
-  // And so in the preferences card, with no picker.
-  const card = prefsCard({ theme: "brand" }, () => {}, undefined, null, null, theme);
+  // And so in the Theme card, with no picker.
+  const card = themeCard({ theme, saver: prefsSaver({ theme: "brand" }, () => {}) });
   const note = find(card, (n) => n.className.includes("theme-unavailable"));
   assert.equal(note.hidden, false);
   assert.equal(radios(card).length, 0);

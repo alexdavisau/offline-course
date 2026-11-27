@@ -1,6 +1,6 @@
-// The account page (#/account, server role): who is signed in, their
-// preferences, their devices (phone app and local app), pairing the local
-// app, and signing out.
+// The profile page (#/account, server role): who is signed in, their theme
+// and preferences, their certificates, their devices (phone app and local
+// app), pairing the local app, and signing out.
 
 import * as api from "../api.js";
 import { h, icon } from "../ui.js";
@@ -51,16 +51,107 @@ export function practiceOsControl({ prefs, appOs = null, nav = globalThis.naviga
   return { el, show };
 }
 
-/** The preference controls, each saving on change. `prefs` is /api/prefs;
- * `onSaved` applies what was kept. `note` says where they are kept.
- * `appOs` is the local app's OS (`/api/me`'s `os`), for the "doing it on"
- * control. `avatars` is `{summary, game}` (/api/progress and whether the
- * game layer is on) for the avatar picker, which is left out without it.
- * `theme` is /api/theme, for the theme picker (server role), which shows
- * only when the person may use two or more themes.
- * The local app's profiles page uses it too. */
-export function prefsCard(prefs, onSaved, note = "Kept with your account, on every device you sign in on.", appOs = null, avatars = null, theme = null) {
-  let current = { game: null, editor_font_px: null, reduced_motion: null, practice_os: null, other_computer: false, ...prefs };
+/** Every preference key, so a save always sends the whole object. */
+const PREF_DEFAULTS = { game: null, editor_font_px: null, reduced_motion: null, practice_os: null, other_computer: false };
+
+/**
+ * The one copy of a person's preferences that the profile's cards share
+ * (Theme and Preferences), so two changes made close together are both
+ * kept. `save(change)` merges into the latest copy (changes still in
+ * flight included) and sends the whole object. On success the newest
+ * answer becomes the copy, then `onSaved` and every `onChange` listener get
+ * it; an older answer arriving late doesn't undo a newer change. On failure
+ * the keys of that change go back to what they were (unless a later change
+ * has set them since, or a later save has already been kept), and it rejects.
+ * Returns `{current(), save(change), onChange(fn)}`.
+ */
+export function prefsSaver(prefs, onSaved = () => {}) {
+  let copy = { ...PREF_DEFAULTS, ...prefs };
+  const listeners = [];
+  let sent = 0; // saves started
+  let kept = 0; // the newest save the server has kept
+  async function save(change) {
+    const n = ++sent;
+    const before = copy;
+    copy = { ...copy, ...change };
+    const mine = copy;
+    let answer;
+    try {
+      answer = await api.savePrefs(copy);
+    } catch (e) {
+      if (kept < n) {
+        const back = {};
+        for (const k of Object.keys(change)) if (Object.is(copy[k], mine[k])) back[k] = before[k];
+        copy = { ...copy, ...back };
+      }
+      throw e;
+    }
+    if (n === sent) copy = answer;
+    if (n > kept) kept = n;
+    onSaved(copy);
+    for (const fn of listeners) fn(copy);
+    return copy;
+  }
+  return { current: () => copy, save, onChange: (fn) => listeners.push(fn) };
+}
+
+/** A card's "Saving…", "Saved" or "Not saved" line around `saver.save`;
+ * `undo` puts the card's controls back after a refusal. */
+function saveWith(saver, status, undo) {
+  return async (change) => {
+    status.textContent = "Saving…";
+    try {
+      await saver.save(change);
+      status.textContent = "Saved";
+    } catch (e) {
+      undo(saver.current());
+      status.textContent = `Not saved: ${e.message}`;
+    }
+  };
+}
+
+/** The profile's Theme card (spec section 5): the themes this person may
+ * use (`theme` is /api/theme), saved through the shared `saver`. With one
+ * theme it says so, and still says when a saved choice isn't available. */
+export function themeCard({ theme, saver }) {
+  const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
+  const count = theme && Array.isArray(theme.eligible) ? theme.eligible.length : 0;
+  let picker = null;
+  const save = saveWith(saver, status, (p) => picker && picker.show(p.theme || null));
+  picker = theme ? themePicker({ theme, chosen: saver.current().theme || null, onPick: (name) => save({ theme: name }) }) : null;
+  saver.onChange((p) => picker && picker.show(p.theme || null));
+  return h(
+    "section",
+    { class: "account-card" },
+    h("h2", {}, "Theme"),
+    count < 2 ? h("p", { class: "meta" }, "Only one theme is available to you.") : null,
+    picker ? picker.el : null,
+    status,
+  );
+}
+
+/** The profile's Certificates card: how many are earned (from /api/progress,
+ * `summary.modules[].certificate`) and a link to them in My progress. With
+ * no summary (no signal), the link only. */
+export function certificatesCard(summary) {
+  const modules = summary && Array.isArray(summary.modules) ? summary.modules : null;
+  const n = modules ? modules.filter((m) => m && m.certificate).length : 0;
+  const line = !modules
+    ? null
+    : n
+      ? h("p", { class: "cert-count" }, n === 1 ? "1 certificate earned" : `${n} certificates earned`)
+      : h("p", {}, "No certificates yet. You earn one by finishing a course.");
+  return h("section", { class: "account-card" }, h("h2", {}, "Certificates"), line, h("p", {}, h("a", { href: "#/progress" }, "Open My progress")));
+}
+
+/** The preference controls, each saving on change through `saver`
+ * (`prefsSaver`). `note` says where they are kept. `appOs` is the local
+ * app's OS (`/api/me`'s `os`), for the "doing it on" control. `avatars` is
+ * `{summary, game}` (/api/progress and whether the game layer is on) for
+ * the avatar picker, which is left out without it. The theme has its own
+ * card (`themeCard`). The local app's profiles page uses it too. */
+export function prefsCard(saver, note = "Kept with your account, on every device you sign in on.", appOs = null, avatars = null) {
+  const current = saver.current();
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   const game = h("input", { type: "checkbox", id: "pref-game", role: "switch", checked: current.game !== false });
   const motion = h("input", { type: "checkbox", id: "pref-motion", role: "switch", checked: current.reduced_motion === true });
@@ -71,39 +162,23 @@ export function prefsCard(prefs, onSaved, note = "Kept with your account, on eve
     FONT_SIZES.map((px) => h("option", { value: String(px) }, `${px} px`)),
   );
   font.value = current.editor_font_px ? String(current.editor_font_px) : "";
-  const doingOn = practiceOsControl({ prefs: current, appOs, onChange: (change) => save(change) });
   const summary = avatars && avatars.summary;
-  const picker =
-    summary && Array.isArray(summary.avatars) && summary.avatars.length
-      ? avatarPicker({ avatars: summary.avatars, current: chosenAvatar(current, summary), game: avatars.game, onPick: (id) => save({ avatar: id }) })
-      : null;
-  const themes = theme ? themePicker({ theme, chosen: current.theme || null, onPick: (name) => save({ theme: name }) }) : null;
+  let picker = null;
+  let doingOn = null;
   const show = (p) => {
     if (picker) picker.show(chosenAvatar(p, summary));
-    if (themes) themes.show(p.theme || null);
     game.checked = p.game !== false;
     motion.checked = p.reduced_motion === true;
     font.value = p.editor_font_px ? String(p.editor_font_px) : "";
     doingOn.show(p);
   };
-  async function save(change) {
-    // Taken at once, so a second change made before this one is saved
-    // builds on it rather than undoing it.
-    const before = current;
-    current = { ...current, ...change };
-    status.textContent = "Saving…";
-    try {
-      current = await api.savePrefs(current);
-      status.textContent = "Saved";
-      if (picker) picker.show(chosenAvatar(current, summary));
-      if (themes) themes.show(current.theme || null);
-      onSaved(current);
-    } catch (e) {
-      current = before;
-      show(current);
-      status.textContent = `Not saved: ${e.message}`;
-    }
-  }
+  const save = saveWith(saver, status, show);
+  doingOn = practiceOsControl({ prefs: current, appOs, onChange: (change) => save(change) });
+  picker =
+    summary && Array.isArray(summary.avatars) && summary.avatars.length
+      ? avatarPicker({ avatars: summary.avatars, current: chosenAvatar(current, summary), game: avatars.game, onPick: (id) => save({ avatar: id }) })
+      : null;
+  saver.onChange(show);
   // Ticked follows the theme; unticked turns XP and levels off for you only.
   game.addEventListener("change", () => save({ game: game.checked ? null : false }));
   motion.addEventListener("change", () => save({ reduced_motion: motion.checked ? true : null }));
@@ -117,7 +192,6 @@ export function prefsCard(prefs, onSaved, note = "Kept with your account, on eve
       "div",
       { class: "prefs-form" },
       picker ? picker.el : null,
-      themes ? themes.el : null,
       h("label", { class: "switch", for: "pref-game" }, game, "Show XP, levels and streaks"),
       h("label", { class: "switch", for: "pref-motion" }, motion, "Reduce motion"),
       h("div", { class: "font-row" }, h("label", { for: "pref-font" }, "Editor text size"), font),
@@ -499,15 +573,21 @@ export function storageCard({ store, userId = null, ctx = null, caches = globalT
 
 const ROLE_NAMES = { learner: "Learner", admin: "Admin", facilitator: "Facilitator" };
 
-/** `me` is /api/me; `onSignOut` ends this session; `prefs` and
- * `onPrefs` are the user's preferences and what applies a saved change;
- * `summary` (/api/progress) and `game` feed the avatar picker. */
+/** The profile (#/account, spec section 5). `me` is /api/me; `onSignOut`
+ * ends this session; `prefs` and `onPrefs` are the user's preferences and
+ * what applies a saved change; `summary` (/api/progress) feeds the avatar
+ * picker and the certificate count, `game` the avatar picker; `theme` is
+ * /api/theme for the Theme card. In order: Details, Theme, Preferences,
+ * Certificates, Storage (the installed app only), Devices, Pair a device,
+ * Sign out. */
 export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null, phone = null }) {
   // The installed app: what this phone keeps (`phone` is {store, ctx}).
   const storage = phone ? storageCard({ store: phone.store, userId: me.id, ctx: phone.ctx }) : null;
   if (storage) storage.show();
   const roles = (me.roles || []).map((r) => ROLE_NAMES[r] || r).join(", ");
   const devices = ownDevices();
+  // One saver for the Theme and Preferences cards (Review focus 3).
+  const saver = prefsSaver(prefs || {}, onPrefs);
   const details = h(
     "dl",
     { class: "account-details" },
@@ -518,25 +598,17 @@ export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, gam
     h("dt", {}, "Roles"),
     h("dd", {}, roles || "None"),
   );
-  const admin = (me.roles || []).includes("admin")
-    ? h(
-        "section",
-        { class: "account-card" },
-        h("h2", {}, "Admin"),
-        h("p", { class: "meta" }, "Add people, send invite and reset links, and change roles."),
-        h("p", {}, h("a", { class: "button", href: "#/admin/users" }, "Manage users")),
-      )
-    : null;
   return h(
     "section",
     { class: "page account-page" },
-    h("h1", {}, "Your account"),
+    h("h1", {}, "Your profile"),
     h("section", { class: "account-card" }, details, h("p", { class: "meta" }, "Ask an admin to change your name or reset your password. A reset also unpairs your devices."), h("p", { class: "meta" }, PROGRESS_REMINDER)),
-    prefsCard(prefs || {}, onPrefs, undefined, me && me.os, { summary, game }, theme),
-    devices.card,
+    themeCard({ theme, saver }),
+    prefsCard(saver, undefined, me && me.os, { summary, game }),
+    certificatesCard(summary),
     storage ? storage.el : null,
+    devices.card,
     pairCard(devices.show),
-    admin,
     h(
       "section",
       { class: "account-card" },

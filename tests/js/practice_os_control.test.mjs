@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { walk } from "./fake_dom.mjs";
-import { practiceOsControl, prefsCard } from "../../web/views/account.js";
+import { practiceOsControl, prefsCard, prefsSaver } from "../../web/views/account.js";
 import { practiceOsBar } from "../../web/views/lesson.js";
 
 const mac = { platform: "MacIntel", userAgent: "Macintosh" };
@@ -66,7 +66,7 @@ test("the preferences card carries the control and saves through /api/prefs", as
     return { ok: true, status: 200, json: async () => saved, headers: { get: () => null } };
   };
   const saved = [];
-  const card = prefsCard({ game: false, practice_os: null, other_computer: false }, (p) => saved.push(p), undefined, "macos");
+  const card = prefsCard(prefsSaver({ game: false, practice_os: null, other_computer: false }, (p) => saved.push(p)), undefined, "macos");
   assert.match(card.textContent, /This app runs on macOS\./);
   const select = byId(card, "pref-os");
   select.value = "linux-pacman";

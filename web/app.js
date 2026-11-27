@@ -286,9 +286,6 @@ async function loadSummary() {
 // The ? menu (spec section 2b): one, kept across header redraws, so a
 // redraw while it is open leaves it open.
 let help = null;
-// The local app's way to its theme page, until its profiles page has a
-// Theme card (Plan 18 Task 8); never shown on the server.
-let localThemeLink = null;
 
 function renderHeader() {
   const nav = topNav(me);
@@ -299,24 +296,20 @@ function renderHeader() {
   // The learner's avatar (identity, so shown with the game layer off too),
   // or the generic icon when the summary couldn't load.
   const face = () => (summary && summary.avatar ? avatarImg(summary.avatar, { size: 28, cls: "header-avatar" }) : icon("user"));
-  // On the server the name opens the account page (an icon on phones);
+  // On the server the name opens the profile (an icon on phones);
   // Sign out lives there, not in the header (Plan 18, Open point 1).
-  if (learner && isServer() && me.id) end.push(h("a", { class: "learner account-link", href: "#/account", title: "Your account", "aria-label": `Your account: ${learner.name}` }, face(), h("span", { class: "account-name" }, learner.name)));
-  // In the local app the name opens the profiles page.
+  if (learner && isServer() && me.id) end.push(h("a", { class: "learner account-link", href: "#/account", title: "Your profile", "aria-label": `Your profile: ${learner.name}` }, face(), h("span", { class: "account-name" }, learner.name)));
+  // In the local app the name opens the profiles page, whose Theme card
+  // leads to the theme page.
   else if (learner) end.push(h("a", { class: "learner account-link", href: "#/profiles", title: "Profiles", "aria-label": `Profiles: ${learner.name}` }, face(), h("span", { class: "account-name" }, learner.name)));
   // The local app has no window to close: the page stops it (I2).
   if (local) end.push(quitButton(quitDeps));
-  if (local && !localThemeLink) {
-    localThemeLink = h("a", { href: "#/settings/theme", "data-nav": "theme" }, "Theme");
-    document.querySelector(".topbar nav").append(localThemeLink);
-  }
   // Each top link from the one rule (web/nav.js): Events and Admin for
   // anyone at least facilitator, Get the app on the server. The installed
   // app is the app, so it has no Get the app.
   for (const a of document.querySelectorAll(".topbar nav [data-nav]")) {
     const k = a.dataset.nav;
-    if (k === "theme") a.hidden = !local;
-    else a.hidden = !nav.links.includes(k) || (k === "get-app" && standalone());
+    a.hidden = !nav.links.includes(k) || (k === "get-app" && standalone());
   }
   document.body.classList.toggle("signed-out", isServer() && !me.id);
   document.body.classList.toggle("signed-in", isServer() && !!me.id);
@@ -827,7 +820,7 @@ async function route() {
       setNav(null);
       show(await authoringView({ section: params.get("s") }, ctx));
     } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && siteAdmin()) {
-      setNav("theme");
+      setNav(null);
       show(await settingsView({ name: params.get("name") }, ctx));
     } else {
       setNav(null);

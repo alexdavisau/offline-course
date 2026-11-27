@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { walk } from "./fake_dom.mjs";
 import { avatarImg, avatarPicker, avatarStrip, chosenAvatar, newAvatarLines, visibleAvatars } from "../../web/avatars.js";
-import { prefsCard } from "../../web/views/account.js";
+import { prefsCard, prefsSaver } from "../../web/views/account.js";
 import { levelCard } from "../../web/views/progress.js";
 import { renderPass } from "../../web/views/lesson.js";
 
@@ -105,7 +105,7 @@ test("the preferences card carries the picker and saves the choice", async () =>
     return { ok: true, status: 200, json: async () => saved, headers: { get: () => null } };
   };
   const saved = [];
-  const card = prefsCard({ game: null, avatar: null }, (p) => saved.push(p), undefined, null, { summary: { avatar: "terry", avatars: AVATARS }, game: true });
+  const card = prefsCard(prefsSaver({ game: null, avatar: null }, (p) => saved.push(p)), undefined, null, { summary: { avatar: "terry", avatars: AVATARS }, game: true });
   const ts = tiles(card);
   assert.equal(ts.length, 5);
   assert.equal(ts[0].attrs["aria-pressed"], "true");
@@ -121,7 +121,7 @@ test("the preferences card carries the picker and saves the choice", async () =>
 
 test("a refused choice says why and keeps the current one", async () => {
   globalThis.fetch = async () => ({ ok: false, status: 422, json: async () => ({ error: "Teacher Terry unlocks at level 3." }), headers: { get: () => null } });
-  const card = prefsCard({ avatar: null }, () => assert.fail("nothing saved"), undefined, null, { summary: { avatar: "terry", avatars: AVATARS }, game: true });
+  const card = prefsCard(prefsSaver({ avatar: null }, () => assert.fail("nothing saved")), undefined, null, { summary: { avatar: "terry", avatars: AVATARS }, game: true });
   const ts = tiles(card);
   ts[1].fire("click");
   await tick();
@@ -132,7 +132,7 @@ test("a refused choice says why and keeps the current one", async () => {
 });
 
 test("without the progress summary the card has no picker", () => {
-  const card = prefsCard({}, () => {});
+  const card = prefsCard(prefsSaver({}, () => {}));
   assert.equal(tiles(card).length, 0);
 });
 

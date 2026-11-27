@@ -53,8 +53,10 @@ test("no_view_links_to_manage", () => {
   files.push(["web/ui.js", fs.readFileSync(new URL("../../web/ui.js", import.meta.url), "utf8")]);
   for (const [path, src] of files) {
     assert.ok(!src.includes("#/manage"), `${path} still names #/manage`);
-    // settings.js keeps one: the local app's `base` default.
-    const rest = path === "web/views/settings.js" ? src.replace('base = "#/settings/theme"', "") : src;
+    // settings.js keeps one, the local app's `base` default, and
+    // profiles.js the local app's Theme card (spec section 6).
+    const local = { "web/views/settings.js": 'base = "#/settings/theme"', "web/views/profiles.js": 'href: "#/settings/theme"' }[path];
+    const rest = local ? src.replace(local, "") : src;
     assert.ok(!rest.includes("#/settings/theme"), `${path} still names #/settings/theme`);
   }
 });
