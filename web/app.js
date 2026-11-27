@@ -35,6 +35,7 @@ import { manageUpdatesView } from "./views/manage_updates.js";
 import { manageGroupsView } from "./views/manage_groups.js";
 import { insightsRoute } from "./views/manage_insights.js";
 import { splitHash } from "./links.js";
+import { atLeast, oldRoute } from "./nav.js";
 import { authoringView } from "./views/authoring.js";
 import { reminders } from "./views/reminders.js";
 import { avatarImg, chosenAvatar } from "./avatars.js";
@@ -294,19 +295,19 @@ function renderHeader() {
   if (isServer() && me.id) end.push(h("button", { type: "button", class: "outline signout", onclick: signOut, "aria-label": "Sign out", title: "Sign out" }, icon("sign-out"), h("span", { class: "signout-text" }, "Sign out")));
   // The local app has no window to close: the page stops it (I2).
   if (me && me.role === "local") end.push(quitButton(quitDeps));
-  // The configurator is admin only (always the case in the local app).
+  // The configurator: the local app, or a server admin.
   const themeLink = document.querySelector('[data-nav="theme"]');
-  if (themeLink) themeLink.hidden = !isAdmin();
-  // The facilitator console: server role, facilitator only.
+  if (themeLink) themeLink.hidden = !siteAdmin();
+  // The facilitator console: server role, at least facilitator.
   const eventsLink = document.querySelector('[data-nav="events"]');
-  if (eventsLink) eventsLink.hidden = !isFacilitator();
-  // Course management: server role, admin or facilitator (E25: the local
+  if (eventsLink) eventsLink.hidden = !atLeast(me, "facilitator");
+  // Course management: server role, at least facilitator (E25: the local
   // app's /api/me lists admin too, so the role alone isn't enough).
   // Get the app: server role, signed in.
   const getAppLink = document.querySelector('[data-nav="get-app"]');
   if (getAppLink) getAppLink.hidden = !(isServer() && me.id);
   const manageLink = document.querySelector('[data-nav="manage"]');
-  if (manageLink) manageLink.hidden = !canManage();
+  if (manageLink) manageLink.hidden = !atLeast(me, "facilitator");
   document.body.classList.toggle("signed-out", isServer() && !me.id);
   document.body.classList.toggle("signed-in", isServer() && !!me.id);
   headerEnd.replaceChildren(...end);
@@ -355,7 +356,7 @@ function showMemberChrome() {
   const on = memberChromeOn(location.hash);
   bar.update(on ? eventStatus : null, on ? eventProblem : null);
   const ev = liveEvent(eventStatus);
-  overlay.update(on ? eventStatus : null, ev && isFacilitator() ? `#/facilitator/e/${encodeURIComponent(ev.id)}` : null);
+  overlay.update(on ? eventStatus : null, ev && atLeast(me, "facilitator") ? `#/facilitator/e/${encodeURIComponent(ev.id)}` : null);
 }
 
 async function pollEvent() {
@@ -421,19 +422,9 @@ function isServer() {
   return !!me && me.role === "server";
 }
 
-/** Whether /api/me lists the admin role (the local app's one learner does). */
-function isAdmin() {
-  return !!me && Array.isArray(me.roles) && me.roles.includes("admin");
-}
-
-/** Whether the signed-in server user may manage courses (Plan 2e, E25). */
-function canManage() {
-  return isServer() && !!me.id && Array.isArray(me.roles) && (me.roles.includes("admin") || me.roles.includes("facilitator"));
-}
-
-/** Whether the signed-in server user may run events. */
-function isFacilitator() {
-  return isServer() && !!me.id && Array.isArray(me.roles) && me.roles.includes("facilitator");
+/** Whether this is the local app (its one learner runs the site) or a server admin. */
+function siteAdmin() {
+  return (!!me && me.role === "local") || atLeast(me, "admin");
 }
 
 async function loadMe() {
@@ -674,6 +665,14 @@ async function route() {
     }
     startPwa();
     if (!live()) return;
+    // An old link (spec section 7) moves to its new place, keeping its
+    // query and adding no history entry; the next route() shows it.
+    const asked = parseHash();
+    const moved = oldRoute(asked.parts, asked.params, me);
+    if (moved) {
+      location.replace(moved);
+      return;
+    }
     const first = parseHash().parts;
     // An invite or reset link opens whether or not someone is signed in here.
     if (isServer() && first[0] === "invite" && first.length === 2) {
@@ -729,7 +728,7 @@ async function route() {
     keepIdentity();
     // `onPrefs` and `rerender`: a setup lesson's "doing it on" control saves
     // a preference and, when the tool check's mode changes, draws the page again.
-    const ctx = { theme, prefs: () => prefs, onPrefs: prefsSaved, rerender: route, learner, summary, live, onLeave, refreshHeader, syncCourses, lastSync: () => lastSync, phoneStore: currentPhoneStore, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
+    const ctx = { theme, prefs: () => prefs, onPrefs: prefsSaved, rerender: route, learner, summary, live, onLeave, refreshHeader, syncCourses, lastSync: () => lastSync, phoneStore: currentPhoneStore, lostLearner, reloadTheme, admin: siteAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
 
     const { parts, params } = parseHash();
     // A member of a live event starts in it: the landing until the case
@@ -772,10 +771,10 @@ async function route() {
     } else if (parts[0] === "sync" && parts.length === 1 && !isServer()) {
       setNav(null);
       show(await pairView({}, ctx));
-    } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && isServer() && isAdmin()) {
+    } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && atLeast(me, "admin")) {
       setNav(null);
       show(await adminUsersView({}, ctx));
-    } else if (parts[0] === "facilitator" && isFacilitator()) {
+    } else if (parts[0] === "facilitator" && atLeast(me, "facilitator")) {
       setNav("events");
       const [, e, id, sub] = parts;
       if (parts.length === 1) show(await facilitatorEventsView({}, ctx));
@@ -793,7 +792,7 @@ async function route() {
       setNav(null);
       forgetEventLink(storage());
       show(await eventEntryView({ id: parts[1], team: parts[3] || null }, ctx));
-    } else if (parts[0] === "manage" && canManage()) {
+    } else if (parts[0] === "manage" && atLeast(me, "facilitator")) {
       setNav("manage");
       const [, sub, id] = parts;
       if (parts.length === 1) show(await manageCoursesView({}, ctx));
@@ -807,7 +806,7 @@ async function route() {
         show(r ? await r.view(r.params, ctx) : notFound());
       }
       else show(notFound());
-    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && isAdmin()) {
+    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && siteAdmin()) {
       setNav("theme");
       show(await settingsView({ name: params.get("name") }, ctx));
     } else {

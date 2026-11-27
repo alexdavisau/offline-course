@@ -490,25 +490,29 @@ async fn every_facilitator_route_admits_admin_without_facilitator() {
     }
 }
 
+/// The signed-in server role cases every role test covers (the local app
+/// and signed out are tested beside them).
+const ROLE_CASES: [(&str, &[UserRole]); 6] = [
+    ("learner", &[UserRole::Learner]),
+    ("facilitator only", &[UserRole::Facilitator]),
+    (
+        "facilitator and learner",
+        &[UserRole::Learner, UserRole::Facilitator],
+    ),
+    ("admin only", &[UserRole::Admin]),
+    ("admin and learner", &[UserRole::Learner, UserRole::Admin]),
+    (
+        "admin and facilitator",
+        &[UserRole::Admin, UserRole::Facilitator],
+    ),
+];
+
 /// Every signed-in role case has the learner functions, and so does the
 /// local app (role `local`, which reports admin).
 #[tokio::test]
 async fn every_role_case_has_the_learner_functions() {
     let s = Server::new();
-    let cases: [(&str, &[UserRole]); 6] = [
-        ("learner", &[UserRole::Learner]),
-        ("facilitator only", &[UserRole::Facilitator]),
-        (
-            "facilitator and learner",
-            &[UserRole::Learner, UserRole::Facilitator],
-        ),
-        ("admin only", &[UserRole::Admin]),
-        ("admin and learner", &[UserRole::Learner, UserRole::Admin]),
-        (
-            "admin and facilitator",
-            &[UserRole::Admin, UserRole::Facilitator],
-        ),
-    ];
+    let cases = ROLE_CASES;
     let reads = [
         "/api/modules",
         "/api/modules/events",
@@ -542,6 +546,76 @@ async fn every_role_case_has_the_learner_functions() {
     for path in reads.iter().filter(|p| **p != "/api/progress") {
         let (status, body) = send(&app, LOCAL, LOCAL_ORIGIN, &Method::GET, path, None, None).await;
         assert_eq!(status, StatusCode::OK, "local: GET {path} {body}");
+    }
+}
+
+/// One `ADMIN_TABS` row of `web/nav.js`: `[key, label, href, role, method, probe]`.
+struct AdminTab {
+    key: String,
+    role: UserRole,
+    method: Method,
+    probe: String,
+}
+
+/// The `ADMIN_TABS` rows of `web/nav.js`, one array literal per line.
+fn admin_tabs() -> Vec<AdminTab> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("web/nav.js");
+    let text = std::fs::read_to_string(path).unwrap();
+    let s = r#""([^"]*)""#;
+    let row = regex::Regex::new(&format!(
+        r#"(?m)^\s*\[{s}, {s}, {s}, {s}, {s}, {s}\],?\s*$"#
+    ))
+    .unwrap();
+    row.captures_iter(&text)
+        .map(|c| AdminTab {
+            key: c[1].to_string(),
+            role: match &c[4] {
+                "admin" => UserRole::Admin,
+                "facilitator" => UserRole::Facilitator,
+                other => panic!("{}: unknown role {other}", &c[1]),
+            },
+            method: c[5].parse().unwrap(),
+            probe: c[6].replace("{name}", THEME),
+        })
+        .collect()
+}
+
+/// Each Admin tab's probe (`web/nav.js` `ADMIN_TABS`) answers every role
+/// case the tab is shown to, and refuses every other signed-in case: the
+/// tabs follow the server's real role checks (spec section 1's anti-goal).
+#[tokio::test]
+async fn admin_tab_probes_match_roles() {
+    let tabs = admin_tabs();
+    assert_eq!(tabs.len(), 8, "ADMIN_TABS rows");
+    let s = Server::new();
+    for (i, (who, roles)) in ROLE_CASES.iter().enumerate() {
+        let u = s.user(&format!("tab{i}"), roles);
+        let cookie = s.cookie(&u);
+        for tab in &tabs {
+            let body = (tab.method == Method::PUT).then(|| json!({}));
+            let (status, answer) = send(
+                &s.app,
+                LAN,
+                LAN_ORIGIN,
+                &tab.method,
+                &tab.probe,
+                Some(&cookie),
+                body,
+            )
+            .await;
+            let what = format!(
+                "{who}: {} {} {} -> {status} {answer}",
+                tab.key, tab.method, tab.probe
+            );
+            if u.at_least(tab.role) {
+                assert!(
+                    status != StatusCode::UNAUTHORIZED && status != StatusCode::FORBIDDEN,
+                    "{what}"
+                );
+            } else {
+                assert_eq!(status, StatusCode::FORBIDDEN, "{what}");
+            }
+        }
     }
 }
 
