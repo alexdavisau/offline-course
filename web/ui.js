@@ -60,6 +60,15 @@ const ICONS = {
   "sign-out": () => [
     svg("path", { d: "M6 2.5H3.5v11H6M10 5l3 3-3 3M13 8H6.5", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }),
   ],
+  // The ? help menu (Phase 18): a question mark.
+  help: () => [
+    svg("path", { d: "M5.8 6.1a2.3 2.3 0 0 1 4.5.6c0 1.5-2.3 1.9-2.3 3.4", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+    svg("circle", { cx: 8, cy: 12.6, r: 1, fill: "currentColor" }),
+  ],
+  // A guide in the help menu: an open book.
+  book: () => [
+    svg("path", { d: "M8 4.2C6.6 3 4.7 2.6 2 2.7v9.6c2.7-.1 4.6.3 6 1.5 1.4-1.2 3.3-1.6 6-1.5V2.7c-2.7-.1-4.6.3-6 1.5zM8 4.2v9.6", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linejoin": "round" }),
+  ],
   // The account: a head and shoulders.
   user: () => [
     svg("circle", { cx: 8, cy: 5.5, r: 2.8, fill: "none", stroke: "currentColor", "stroke-width": 1.6 }),
@@ -279,6 +288,47 @@ export const WHEN_FIELDS = { day: "numeric", month: "short", year: "numeric", ho
 /** A Unix time in seconds as the viewer's local date and time. */
 export function when(secs, opts = {}) {
   return secs == null ? "never" : formatDate(secs * 1000, WHEN_FIELDS, opts);
+}
+
+/**
+ * The header's ? menu (Phase 18, spec section 2b): a button named Help and
+ * a menu of links, `items` as [text, href]. It opens on a click, Enter or
+ * Space, with focus on the first item. Escape or choosing an item closes it
+ * and puts focus back on the button; a press anywhere outside closes it.
+ */
+export function helpMenu({ items = [["Authoring", "#/help/authoring"]] } = {}) {
+  const button = h("button", { type: "button", title: "Help", "aria-label": "Help", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("help", 20));
+  const links = items.map(([text, href]) => h("a", { role: "menuitem", href, onclick: () => close(true) }, icon("book"), text));
+  const list = h("ul", { class: "help-pop", role: "menu" }, ...links.map((a) => h("li", { role: "none" }, a)));
+  list.hidden = true;
+  const wrap = h("div", { class: "help-menu" }, button, list);
+  const outside = (ev) => {
+    if (!wrap.contains(ev.target)) close(false);
+  };
+  function open() {
+    button.setAttribute("aria-expanded", "true");
+    list.hidden = false;
+    document.addEventListener("pointerdown", outside, true);
+    if (links[0]) links[0].focus();
+  }
+  function close(refocus) {
+    button.setAttribute("aria-expanded", "false");
+    list.hidden = true;
+    document.removeEventListener("pointerdown", outside, true);
+    if (refocus) button.focus();
+  }
+  const isOpen = () => button.getAttribute("aria-expanded") === "true";
+  button.addEventListener("click", () => (isOpen() ? close(false) : open()));
+  button.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    // Handled here, so the button's own click doesn't toggle it shut again.
+    ev.preventDefault();
+    open();
+  });
+  wrap.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && isOpen()) close(true);
+  });
+  return wrap;
 }
 
 /** The course management screens' section links (Plan 2e). */

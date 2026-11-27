@@ -63,7 +63,7 @@ export function authoringSection(text) {
   return null;
 }
 
-export const authoringHref = (section) => `#/manage/authoring?s=${enc(section)}`;
+export const authoringHref = (section) => `#/help/authoring?s=${enc(section)}`;
 
 /** The diagnostics as a list per file, each linked to its section. */
 export function diagnosticsList(list) {
@@ -360,7 +360,7 @@ export async function manageCoursesView(_params, ctx) {
     h("div", { class: "field" }, h("label", { for: "course-zip" }, "Course package (.zip)"), file),
     h("label", { class: "switch", for: "validate-only" }, dry, h("span", {}, "Validate only (install nothing)")),
     editor.el,
-    h("div", { class: "card-actions" }, go, h("a", { class: "button", href: "#/manage/authoring" }, "How to write a course")),
+    h("div", { class: "card-actions" }, go, h("a", { class: "button", href: "#/help/authoring" }, "How to write a course")),
     result,
   );
 

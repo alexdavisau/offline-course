@@ -47,3 +47,19 @@ test("at 480 px and under the header wraps rather than overflowing", () => {
   // It comes after the 800px block's `flex-wrap: nowrap`, so it wins.
   assert.ok(css.indexOf(".topbar { flex-wrap: wrap; }") > css.indexOf("flex-wrap: nowrap; }"));
 });
+
+test("admin_and_help_are_icons_at_430", () => {
+  const narrow = mediaWith(430, ".admin-text");
+  assert.ok(narrow, "a 430px block for the Admin link");
+  assert.match(narrow, /\.admin-text \{ display: none; \}/);
+  assert.match(narrow, /\.admin-link \.admin-icon \{ display: block; \}/);
+  // Wide, the Admin link is its text.
+  assert.match(css, /^\.admin-link \.admin-icon \{ display: none; \}/m);
+  // The ? button stays a 44px target on phones.
+  assert.match(narrow, /\.help-menu > button \{ width: 44px; min-width: 44px; height: 44px; min-height: 44px; \}/);
+  // Staff's extra links win the room: the streak and XP chip goes.
+  assert.match(narrow, /\.topbar:has\(\.admin-link:not\(\[hidden\]\)\) \.compact-chip \{ display: none !important; \}/);
+  // The Manage link and the header Sign out are gone.
+  assert.doesNotMatch(css, /\.manage-link|\.manage-text/);
+  assert.doesNotMatch(css, /\.topbar-end:has\(\.account-link\) \.signout/);
+});

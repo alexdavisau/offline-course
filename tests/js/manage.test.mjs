@@ -2,7 +2,8 @@
 // The course management and learner screens' pure rules (Plan 2e Task 10).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDiagnostic, groupDiagnostics, authoringSection, outcomeText, packageLine, backoffMs, transient, sourceText, EMPTY_LIBRARY } from "../../web/views/manage_courses.js";
+import fs from "node:fs";
+import { parseDiagnostic, groupDiagnostics, authoringSection, authoringHref, outcomeText, packageLine, backoffMs, transient, sourceText, EMPTY_LIBRARY } from "../../web/views/manage_courses.js";
 import { visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText, coursePageParts, bundledText } from "../../web/views/manage_course.js";
 import { dueLabel, daysUntil, localToday, reminderItems, isFinished, DUE_SOON_DAYS, missingText, STATUS_LABELS, reminders, DISMISSED_KEY } from "../../web/views/reminders.js";
 import { updateAllPlan, applyBody, waitForCheck, STANDING_LINE } from "../../web/views/manage_updates.js";
@@ -474,4 +475,11 @@ test("offline_saved_notice_and_purge", async () => {
   assert.equal(calls.purged.length, 2);
   assert.equal(calls.done, 2);
   assert.deepEqual(offlineSavedNotices([], d), []);
+});
+
+test("diagnostics and the import card link to the help page", () => {
+  assert.equal(authoringHref("14.2"), "#/help/authoring?s=14.2");
+  const src = fs.readFileSync(new URL("../../web/views/manage_courses.js", import.meta.url), "utf8");
+  assert.ok(!src.includes("#/manage/authoring"));
+  assert.match(src, /href: "#\/help\/authoring" \}, "How to write a course"/);
 });

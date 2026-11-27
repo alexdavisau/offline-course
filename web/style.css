@@ -1644,13 +1644,9 @@ select:focus-visible { border-color: var(--accent); }
   /* Phones: the account link is its icon (labelled for screen readers). */
   .learner.account-link { display: inline-flex; justify-content: center; width: 36px; flex: none; padding: 0; }
   .account-name { display: none; }
-  /* With the account icon there, sign-out lives on the account page. */
-  .topbar-end:has(.account-link) .signout { display: none; }
-  /* The local app's Quit has nowhere else to live: it stays, as its icon. */
-  .topbar-end:has(.account-link) .signout.quit { display: inline-flex; }
   .topbar-end { flex-wrap: nowrap; gap: 6px; }
   .topbar nav a { white-space: nowrap; }
-  /* Phones: the sign-out button is its icon (labelled for screen readers). */
+  /* Phones: the local app's Quit button is its icon (labelled for screen readers). */
   .signout { padding: 0; width: 36px; height: 36px; justify-content: center; flex: none; }
   .signout-text { display: none; }
   .game-on .compact-chip { display: inline-flex; }
@@ -1738,9 +1734,9 @@ select:focus-visible { border-color: var(--accent); }
 }
 .practice-os-bar > .meta:empty { display: none; }
 
-/* The narrowest phones (390 px) with a sign-out button: tighten the header row. */
-/* Signed in on the server, and always in the local app (whose header also
-   carries the Theme link), the header needs every pixel on a phone. */
+/* The narrowest phones (390 px): signed in on the server, and always in
+   the local app (whose header also carries ? and Quit), the header needs
+   every pixel. */
 @media (max-width: 430px) {
   .signed-in .topbar nav a, body:not(.signed-in):not(.signed-out) .topbar nav a { padding: 0 5px; }
   .signed-in .compact-chip, body:not(.signed-in):not(.signed-out) .compact-chip { padding: 4px 7px; gap: 6px; }
@@ -2149,19 +2145,33 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
   .work .status, .work .goals, .work .pass-moment { scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 
+/* ---------- the header's Admin link and ? menu (Phase 18) ---------- */
+.admin-link .admin-icon { display: none; }
+.help-menu { position: relative; flex: none; }
+.help-menu > button { display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 999px; background: transparent; border: 1px solid var(--line); color: var(--muted); }
+.help-menu > button:hover { color: var(--text); border-color: var(--muted); }
+.help-menu > button[aria-expanded="true"] { color: var(--text); background: var(--raised); border-color: var(--muted); }
+.help-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 6; min-width: 13rem; margin: 0; padding: 6px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 14px 32px -14px color-mix(in srgb, var(--text) 50%, transparent); }
+.help-pop a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: var(--r-sm); color: var(--text); text-decoration: none; font-size: 15px; font-weight: 500; }
+.help-pop a:hover, .help-pop a:focus-visible { background: var(--raised); }
+.help-pop .icon { color: var(--muted); }
+/* Narrow phones: Admin is its icon (labelled), as Events is, the sides
+   come in, and staff's extra links win the room: their streak and XP chip
+   goes (the progress page still has both). A row that still doesn't fit
+   wraps its end onto a second line (the 480 px rule). */
+@media (max-width: 430px) {
+  .admin-link .admin-icon { display: block; }
+  .admin-text { display: none; }
+  .help-menu > button { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+  .help-pop { right: -4px; }
+  .topbar:has(.admin-link:not([hidden])) { padding-left: 8px; padding-right: 8px; }
+  .topbar:has(.admin-link:not([hidden])) nav a { padding: 0 4px; }
+  .topbar:has(.admin-link:not([hidden])) .compact-chip { display: none !important; }
+}
+
 /* ---------- course management (Plan 2e Task 10) ----------
    Phone first: one column of cards; a tablet gets two where they fit, and
    the authoring reference a side column for its contents. */
-.manage-link .manage-icon { display: none; }
-@media (max-width: 430px) {
-  .manage-link .manage-icon { display: block; }
-  .manage-text { display: none; }
-  .topbar:has(.manage-link:not([hidden])) { padding-left: 8px; padding-right: 8px; }
-  .topbar:has(.manage-link:not([hidden])) nav a { padding: 0 4px; }
-  /* A manager's extra links win the room: their streak and XP chip goes
-     (the progress page still has both). */
-  .topbar:has(.manage-link:not([hidden])) .compact-chip { display: none !important; }
-}
 .sub-nav { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; }
 .sub-nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--muted); text-decoration: none; }
 .sub-nav a:hover { color: var(--text); }
@@ -2256,6 +2266,10 @@ dialog.confirm-sheet { top: 0; bottom: auto; left: 0; right: 0; width: 100%; pad
 @media (max-width: 800px) { .reminder-slot { padding: 0 16px; } }
 
 /* The schema reference: contents folded away on a phone, beside the text on a tablet. */
+/* The help page is no longer a manage page: it keeps that page's guard
+   against wide code pushing a phone page sideways. */
+.authoring-page { min-width: 0; width: 100%; }
+.authoring-page > * { min-width: 0; max-width: 100%; }
 .authoring-layout { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .authoring-toc { border: 1px solid var(--line); border-radius: var(--r-md); padding: 0 12px; background: var(--surface); }
 .authoring-toc ol { list-style: none; margin: 0 0 8px; padding: 0; font-size: 14px; }

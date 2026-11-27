@@ -298,10 +298,8 @@ export const offlineSaved = () => request("GET", "/api/manage/courses/offline-sa
 export const purgeOfflineSaved = (id, version) => request("POST", `/api/manage/courses/offline-saved/${seg(id)}/${seg(version)}/purge`);
 // {mode: "all"} or {mode: "only"|"except", targets: [{user}|{group}]}.
 export const setVisibility = (id, rule) => request("PUT", `${coursePath(id)}/visibility`, rule);
-export const starterZipUrl = "/api/manage/starter.zip";
-// The authoring reference: {html, toc: [{id, title, level}]}.
-export const authoring = () => request("GET", "/api/manage/authoring");
-// The same guide and starter for every signed-in person (and the local app).
+// The authoring reference, {html, toc: [{id, title, level}]}, and its
+// starter module: for every signed-in person (and the local app).
 export const helpStarterZipUrl = "/api/help/starter.zip";
 export const helpAuthoring = () => request("GET", "/api/help/authoring");
 

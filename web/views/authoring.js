@@ -1,4 +1,5 @@
-// The schema reference (#/manage/authoring, Plan 2e Task 9): AUTHORING.md
+// The schema reference (#/help/authoring, Plan 2e Task 9; in the ? menu
+// for everyone since Phase 18, spec section 8): AUTHORING.md
 // as the server renders it, with its contents as a collapsible list on a
 // phone and a side column on a tablet, and a Download starter module
 // button. The app routes on `#`, so the reference's own `#id` links are
@@ -6,7 +7,8 @@
 // `?s=` opens at a section, by its id or its number ("2", "14.2").
 
 import * as api from "../api.js";
-import { h, manageNav } from "../ui.js";
+import { h } from "../ui.js";
+import { atLeast } from "../nav.js";
 
 /** The toc entry `s` names: a heading id, or a section number. */
 export function findSection(toc, s) {
@@ -23,7 +25,7 @@ export function referenceLink(href) {
 }
 
 export async function authoringView({ section }, ctx) {
-  const doc = await api.authoring();
+  const doc = await api.helpAuthoring();
   const body = h("article", { class: "lesson-body authoring-body" });
   // The reference is built into the server from docs/AUTHORING.md and
   // rendered as lessons are (raw HTML kept as text, safe link schemes
@@ -76,10 +78,18 @@ export async function authoringView({ section }, ctx) {
   if (start) setTimeout(() => ctx.live() && go(start.id), 0);
   return h(
     "section",
-    { class: "page manage-page authoring-page" },
-    manageNav("authoring"),
-    h("div", { class: "page-head" }, h("h1", {}, "Writing a course"), h("a", { class: "button primary", href: api.starterZipUrl, download: "example-course.zip" }, "Download starter module")),
-    h("p", { class: "meta" }, "The reference every imported course is checked against. Start from the starter module, then import it under Courses."),
+    { class: "page authoring-page" },
+    h("div", { class: "page-head" }, h("h1", {}, "Writing a course"), h("a", { class: "button primary", href: api.helpStarterZipUrl, download: "example-course.zip" }, "Download starter module")),
+    h("p", { class: "meta" }, ...introLine(ctx.me)),
     h("div", { class: "authoring-layout" }, toc, body),
   );
+}
+
+/** The line under the heading: staff import courses themselves; on the
+ * server anyone else hands theirs to an admin (section 16). The local app
+ * has no admin to hand one to. */
+function introLine(me) {
+  if (atLeast(me, "facilitator")) return ["The reference every imported course is checked against. Start from the starter module, then import it under Admin, Courses."];
+  if (me && me.role === "local") return ["The reference every course is checked against. Start from the starter module."];
+  return ["Start from the starter module. To add your course to the library, hand it to an admin: see ", h("a", { href: "#/help/authoring?s=16" }, "section 16"), "."];
 }
