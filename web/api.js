@@ -261,9 +261,9 @@ export const facilitatorLeaderboard = (id) => request("GET", `${eventPath(id)}/l
 export const award = (id, team, points, label) => request("POST", `${eventPath(id)}/awards`, { team, points, label });
 // Cancels the award at that log `seq` (once; 409 after the close).
 export const voidAward = (id, award) => request("POST", `${eventPath(id)}/awards/${seg(String(award))}/void`);
-// Enabled learners whose username or display name contains `q`; for a
-// test event (`event`), facilitators too.
-export const findUsers = (q, event) => request("GET", `/api/facilitator/users?q=${seg(q)}${event ? `&event=${seg(event)}` : ""}`);
+// Enabled accounts with a role (roles are additive) whose username or
+// display name contains `q`.
+export const findUsers = (q) => request("GET", `/api/facilitator/users?q=${seg(q)}`);
 // {user_ids?, usernames?, team?}: {added, refused: [{username, reason}], already}.
 export const addMembers = (id, body) => request("POST", `${eventPath(id)}/members`, body);
 // `team` is a table's id, or null to unseat.

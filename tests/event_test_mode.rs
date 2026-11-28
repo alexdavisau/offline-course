@@ -353,6 +353,34 @@ async fn facilitator_may_play_in_a_real_event() {
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
+/// Every role may play, so a test event becomes a real one unless someone
+/// on its roster has since lost every role: 409 naming them.
+#[tokio::test]
+async fn going_real_names_members_who_lost_their_roles() {
+    let s = Server::new();
+    let cole = s.user_with("cole", &[UserRole::Facilitator]);
+    let test = event(&s, 1, true).await;
+    let path = format!("/api/facilitator/events/{}/members", test.id);
+    let (status, r) = s
+        .fac(Method::POST, &path, Some(json!({"user_ids": [cole.id]})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    s.server().accounts.set_roles(&cole.id, &[]).unwrap();
+    let path = format!("/api/facilitator/events/{}", test.id);
+    let (status, body) = s
+        .fac(
+            Method::PATCH,
+            &path,
+            Some(json!({"settings": {"test": false}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"], "cole no longer have a role; remove them first",
+        "{body}"
+    );
+}
+
 fn count(conn: &Connection, sql: &str, id: &str) -> i64 {
     conn.query_row(sql, [id], |r| r.get(0)).unwrap()
 }

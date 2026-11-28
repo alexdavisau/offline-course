@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { walk, FakeEl } from "./fake_dom.mjs";
 import { appName, showAppName, themePicker } from "../../web/theme_choice.js";
 import { prefsCard, prefsSaver, themeCard } from "../../web/views/account.js";
-import { previewBrand, themeTags, themeAccessBody, availabilityCard, settingsView, UNREADABLE_RULE } from "../../web/views/settings.js";
+import { previewBrand, themeTags, themeAccessBody, availabilityCard, settingsView, UNREADABLE_RULE, UNREADABLE_LIST_HINT } from "../../web/views/settings.js";
 
 const find = (el, pred) => walk(el).find((n) => n.tag && pred(n));
 const all = (el, pred) => walk(el).filter((n) => n.tag && pred(n));
@@ -254,7 +254,7 @@ test("unreadable_rule_warns_and_is_not_sent_untouched", async () => {
   assert.equal(warning.textContent, UNREADABLE_RULE);
   const order = walk(c);
   assert.ok(order.indexOf(warning) < order.findIndex((n) => n.className && n.className.includes("visibility-editor")), "the warning sits above the editor");
-  assert.equal(find(c, (n) => n.className.includes("vis-summary")).textContent, "Everyone can use this theme.");
+  assert.equal(find(c, (n) => n.className.includes("vis-summary")).textContent, UNREADABLE_LIST_HINT);
   enabledBox(c).checked = true;
   enabledBox(c).fire("change");
   assert.equal(saveButton(c).disabled, false);
@@ -266,6 +266,34 @@ test("unreadable_rule_warns_and_is_not_sent_untouched", async () => {
   assert.deepEqual(sent[0].body, { approved: true });
   // Still unreadable after the save: the warning stays.
   assert.equal(warning.hidden, false);
+});
+
+test("unreadable_rule_summary_never_says_everyone_untouched", async () => {
+  assert.equal(UNREADABLE_LIST_HINT, "Add people or groups, or leave the list empty for everyone.");
+  const sent = stubAccess((b) => ({ name: "brand", approved: b.approved, visibility: null, default: false }));
+  const c = await card({ approved: true, visibility: null });
+  const summary = () => find(c, (n) => n.className.includes("vis-summary")).textContent;
+  // Under the warning, the empty list doesn't claim everyone.
+  assert.equal(summary(), UNREADABLE_LIST_HINT);
+  assert.doesNotMatch(c.textContent, /Everyone can use this theme\./);
+  // Unticking Enabled leaves the list untouched, so the hint stays.
+  enabledBox(c).checked = false;
+  enabledBox(c).fire("change");
+  assert.equal(summary(), UNREADABLE_LIST_HINT);
+  // A save that leaves the rule unreadable keeps it too.
+  saveButton(c).fire("click");
+  await settle();
+  assert.deepEqual(sent[0].body, { approved: false });
+  assert.equal(summary(), UNREADABLE_LIST_HINT);
+  // Touching the list shows what it now means.
+  const select = find(c, (n) => n.tag === "select");
+  select.value = "g1";
+  find(c, (n) => n.tag === "button" && n.textContent === "Add group").fire("click");
+  assert.equal(summary(), "Only the group Sydney cohort can use this theme (and admins and facilitators).");
+  const remove = find(c, (n) => n.tag === "button" && n.textContent === "Remove");
+  remove.fire("click");
+  assert.equal(summary(), "Everyone can use this theme.");
+  delete globalThis.fetch;
 });
 
 test("default_theme_controls_fixed", async () => {

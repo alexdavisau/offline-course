@@ -760,7 +760,7 @@ impl EventStore {
 
     /// A test event becomes a real one (`settings` turns `test` off) only
     /// when everyone on its roster could play a real one: 409 naming the
-    /// facilitators added while it was a test (Plan 2d.1).
+    /// accounts whose roles were all removed after they were seated.
     fn check_real_roster(
         &self,
         tx: &Transaction<'_>,
@@ -775,8 +775,7 @@ impl EventStore {
             return Ok(());
         }
         Err(EventError::Conflict(format!(
-            "Only a test event takes accounts without a role; remove {} first, \
-             or keep it a test event",
+            "{} no longer have a role; remove them first",
             names.join(", ")
         )))
     }

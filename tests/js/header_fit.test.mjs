@@ -44,6 +44,9 @@ test("at 480 px and under the header wraps rather than overflowing", () => {
   assert.ok(phone, "a 480px block for the header");
   assert.match(phone, /\.topbar \{ flex-wrap: wrap; \}/);
   assert.match(phone, /\.topbar-end \{ flex: none; \}/);
+  // The local app's Quit icon is a 44px target, and wins over the 800px block's 36px.
+  assert.match(phone, /\.signout\.quit \{ width: 44px; height: 44px; \}/);
+  assert.ok(css.indexOf(".signout.quit { width: 44px; height: 44px; }") > css.indexOf(".signout { padding: 0; width: 36px; height: 36px;"));
   // It comes after the 800px block's `flex-wrap: nowrap`, so it wins.
   assert.ok(css.indexOf(".topbar { flex-wrap: wrap; }") > css.indexOf("flex-wrap: nowrap; }"));
 });

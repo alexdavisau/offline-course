@@ -143,6 +143,8 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
   return {
     el,
     value,
+    // The summary line, which the next change redraws.
+    summary,
     reset: (r) => {
       state = listOnly ? listState(r) : visState(r);
       for (const l of radios) {

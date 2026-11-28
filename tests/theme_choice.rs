@@ -411,7 +411,7 @@ async fn the_default_cant_be_restricted_or_unapproved() {
     let env = Env::new();
     for body in [
         json!({"approved": false}),
-        json!({"visibility": {"mode": "only", "targets": []}}),
+        json!({"visibility": {"mode": "only", "targets": [{"user": env.kim.id}]}}),
         json!({"visibility": {"mode": "except", "targets": [{"user": env.kim.id}]}}),
     ] {
         let (status, v) = env.set_access(&env.ada, "arcade", body.clone()).await;
@@ -884,6 +884,35 @@ async fn theme_only_empty_saves_as_all() {
         .eligible(Some(&env.kim))
         .await
         .contains(&"brand".to_string()));
+}
+
+/// For a theme `Only([])` means everyone, so sent for the default it is
+/// saved as `All` (200), not refused as a restriction; a real list or an
+/// Except rule still is (409).
+#[tokio::test]
+async fn default_theme_only_empty_is_everyone() {
+    let env = Env::new();
+    let (status, v) = env
+        .set_access(
+            &env.ada,
+            "arcade",
+            json!({"visibility": {"mode": "only", "targets": []}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["visibility"]["mode"], "all", "{v}");
+    assert_eq!(stored_rule(&env, "arcade"), r#"{"mode":"all"}"#);
+    for body in [
+        json!({"visibility": {"mode": "only", "targets": [{"user": env.kim.id}]}}),
+        json!({"visibility": {"mode": "except", "targets": [{"user": env.kim.id}]}}),
+    ] {
+        let (status, v) = env.set_access(&env.ada, "arcade", body.clone()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}: {v}");
+    }
+    assert_eq!(
+        env.listed("arcade").await["access"],
+        json!({"approved": true, "visibility": {"mode": "all"}, "default": true})
+    );
 }
 
 #[tokio::test]

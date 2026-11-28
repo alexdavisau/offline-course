@@ -180,6 +180,43 @@ test("one theme says so, and keeps the unavailable note", () => {
   assert.equal(find(gone, (n) => n.className.includes("theme-unavailable")).hidden, false);
 });
 
+test("only_one_theme_line_needs_exactly_one", () => {
+  const line = /Only one theme is available to you\./;
+  assert.match(themeCard({ theme: apiTheme(["studio"]), saver: prefsSaver({}, () => {}) }).textContent, line);
+  // /api/theme failed, or names none: the card knows of no theme, so it says nothing about how many.
+  assert.doesNotMatch(themeCard({ theme: null, saver: prefsSaver({}, () => {}) }).textContent, line);
+  assert.doesNotMatch(themeCard({ theme: { eligible: [] }, saver: prefsSaver({}, () => {}) }).textContent, line);
+  assert.doesNotMatch(themeCard({ theme: apiTheme(["studio", "brand"]), saver: prefsSaver({}, () => {}) }).textContent, line);
+});
+
+test("not_saved_clears_when_a_later_save_keeps_it", async () => {
+  const puts = stubPrefs();
+  const saver = prefsSaver({}, () => {});
+  const tc = themeCard({ theme: apiTheme(["studio", "brand"]), saver });
+  const pc = prefsCard(saver, undefined, null, null);
+  // The card's own line is its last status (the picker has one of its own).
+  const status = (card) => all(card, (n) => n.attrs.role === "status").at(-1).textContent;
+  const brand = find(tc, (n) => n.tag === "input" && n.attrs.value === "brand");
+  brand.checked = true;
+  brand.fire("change");
+  const motion = find(pc, (n) => n.attrs.id === "pref-motion");
+  motion.checked = true;
+  motion.fire("change");
+  // The theme's save fails first: its card says so.
+  puts[0].fail();
+  await settle();
+  assert.match(status(tc), /^Not saved: Nope\./);
+  // The later save carried the theme and is kept: both cards match the server, and say Saved.
+  puts[1].ok();
+  await settle();
+  delete globalThis.fetch;
+  assert.equal(puts[1].body.theme, "brand");
+  assert.equal(saver.current().theme, "brand");
+  assert.equal(brand.checked, true);
+  assert.equal(status(tc), "Saved");
+  assert.equal(status(pc), "Saved");
+});
+
 test("local_profiles_has_theme_card", async () => {
   globalThis.fetch = async () => answer([]);
   const ctx = { me: { os: null }, summary: null, theme: { game: false }, learner: { name: "Alex" } };

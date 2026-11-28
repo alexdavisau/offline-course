@@ -164,7 +164,7 @@ export async function facilitatorRosterView({ id }, ctx) {
     const q = search.value.trim();
     if (!q) return results.replaceChildren();
     try {
-      const found = await api.findUsers(q, id);
+      const found = await api.findUsers(q);
       if (mine !== searchSeq || !ctx.live()) return;
       const onList = new Set(event.roster.map((m) => m.user_id));
       results.replaceChildren(

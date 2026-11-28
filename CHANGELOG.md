@@ -450,8 +450,9 @@ Phase 18: the Admin header, the profile and the help menu.
   | `#/settings/theme?name=X` | `#/admin/themes?name=X` (server only; the local app keeps its theme page) |
 
   An old link beyond the person's role lands on "Page not found" and makes no request the server refuses. The course diagnostics' `authoringHref` links point to `#/help/authoring?s=N`.
-- **An empty theme list means everyone.** A theme stored with an empty "only" list used to mean nobody; it now reads, and is written, as everyone. See `deploy/README.md` before deploying: list such themes first.
+- **An empty theme list means everyone.** A theme stored with an empty "only" list used to mean nobody; it now reads, and is written, as everyone. See `deploy/README.md` before deploying: list such themes first. After the deploy, reload any admin tab left open across it: the 0.16.0 page calls an empty "Only…" list nobody, and saving it now stores everyone (untick **Enabled** to keep a theme from everyone).
 - **Sign out has moved** from the header to the profile page.
+- **Staff at real event tables can see that event's console.** A facilitator or admin seated at a real event can open its console, so they can see the board before the reveal and award points to tables, their own included.
 
 ### Kept for a later cleanup
 

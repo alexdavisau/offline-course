@@ -65,7 +65,7 @@ pub struct ModuleEvent {
 
 /// Whether `user` may be on `event`'s roster: anyone with a role (roles
 /// are additive, so staff may sit at a real event's tables too).
-pub fn may_play(user: &User, _event: &Event) -> bool {
+pub fn may_play(user: &User) -> bool {
     user.at_least(UserRole::Learner)
 }
 
@@ -116,7 +116,7 @@ impl EventStore {
                     Some(u) if u.disabled => {
                         invalid.push(format!("The account {} is disabled", u.username));
                     }
-                    Some(u) if !may_play(&u, &ev) => invalid.push(format!(
+                    Some(u) if !may_play(&u) => invalid.push(format!(
                         "The account {} has no role, so can't play in an event",
                         u.username
                     )),

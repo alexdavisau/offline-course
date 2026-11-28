@@ -822,9 +822,9 @@ const MAX_PICKED: usize = 50;
 /// The most names one add request may carry.
 const MAX_ADDED: usize = 200;
 
-/// `GET /api/facilitator/users?q=`: up to 50 enabled
-/// accounts that can play (any role: roles are additive) whose username or display name contains
-/// `q` (any case), by username: `{id, username, display_name,
+/// `GET /api/facilitator/users?q=`: up to 50 enabled accounts that can
+/// play (any role: roles are additive) whose username or display name
+/// contains `q` (any case), by username: `{id, username, display_name,
 /// live_event?}`. Nothing else about a user: no roles, no password or
 /// session data.
 async fn find_users(

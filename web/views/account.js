@@ -96,9 +96,18 @@ export function prefsSaver(prefs, onSaved = () => {}) {
 }
 
 /** A card's "Saving…", "Saved" or "Not saved" line around `saver.save`;
- * `undo` puts the card's controls back after a refusal. */
+ * `undo` puts the card's controls back after a refusal. After a refusal,
+ * the next save the server keeps (from either card) puts the controls in
+ * line with it, so the line goes back to "Saved". */
 function saveWith(saver, status, undo) {
+  let failed = false;
+  saver.onChange(() => {
+    if (!failed) return;
+    failed = false;
+    status.textContent = "Saved";
+  });
   return async (change) => {
+    failed = false;
     status.textContent = "Saving…";
     try {
       await saver.save(change);
@@ -106,6 +115,7 @@ function saveWith(saver, status, undo) {
     } catch (e) {
       undo(saver.current());
       status.textContent = `Not saved: ${e.message}`;
+      failed = true;
     }
   };
 }
@@ -124,7 +134,7 @@ export function themeCard({ theme, saver }) {
     "section",
     { class: "account-card" },
     h("h2", {}, "Theme"),
-    count < 2 ? h("p", { class: "meta" }, "Only one theme is available to you.") : null,
+    count === 1 ? h("p", { class: "meta" }, "Only one theme is available to you.") : null,
     picker ? picker.el : null,
     status,
   );

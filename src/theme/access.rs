@@ -313,12 +313,12 @@ impl ThemeAccessStore {
         by: &str,
         now: i64,
     ) -> Result<Access, AccessError> {
+        // Normalised first, so `Only([])` (everyone, for a theme) is never
+        // read as a restriction of the default.
+        let visibility = change.visibility.clone().map(theme_rule);
         if is_default {
             let restricts = change.approved == Some(false)
-                || change
-                    .visibility
-                    .as_ref()
-                    .is_some_and(|v| *v != Visibility::ALL);
+                || visibility.as_ref().is_some_and(|v| *v != Visibility::ALL);
             if restricts {
                 return Err(AccessError::Default(format!(
                     "{name} is the default theme, so it stays approved for everyone: make another theme the default first"
@@ -327,7 +327,7 @@ impl ThemeAccessStore {
         }
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(rule) = &change.visibility {
+        if let Some(rule) = &visibility {
             require_live_groups(&tx, rule.targets())?;
         }
         let rows = rows_in(&tx)?;
@@ -338,8 +338,8 @@ impl ThemeAccessStore {
         if let Some(a) = change.approved {
             now_access.approved = a;
         }
-        if let Some(v) = &change.visibility {
-            now_access.visibility = Some(theme_rule(v.clone()));
+        if let Some(v) = visibility {
+            now_access.visibility = Some(v);
         }
         // A rule this version can't read stays as stored until replaced.
         let rule_json = match &now_access.visibility {

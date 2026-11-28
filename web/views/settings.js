@@ -1,10 +1,10 @@
 // Theme configurator (the server's Admin, Themes tab; the local app's
 // theme page): pick, duplicate, edit, preview, save, export and import
 // themes. Built-ins are read-only. On the server (Phase 15) it is also
-// where the admin approves each theme and sets who may use it (the course
-// visibility editor), and makes one the default. The default is always
-// approved for everyone; new, duplicated and imported themes start
-// unapproved.
+// where the admin ticks each theme Enabled and sets who can use it (the
+// course visibility editor's list), and makes one the default. The
+// default is always enabled for everyone; new, duplicated and imported
+// themes start not enabled.
 // The form is the model: every edit regenerates the TOML here and asks the
 // server to preview it. The preview's CSS variables go on the preview panel
 // only (style.setProperty), never into a <style> element.
@@ -307,6 +307,8 @@ export function appNameCard(ctx) {
 /** Shown over the editor when a theme's stored rule can't be read by this
  * version (`visibility: null`): it admits no learner until replaced. */
 export const UNREADABLE_RULE = "This rule can't be read by this version; choose who may use it.";
+/** The list's summary under that warning, until the list is touched. */
+export const UNREADABLE_LIST_HINT = "Add people or groups, or leave the list empty for everyone.";
 
 const readableRule = (r) => !!r && (r.mode === "all" || r.mode === "only");
 
@@ -375,6 +377,13 @@ export async function availabilityCard(name, detail, say, ctx) {
       },
     });
     who.replaceChildren(editor.el);
+    unreadableHint();
+  };
+  // An unreadable stored rule starts the list empty, whose summary would say
+  // everyone under a warning that it admits nobody: until the list is
+  // touched, the line says what an empty list does instead.
+  const unreadableHint = () => {
+    if (editor && saved.visibility === null && !touched) editor.summary.textContent = UNREADABLE_LIST_HINT;
   };
   if (saved.visibility && saved.visibility.mode === "except") {
     const replace = h(
@@ -404,6 +413,7 @@ export async function availabilityCard(name, detail, say, ctx) {
       saved = { approved: r.approved, visibility: r.visibility === undefined ? null : r.visibility };
       touched = false;
       warning.hidden = saved.visibility !== null;
+      unreadableHint();
       msg.replaceChildren(h("p", { class: "meta" }, "Saved."));
       say(r.approved ? `${detail.theme.display_name} is enabled.` : `${detail.theme.display_name} is not enabled, so nobody can choose it.`);
     } catch (e) {

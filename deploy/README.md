@@ -371,13 +371,16 @@ sqlite3 progress-copy.db "SELECT name FROM theme_access WHERE approved = 1 AND j
 
 Show the names to the person who owns the deploy and continue only on their go. A theme that should stay restricted needs a real list (or to be turned off) before the swap.
 
+After the swap, reload any admin tab that was open across the deploy. A tab still on the 0.16.0 page describes "Only…" with an empty list as nobody but staff, and saving it now stores everyone. To keep a theme from everyone on 0.17.0, untick **Enabled**.
+
 ### Rolling back 0.17.0 to 0.16.0
 
 `PUT` `deploy/compose.prev.yml` as above; no data step, and the schema is unchanged. What differs:
 
 - **Old links still work on 0.16.0.** `#/manage...` and `#/settings/theme` are 0.16.0's own routes again; `/api/help/...` is 404 there, and the `/api/manage/authoring` and `starter.zip` paths 0.17.0 kept are what 0.16.0 serves. A phone still on the 0.17.0 shell (the service worker updates on its next visit) shows the Admin and ? links until it updates; the 0.17.0 `/api/help/...` calls it makes get a 404 in that window.
-- **Roles stop being additive.** 0.16.0 treats roles as separate, so an admin who isn't also a facilitator can't run events, and staff seated at real event tables are a 0.17.0 thing. Stored roles are unchanged either way.
-- **Themes.** A theme stored with an empty list reads as everyone on 0.17.0, and a theme stored as `Only([])` reads as nobody on 0.16.0. Themes saved from the Themes tab with an empty list are written as `All`, which 0.16.0 reads as everyone, the same meaning. A theme that was `Only([])` before 0.17.0 and was never re-saved reads as nobody again after a rollback.
+- **Roles stop being additive.** 0.16.0 treats roles as separate, so an admin who isn't also a facilitator can't run events. Stored roles are unchanged either way.
+- **Staff seated at real event tables stay seated.** 0.17.0 lets facilitators and admins sit at a real event's tables; 0.16.0 could never have produced that and doesn't re-check a table it reads, so they stay seated after a rollback. Remove them from the tables before rolling back if that matters.
+- **Themes.** A theme stored with an empty list reads as everyone on 0.17.0, and a theme stored as `Only([])` reads as nobody on 0.16.0. Themes saved from the Themes tab with an empty list are written as `All`, which 0.16.0 reads as everyone, the same meaning. A theme that was `Only([])` before 0.17.0 and was never re-saved reads as nobody again after a rollback. But one whose row 0.17.0 rewrote, by saving it or by toggling **Enabled**, is now stored as `All`, so after a rollback 0.16.0 reads it as everyone where it used to mean nobody.
 
 ## Licences
 
