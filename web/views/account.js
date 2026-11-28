@@ -97,17 +97,18 @@ export function prefsSaver(prefs, onSaved = () => {}) {
 
 /** A card's "Saving…", "Saved" or "Not saved" line around `saver.save`;
  * `undo` puts the card's controls back after a refusal. After a refusal,
- * the next save the server keeps (from either card) puts the controls in
- * line with it, so the line goes back to "Saved". */
+ * a later save the server keeps (from either card) that still holds the
+ * refused change puts the controls in line with it, so the line goes back
+ * to "Saved". One that doesn't hold it leaves "Not saved" in place. */
 function saveWith(saver, status, undo) {
-  let failed = false;
-  saver.onChange(() => {
-    if (!failed) return;
-    failed = false;
+  let failed = null; // the refused change, while the line says "Not saved"
+  saver.onChange((p) => {
+    if (!failed || !Object.keys(failed).every((k) => Object.is(p[k], failed[k]))) return;
+    failed = null;
     status.textContent = "Saved";
   });
   return async (change) => {
-    failed = false;
+    failed = null;
     status.textContent = "Saving…";
     try {
       await saver.save(change);
@@ -115,7 +116,7 @@ function saveWith(saver, status, undo) {
     } catch (e) {
       undo(saver.current());
       status.textContent = `Not saved: ${e.message}`;
-      failed = true;
+      failed = change;
     }
   };
 }
