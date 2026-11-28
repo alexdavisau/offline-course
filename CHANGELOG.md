@@ -421,6 +421,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - A course package (a library zip or a GitHub source) may now hold up to 8,000 course files and 80 MB of course files in all, not 2,000 files and 20 MB: each course in it keeps the 2,000-file, 20 MB limit, so it can still sync, and a course over it is refused by name. The zip itself is still at most 25 MB, now with up to 32,000 entries.
 
+## [0.17.0] - 2026-11-28
+
+Phase 18: the Admin header, the profile and the help menu.
+
+### Added
+
+- **Admin.** One **Admin** link in the top bar opens a page with role-scoped tabs: Site name, Themes, Users, Courses, Groups, Updates, Sources and Insights. An admin sees all eight and `#/admin` opens Site name; a facilitator sees Courses, Groups, Updates, Sources and Insights and `#/admin` opens Courses. A learner and the local app see no Admin link, and a tab a person's role can't open shows "Page not found", never a page that then fails with 403.
+- **The ? help menu** in the top bar, with one item, **Authoring**, for everyone signed in (always in the local app; hidden when signed out). `GET /api/help/authoring` and `GET /api/help/starter.zip` serve the schema reference and the starter module to any signed-in person, so a learner or author without admin rights can read them. The page is `#/help/authoring`. `docs/AUTHORING.md` says how to hand a course to an admin.
+- **The profile page** (`#/profile`, `Your profile`) now has cards for Details, **Theme**, **Preferences** and **Certificates** (the count, linking to My progress), then Pair a device and Sign out. The Theme and Preferences cards share one saver, so a theme picked and then "Reduce motion" ticked before the first save answers are both kept. The local app has a Theme card too.
+- **Themes tab.** Each theme has **Enabled** and **Who can use it**. An empty list means everyone ("Everyone can use this theme."), with **Replace with a list** to narrow it. The list tag "Unapproved" is now "Not enabled".
+- **Offline Admin.** In the installed phone app with no signal, Admin, ? and the profile show a "Can't reach the training app. Is it still running?" box, as other server-only pages do. The offline library and stored lessons are untouched, and the header fits 390 px without scrolling sideways (a staff header wraps onto a second line).
+- **Nightly `header` step.** After the `pwa` step, `run-nightly.sh` runs `tools/tester/test/header_roles.test.mjs` on the same scratch trainer: it makes a learner, a facilitator, an admin and an admin and facilitator, and checks every role's header, Admin tabs, redirects and profile at desktop and phone sizes. A failure sets the step to `header_roles` and the Kuma push to `down`. Bounded by `HEADER_TIMEOUT` (default 20m).
+
+### Changed
+
+- **Roles are additive.** Rank is learner, then facilitator, then admin, and a person can do whatever any role they hold allows. Admins can now run events, and staff (facilitators and admins) can be seated at real event tables.
+- **Pages moved.** Manage is now Admin: Courses, Groups, Updates, Sources and Insights are Admin tabs, the theme editor is the Themes tab, and the schema reference is Help, Authoring. In-app links use the new routes directly.
+- **Old links redirect** with `location.replace` (no extra history entry) and keep their query:
+
+  | Old | New |
+  | --- | --- |
+  | `#/manage` | `#/admin/courses` |
+  | `#/manage/c/<id>` | `#/admin/courses/c/<id>` |
+  | `#/manage/{updates,sources,groups}` | `#/admin/{updates,sources,groups}` |
+  | `#/manage/insights/...` | `#/admin/insights/...` |
+  | `#/manage/authoring?s=N` | `#/help/authoring?s=N` |
+  | `#/settings/theme?name=X` | `#/admin/themes?name=X` (server only; the local app keeps its theme page) |
+
+  An old link beyond the person's role lands on "Page not found" and makes no request the server refuses. The course diagnostics' `authoringHref` links point to `#/help/authoring?s=N`.
+- **An empty theme list means everyone.** A theme stored with an empty "only" list used to mean nobody; it now reads, and is written, as everyone. See `deploy/README.md` before deploying: list such themes first.
+- **Sign out has moved** from the header to the profile page.
+
+### Kept for a later cleanup
+
+- `GET /api/manage/authoring` and `GET /api/manage/starter.zip` still work (an installed phone can still be on the 0.16.0 shell after the deploy); `/api/help/...` is the new home.
+
 ## [0.16.0] - 2026-11-23
 
 Phase 17: the phone app, an installable PWA for iPhone.

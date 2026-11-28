@@ -361,6 +361,24 @@ curl -s http://192.168.1.22:8747/healthz
 Delete `stack39.json` and `rollback.json`, and commit `compose.prev.yml` back
 to `infra-stacks/stacks/trainer/docker-compose.yml` so the two agree.
 
+### Before deploying 0.17.0: themes stored with an empty list
+
+0.17.0 reads a theme stored as `Only([])` (an approved theme whose "who can use it" list is empty) as **everyone**; 0.16.0 read it as nobody. Deploying therefore widens access for any such theme. Before the backup, on a copy of the live database (read-only):
+
+```
+sqlite3 progress-copy.db "SELECT name FROM theme_access WHERE approved = 1 AND json_extract(visibility_json, '$.mode') = 'only' AND COALESCE(json_array_length(visibility_json, '$.targets'), 0) = 0;"
+```
+
+Show the names to the person who owns the deploy and continue only on their go. A theme that should stay restricted needs a real list (or to be turned off) before the swap.
+
+### Rolling back 0.17.0 to 0.16.0
+
+`PUT` `deploy/compose.prev.yml` as above; no data step, and the schema is unchanged. What differs:
+
+- **Old links still work on 0.16.0.** `#/manage...` and `#/settings/theme` are 0.16.0's own routes again; `/api/help/...` is 404 there, and the `/api/manage/authoring` and `starter.zip` paths 0.17.0 kept are what 0.16.0 serves. A phone still on the 0.17.0 shell (the service worker updates on its next visit) shows the Admin and ? links until it updates; the 0.17.0 `/api/help/...` calls it makes get a 404 in that window.
+- **Roles stop being additive.** 0.16.0 treats roles as separate, so an admin who isn't also a facilitator can't run events, and staff seated at real event tables are a 0.17.0 thing. Stored roles are unchanged either way.
+- **Themes.** A theme stored with an empty list reads as everyone on 0.17.0, and a theme stored as `Only([])` reads as nobody on 0.16.0. Themes saved from the Themes tab with an empty list are written as `All`, which 0.16.0 reads as everyone, the same meaning. A theme that was `Only([])` before 0.17.0 and was never re-saved reads as nobody again after a rollback.
+
 ## Licences
 
 The runtime's licence texts are in the image at `/app/licences/`: CPython

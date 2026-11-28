@@ -197,10 +197,22 @@ On a server, a learner on an iPhone opens the site in Safari and chooses **Add t
 - **Sync my courses** downloads each assigned, offline-capable course for the lessons the learner can open next (the phone window), stores them per person on the phone, and sends the answers given offline. The report reads `N courses, N lessons ready offline, X.X MB`. Signing in or opening the app on signal syncs too; a lost connection mid-sync loses nothing: the same answers can be sent again and are recorded once.
 - **Offline answers.** Check works with no signal, and a pass is shown only after the answer is saved on the phone (`Couldn't save this answer on the phone. Try again.` otherwise). The header shows `N answers waiting to sync`. An answer is checked against the course version it was given in. A wrong phone clock never refuses an answer; the server records it at its receive time.
 - **Storage** (under the account page) lists each course on the phone with **Remove from phone** and, afterwards, **Put back on phone**. Signing out needs signal, so the sign-out reaches the server.
-- **Course deleted on the server.** The answers the phone sent stay saved; the phone shows `<title> was removed from the server; your N answers are saved there.` An admin or facilitator sees `N answers from N people are saved for <id> <version>, which was deleted.` on **Manage** and chooses **I've permanently deleted it** to purge them.
+- **Course deleted on the server.** The answers the phone sent stay saved; the phone shows `<title> was removed from the server; your N answers are saved there.` An admin or facilitator sees `N answers from N people are saved for <id> <version>, which was deleted.` on **Admin, Courses** and chooses **I've permanently deleted it** to purge them.
 - **Devices.** An account page lists its devices; a person can remove one, and an admin can list and revoke a person's devices. Disabling an account or resetting its password ends its app sign-ins too. See `deploy/README.md`, "Phone app sign-in and `SameSite=Strict`".
 - **Limits** of one upload (`POST /api/offline/answers`): 100 changes, 16 MiB, 16 KiB per answer; the phone batches to fit.
 - Tests: `tests/offline_*.rs`, `tests/js/*.test.mjs`, and the phone scenario `tools/tester/test/pwa_offline.test.mjs` (a real browser at iPhone size, run in the nightly).
+
+### Admin, the profile and the help menu
+
+The top bar shows **Library**, **My progress**, **Events**, and for staff **Admin**; a **?** button opens the help menu, and the person's name opens their profile. A link is shown only to a role the server would allow.
+
+- **Admin** (`#/admin`) has tabs by role. An admin sees **Site name**, **Themes**, **Users**, **Courses**, **Groups**, **Updates**, **Sources** and **Insights**, and `#/admin` opens Site name. A facilitator sees Courses, Groups, Updates, Sources and Insights, and `#/admin` opens Courses. Learners and the local app have no Admin link; a tab outside a person's role shows "Page not found". Roles are additive (learner, facilitator, admin): a person can do whatever any role they hold allows, so admins can run events and staff can be seated at real event tables.
+- **Themes** has **Enabled** and **Who can use it** for each theme. An empty list means everyone.
+- **?** has one item, **Authoring**, for everyone signed in (always in the local app): the schema reference and **Download starter module** at `#/help/authoring`, served by `/api/help/authoring` and `/api/help/starter.zip`. A learner who writes a course hands it to an admin, as `docs/AUTHORING.md` describes.
+- **Your profile** (`#/profile`) has cards for Details, Theme, Preferences, Certificates (the count, linking to My progress), Pair a device and Sign out. Sign out is no longer in the header.
+- **Old links** (`#/manage...`, and on the server `#/settings/theme`) redirect to the new routes, keeping their query: `#/manage` to `#/admin/courses`, `#/manage/authoring` to `#/help/authoring`, `#/settings/theme?name=X` to `#/admin/themes?name=X`.
+- The installed phone app with no signal says it can't reach the app on Admin, ? and the profile; the header fits 390 px.
+- Tests: `tests/roles.rs`, `tests/js/*.test.mjs`, and `tools/tester/test/header_roles.test.mjs` (every role at desktop and phone sizes, run in the nightly).
 
 ## Event mode
 
@@ -269,7 +281,7 @@ Plan 2d.1. A test event runs under an event's exact rules (play and gated chapte
 
 ## Course management
 
-Course management (Plan 2e) lets admins and facilitators bring courses into a running server without a new image: upload a package, or import from a GitHub repository. It is the only way courses reach a deployed server, which ships with none (Plan 2e.1): on a new server **Courses** says "No courses yet", with **Import course** and **Add a source**. It exists only in the server role (`#/manage`, the **Manage** link in the header); the routes are not mounted in the local app (404).
+Course management (Plan 2e) lets admins and facilitators bring courses into a running server without a new image: upload a package, or import from a GitHub repository. It is the only way courses reach a deployed server, which ships with none (Plan 2e.1): on a new server **Courses** says "No courses yet", with **Import course** and **Add a source**. It exists only in the server role (`#/admin/courses`, the **Admin** link in the header; `#/manage` redirects there); the routes are not mounted in the local app (404).
 
 ### Packing courses: `trainer pack`
 
@@ -309,12 +321,12 @@ Import the same versions the image bundled: an event records its course's versio
 
 ### Importing a course
 
-- **Upload** a `.zip` on **Courses** (`#/manage`), or add a **GitHub source** on **Sources** and press **Import now**. **Validate only** (`?dry_run=true`) vets the package and installs nothing.
+- **Upload** a `.zip` on **Courses** (`#/admin/courses`), or add a **GitHub source** on **Sources** and press **Import now**. **Validate only** (`?dry_run=true`) vets the package and installs nothing.
 - **Vetting.** Every course is treated as code and checked before anyone sees it: every static check `validate` runs, and on a server with the sandbox, each code-running lesson's solution must pass and its starter must fail, inside the sandbox. Nothing from a course runs on the host. The report lists each course's problems as `file:line: reason`, with a link to the AUTHORING section. A package with several courses vets each one separately: one refused course doesn't stop the others. The package's caps and file rules (below) are checked first, for the whole package: a package that breaks them is refused before any course is vetted.
 - **Version rules.** A new id installs and activates. A higher version from the same place installs: an upload activates at once (unless a live event uses the course, see *Updates*), a GitHub version waits as **Update ready**. The same version with the same content changes nothing; the same version with different content is refused ("bump the version"); a lower version is refused (roll back instead). The id `upload` and ids already imported from somewhere else are refused; on a server started with `--modules` (development only), so are the ids in that folder (the Plan 2e "bundled ids are reserved" rule, which no longer applies to a deployed server).
 - **Roll back and forward.** Every version is kept in `{data}/courses/<id>/<version>/`. On the course's page, **Activate** a kept version (it reads **Roll back** or **Roll forward**). Progress carries forward by lesson `revision`.
 - **Remove** unloads a course and marks it removed; its files, versions and progress stay, and its assignments are removed. Re-importing it from the same place restores the course (not its assignments).
-- **The starter module and the reference.** **Schema reference** (`#/manage/authoring`) shows [docs/AUTHORING.md](docs/AUTHORING.md) with a contents list, and **Download starter module** gives `example-course.zip`, a three-lesson course that validates and imports as it is.
+- **The starter module and the reference.** **Schema reference** (`#/help/authoring`, from the **?** menu) shows [docs/AUTHORING.md](docs/AUTHORING.md) with a contents list, and **Download starter module** gives `example-course.zip`, a three-lesson course that validates and imports as it is.
 
 ### Package format and caps
 
@@ -356,7 +368,7 @@ The package layout, what is skipped and refused, the caps and the version rules 
 
 ### Groups, assignment and reminders
 
-- **Groups** (`#/manage/groups`) are standing groups managed in the app; a person can be in several. Any admin or facilitator manages every group (the course scope doesn't apply). A removed group's name can be used again. Event tables (Plan 2d) are separate.
+- **Groups** (`#/admin/groups`) are standing groups managed in the app; a person can be in several. Any admin or facilitator manages every group (the course scope doesn't apply). A removed group's name can be used again. Event tables (Plan 2d) are separate.
 - **Assignment.** On a course's page, assign the course to a person or a group, with an optional due date (`YYYY-MM-DD`). The person sees it under **Assigned to you** at the top of the library, with done/total, status and due label; the course's page shows each assignee's progress, counted from their own progress only (an event table's progress doesn't count).
 - **Assignment and visibility agree.** Assigning a course to someone it is hidden from is refused (409, naming them), and so is hiding a course, or changing a group, in a way that would hide it from an assignee. Roles don't exempt anyone here: the rule is judged as a learner would see the course. A disabled account can't be assigned or added to a group. A group named by a rule or a live assignment can't be removed. Removing a course removes its assignments.
 - **Chapters missing.** If an update drops a chapter an assignment covers, the assignment shows "Chapters missing", naming them.
@@ -384,12 +396,12 @@ The package layout, what is skipped and refused, the caps and the version rules 
 
 ## Insights (admins and facilitators)
 
-Plan 2g. **Manage → Insights** shows how people are getting on. It is in the server role only, for admins and facilitators. A facilitator sees every course: reading isn't scoped by `--facilitator-course-scope`.
+Plan 2g. **Admin → Insights** shows how people are getting on. It is in the server role only, for admins and facilitators. A facilitator sees every course: reading isn't scoped by `--facilitator-course-scope`.
 
-- **Courses** (`#/manage/insights`): one row per loaded course.
+- **Courses** (`#/admin/insights`): one row per loaded course.
 - **Course funnel**: one row per lesson, in course order, with the likely stall points first.
 - **Lesson detail**: the lesson's figures, its most common failure reasons, and who is Stuck on it.
-- **People** (`#/manage/insights/people`): one row per person, for all courses or one.
+- **People** (`#/admin/insights/people`): one row per person, for all courses or one.
 
 Four terms, one line each. The full definitions are in Analytics_Design section 3.3, and the screens are in section 3.2.
 
