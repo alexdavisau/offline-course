@@ -376,7 +376,7 @@ async fn going_real_names_members_who_lost_their_roles() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(
-        body["error"], "cole no longer have a role; remove them first",
+        body["error"], "cole no longer has a role; remove them first",
         "{body}"
     );
 }

@@ -774,8 +774,9 @@ impl EventStore {
         if names.is_empty() {
             return Ok(());
         }
+        let has = if names.len() == 1 { "has" } else { "have" };
         Err(EventError::Conflict(format!(
-            "{} no longer have a role; remove them first",
+            "{} no longer {has} a role; remove them first",
             names.join(", ")
         )))
     }
