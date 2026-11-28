@@ -1,4 +1,4 @@
-// Course management (#/manage, Plan 2e Task 10): the courses with their
+// Course management (#/admin/courses, Plan 2e Task 10): the courses with their
 // version, source, ready update and live events, and the import form (a
 // .zip, Validate only, who sees it). An import is vetted in a job; its
 // report says per course Installed, Update ready, Already installed or
@@ -8,7 +8,7 @@
 // server is set as text.
 
 import * as api from "../api.js";
-import { h, errorBox, manageNav, enc } from "../ui.js";
+import { h, errorBox, adminNav, enc } from "../ui.js";
 import { visibilityEditor, visQuery, knownPeople, courseHref, liveLine } from "./manage_course.js";
 
 // ---------- diagnostics (pure) ----------
@@ -63,7 +63,7 @@ export function authoringSection(text) {
   return null;
 }
 
-export const authoringHref = (section) => `#/manage/authoring?s=${enc(section)}`;
+export const authoringHref = (section) => `#/help/authoring?s=${enc(section)}`;
 
 /** The diagnostics as a list per file, each linked to its section. */
 export function diagnosticsList(list) {
@@ -292,7 +292,7 @@ export const EMPTY_LIBRARY = {
   text: "This server has no courses. Import a course package (.zip), or add a GitHub source and import from it.",
   importLabel: "Import course",
   sourceLabel: "Add a source",
-  sourceHref: "#/manage/sources",
+  sourceHref: "#/admin/sources",
 };
 
 export async function manageCoursesView(_params, ctx) {
@@ -360,7 +360,7 @@ export async function manageCoursesView(_params, ctx) {
     h("div", { class: "field" }, h("label", { for: "course-zip" }, "Course package (.zip)"), file),
     h("label", { class: "switch", for: "validate-only" }, dry, h("span", {}, "Validate only (install nothing)")),
     editor.el,
-    h("div", { class: "card-actions" }, go, h("a", { class: "button", href: "#/manage/authoring" }, "How to write a course")),
+    h("div", { class: "card-actions" }, go, h("a", { class: "button", href: "#/help/authoring" }, "How to write a course")),
     result,
   );
 
@@ -392,7 +392,7 @@ export async function manageCoursesView(_params, ctx) {
   return h(
     "section",
     { class: "page manage-page" },
-    manageNav("courses"),
+    adminNav("courses", ctx.me),
     h("div", { class: "page-head" }, h("h1", {}, "Courses")),
     savedArea,
     form,

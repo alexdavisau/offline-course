@@ -2164,3 +2164,31 @@ mod leaderboard {
             .seq
     }
 }
+
+/// Roles are additive, so the picker offers every enabled account that has
+/// a role (admins and facilitators too), for a real event as for a test one,
+/// and never a disabled account.
+#[tokio::test]
+async fn picker_lists_every_enabled_account_with_a_role() {
+    let s = Server::fixture();
+    s.user("ada", &[UserRole::Admin]);
+    s.user("lena", &[UserRole::Learner]);
+    let off = s.user("olga", &[UserRole::Facilitator]);
+    s.server().accounts.set_disabled(&off.id, true).unwrap();
+    let real = s.event("Real", 1).await;
+    for uri in [
+        "/api/facilitator/users?q=".to_string(),
+        format!("/api/facilitator/users?q=&event={real}"),
+    ] {
+        let (status, list) = s.send(Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        let mut names: Vec<&str> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["username"].as_str().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["ada", "fay", "lena"], "{uri}: {list}");
+    }
+}

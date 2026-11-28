@@ -1,4 +1,4 @@
-// Manage → Insights (#/manage/insights…, Plan 2g, Analytics_Design §3.1–3.2):
+// Admin → Insights (#/admin/insights…, Plan 2g, Analytics_Design sections 3.1–3.2):
 // Courses, a course's funnel, one lesson's detail, and People. Each screen
 // carries the freshness line with Refresh, the Include disabled and
 // Include staff toggles, and Download CSV with the screen's filters. Every
@@ -8,7 +8,7 @@
 // long names wrap, so the page never scrolls sideways.
 
 import * as api from "../api.js";
-import { h, errorBox, manageNav, subNav, enc } from "../ui.js";
+import { h, errorBox, adminNav, subNav, enc } from "../ui.js";
 import {
   DASH,
   EMPTY_TEXT,
@@ -49,8 +49,8 @@ export function resetInsightsFilters() {
 /** Whether a toggle is on: an empty table may then be the filters' doing. */
 const toggled = () => filters.includeDisabled || filters.includeStaff;
 
-const HOME = "#/manage/insights";
-const PEOPLE = "#/manage/insights/people";
+const HOME = "#/admin/insights";
+const PEOPLE = "#/admin/insights/people";
 export const funnelHref = (course) => `${HOME}/c/${enc(course)}`;
 export const lessonHref = (course, key) => `${funnelHref(course)}/l/${enc(key)}`;
 export const peopleHref = (course) => (course ? `${PEOPLE}?course=${enc(course)}` : PEOPLE);
@@ -121,7 +121,7 @@ function plainTable(headers, rows, caption) {
 }
 
 /**
- * A screen's frame: the Manage tabs, `top` (crumbs or Insights tabs), the
+ * A screen's frame: the Admin tabs, `top` (crumbs or Insights tabs), the
  * heading, the toolbar and the body. `load()` fetches the view; `draw(view)`
  * gives `{title, nodes}`. Toggles and Refresh fetch again; an answer that
  * arrives after a newer one was asked for, or after leaving, is dropped.
@@ -189,7 +189,7 @@ async function screen(ctx, { top, title, extra = [], load, draw }) {
   };
   const toolbar = h("div", { class: "insights-toolbar" }, fresh, h("div", { class: "insights-controls" }, refresh, toggle("includeDisabled", "Include disabled"), toggle("includeStaff", "Include staff"), ...extra));
   await reload();
-  return { node: h("section", { class: "page manage-page insights" }, manageNav("insights"), top, h("div", { class: "page-head" }, heading), toolbar, said, body), reload };
+  return { node: h("section", { class: "page manage-page insights" }, adminNav("insights", ctx && ctx.me), top, h("div", { class: "page-head" }, heading), toolbar, said, body), reload };
 }
 
 const tabs = (current) =>
@@ -221,7 +221,7 @@ const COURSE_COLUMNS = [
   { key: "stopped", label: "Stopped", num: true, value: (c) => c.stopped, cell: (c) => String(c.stopped) },
 ];
 
-/** `#/manage/insights`: one row per loaded course, busiest first. */
+/** `#/admin/insights`: one row per loaded course, busiest first. */
 export async function insightsCoursesView(_params, ctx) {
   const sort = { key: "active_30d", dir: "desc" };
   const s = await screen(ctx, {
@@ -246,7 +246,7 @@ export async function insightsCoursesView(_params, ctx) {
 
 // ---------- a course's funnel ----------
 
-/** `#/manage/insights/c/<course>`: the lessons in course order, stall points first. */
+/** `#/admin/insights/c/<course>`: the lessons in course order, stall points first. */
 export async function insightsFunnelView({ course }, ctx) {
   const s = await screen(ctx, {
     top: h("p", { class: "crumbs" }, h("a", { href: HOME }, "Insights")),
@@ -303,7 +303,7 @@ export async function insightsFunnelView({ course }, ctx) {
 
 // ---------- one lesson ----------
 
-/** `#/manage/insights/c/<course>/l/<key>`: a lesson's figures, failure reasons and who is stuck. */
+/** `#/admin/insights/c/<course>/l/<key>`: a lesson's figures, failure reasons and who is stuck. */
 export async function insightsLessonView({ course, key }, ctx) {
   const s = await screen(ctx, {
     top: h("p", { class: "crumbs" }, h("a", { href: HOME }, "Insights"), " / ", h("a", { href: funnelHref(course) }, "Course funnel")),
@@ -429,7 +429,7 @@ function storySections(st) {
 
 // ---------- People ----------
 
-/** `#/manage/insights/people[?course=]`: one row per person, by name. */
+/** `#/admin/insights/people[?course=]`: one row per person, by name. */
 export async function insightsPeopleView(params, ctx) {
   let course = (params && params.course) || "";
   const titles = new Map();
@@ -516,11 +516,11 @@ export async function insightsPeopleView(params, ctx) {
 
 /**
  * The Insights screen for a split hash (`splitHash` in links.js), or null:
- * `{view, params}` for `manage/insights`, `…/people[?course=]`,
+ * `{view, params}` for `admin/insights`, `…/people[?course=]`,
  * `…/c/<course>` and `…/c/<course>/l/<key>`.
  */
 export function insightsRoute(parts, params = new URLSearchParams()) {
-  if (parts[0] !== "manage" || parts[1] !== "insights") return null;
+  if (parts[0] !== "admin" || parts[1] !== "insights") return null;
   const [, , a, course, l, key] = parts;
   if (parts.length === 2) return { view: insightsCoursesView, params: {} };
   if (parts.length === 3 && a === "people") return { view: insightsPeopleView, params: { course: params.get("course") || "" } };

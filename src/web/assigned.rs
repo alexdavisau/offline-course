@@ -63,10 +63,10 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new().route("/api/assigned", get(assigned))
 }
 
-/// `GET /api/manage/people?q=`: up to 50 enabled learners whose username
-/// or display name contains `q`, as `{id, username, display_name}` and
-/// nothing else. The search is 2d's roster picker's (E38), which admins
-/// without the `facilitator` role can't reach.
+/// `GET /api/manage/people?q=`: up to 50 enabled accounts with a role
+/// (roles are additive) whose username or display name contains `q`, as
+/// `{id, username, display_name}` and nothing else. The search is 2d's
+/// roster picker's (`pickable`, E38).
 async fn people(
     State(state): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
@@ -76,7 +76,7 @@ async fn people(
         .get("q")
         .map(|q| q.trim().to_lowercase())
         .unwrap_or_default();
-    let out: Vec<Value> = super::facilitator::pickable(&server, &wanted, false)?
+    let out: Vec<Value> = super::facilitator::pickable(&server, &wanted)?
         .into_iter()
         .map(|u| json!({"id": u.id, "username": u.username, "display_name": u.display_name}))
         .collect();

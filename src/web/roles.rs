@@ -93,8 +93,8 @@ pub const FACILITATOR_ROUTES: &[(Method, &str)] = &[
     // The create form's module list (Task 8): the modules an event can
     // play here, with each chapter's lessons that can't be in one.
     (Method::GET, "/api/facilitator/modules"),
-    // The roster (Task 3): the learner picker (enabled learners only, no
-    // secrets; facilitators too for a test event, `?event=`), adding by id or pasted usernames, seating, moving,
+    // The roster (Task 3): the picker (enabled accounts with a role, no
+    // secrets), adding by id or pasted usernames, seating, moving,
     // unseating and removing (until the reveal).
     (Method::GET, "/api/facilitator/users"),
     (Method::POST, "/api/facilitator/events/{id}/members"),
@@ -414,8 +414,8 @@ fn course_handlers() -> Handlers {
     courses::handlers()
 }
 
-/// Who the course routes admit.
-const COURSE_ROLES: &[UserRole] = &[UserRole::Admin, UserRole::Facilitator];
+/// Who the facilitator and course routes admit: at least facilitator.
+pub const STAFF_ROLES: &[UserRole] = &[UserRole::Admin, UserRole::Facilitator];
 
 /// The admin routes behind `require_role(Admin)`. Same-path public `GET`s
 /// stay in the public router; this layer wraps only the admin methods.
@@ -423,16 +423,16 @@ pub fn admin_router(state: &AppState) -> Router<AppState> {
     gated(admin_handlers(), state, &[UserRole::Admin])
 }
 
-/// The facilitator routes behind `require_role(Facilitator)`. Merged only
+/// The facilitator routes behind `require_any_role(STAFF_ROLES)`. Merged only
 /// in the server role.
 pub fn facilitator_router(state: &AppState) -> Router<AppState> {
-    gated(facilitator_handlers(), state, &[UserRole::Facilitator])
+    gated(facilitator_handlers(), state, STAFF_ROLES)
 }
 
 /// The course routes behind `require_any_role(&[Admin, Facilitator])`.
 /// Merged only in the server role.
 pub fn course_router(state: &AppState) -> Router<AppState> {
-    gated(course_handlers(), state, COURSE_ROLES)
+    gated(course_handlers(), state, STAFF_ROLES)
 }
 
 fn gated(handlers: Handlers, state: &AppState, roles: &'static [UserRole]) -> Router<AppState> {

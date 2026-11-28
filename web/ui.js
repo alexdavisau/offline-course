@@ -1,6 +1,8 @@
 // Shared DOM helpers, icons and the small pieces several views draw.
 // Strings always become text nodes; nothing here writes markup.
 
+import { adminTabs } from "./nav.js";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Builds an element. String children become text nodes, never markup. */
@@ -59,6 +61,15 @@ const ICONS = {
   // Sign out: an arrow leaving a door.
   "sign-out": () => [
     svg("path", { d: "M6 2.5H3.5v11H6M10 5l3 3-3 3M13 8H6.5", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+  ],
+  // The ? help menu (Phase 18): a question mark.
+  help: () => [
+    svg("path", { d: "M5.8 6.1a2.3 2.3 0 0 1 4.5.6c0 1.5-2.3 1.9-2.3 3.4", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+    svg("circle", { cx: 8, cy: 12.6, r: 1, fill: "currentColor" }),
+  ],
+  // A guide in the help menu: an open book.
+  book: () => [
+    svg("path", { d: "M8 4.2C6.6 3 4.7 2.6 2 2.7v9.6c2.7-.1 4.6.3 6 1.5 1.4-1.2 3.3-1.6 6-1.5V2.7c-2.7-.1-4.6.3-6 1.5zM8 4.2v9.6", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linejoin": "round" }),
   ],
   // The account: a head and shoulders.
   user: () => [
@@ -281,18 +292,55 @@ export function when(secs, opts = {}) {
   return secs == null ? "never" : formatDate(secs * 1000, WHEN_FIELDS, opts);
 }
 
-/** The course management screens' section links (Plan 2e). */
-export function manageNav(current) {
+/**
+ * The header's ? menu (Phase 18, spec section 2b): a button named Help and
+ * a menu of links, `items` as [text, href]. It opens on a click, Enter or
+ * Space, with focus on the first item. Escape or choosing an item closes it
+ * and puts focus back on the button; a press anywhere outside closes it.
+ */
+export function helpMenu({ items = [["Authoring", "#/help/authoring"]] } = {}) {
+  const button = h("button", { type: "button", title: "Help", "aria-label": "Help", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("help", 20));
+  const links = items.map(([text, href]) => h("a", { role: "menuitem", href, onclick: () => close(true) }, icon("book"), text));
+  const list = h("ul", { class: "help-pop", role: "menu" }, ...links.map((a) => h("li", { role: "none" }, a)));
+  list.hidden = true;
+  const wrap = h("div", { class: "help-menu" }, button, list);
+  const outside = (ev) => {
+    if (!wrap.contains(ev.target)) close(false);
+  };
+  function open() {
+    button.setAttribute("aria-expanded", "true");
+    list.hidden = false;
+    document.addEventListener("pointerdown", outside, true);
+    if (links[0]) links[0].focus();
+  }
+  function close(refocus) {
+    button.setAttribute("aria-expanded", "false");
+    list.hidden = true;
+    document.removeEventListener("pointerdown", outside, true);
+    if (refocus) button.focus();
+  }
+  const isOpen = () => button.getAttribute("aria-expanded") === "true";
+  button.addEventListener("click", () => (isOpen() ? close(false) : open()));
+  button.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    // Handled here, so the button's own click doesn't toggle it shut again.
+    ev.preventDefault();
+    open();
+  });
+  wrap.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && isOpen()) close(true);
+  });
+  return wrap;
+}
+
+/**
+ * The Admin page's tab row (Plan 18, spec section 3): only the tabs `me`
+ * may open (web/nav.js), with `current` marked.
+ */
+export function adminNav(current, me) {
   return subNav(
-    "Course management",
-    [
-      ["courses", "Courses", "#/manage"],
-      ["updates", "Updates", "#/manage/updates"],
-      ["sources", "Sources", "#/manage/sources"],
-      ["groups", "Groups", "#/manage/groups"],
-      ["authoring", "Authoring", "#/manage/authoring"],
-      ["insights", "Insights", "#/manage/insights"],
-    ],
+    "Admin",
+    adminTabs(me).map(({ key, label, href }) => [key, label, href]),
     current,
   );
 }

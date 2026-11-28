@@ -1,11 +1,11 @@
-// GitHub sources (#/manage/sources, Plan 2e Task 5): add a repository
+// GitHub sources (#/admin/sources, Plan 2e Task 5): add a repository
 // (owner/name, an optional ref and folder), its write-only token
 // ("Token set on <date> by <name>", Replace, Clear), Import now and the
 // last check's result. A token is sent once and never shown again; the
 // page only ever knows whether one is set. Names are set as text.
 
 import * as api from "../api.js";
-import { h, errorBox, confirmSheet, manageNav, when } from "../ui.js";
+import { h, errorBox, confirmSheet, adminNav, when } from "../ui.js";
 import { followJob, refusalView } from "./manage_courses.js";
 import { courseHref } from "./manage_course.js";
 
@@ -214,7 +214,7 @@ export async function manageSourcesView(_params, ctx) {
   return h(
     "section",
     { class: "page manage-page" },
-    manageNav("sources"),
+    adminNav("sources", ctx.me),
     h("div", { class: "page-head" }, h("h1", {}, "Sources")),
     h("p", { class: "meta" }, "Courses kept in a GitHub repository. The server checks each one daily; new versions wait under Updates."),
     add,

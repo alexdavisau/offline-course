@@ -25,6 +25,7 @@ tester_uid=1001 # pwuser in mcr.microsoft.com/playwright:v1.64.0-noble
 # (timeout(1) syntax, such as 90m or 6h) overrides it.
 if [ "$MODE" = full ]; then limit=${NIGHTLY_TIMEOUT:-6h}; else limit=${NIGHTLY_TIMEOUT:-90m}; fi
 pwa_limit=${PWA_TIMEOUT:-20m} # the phone app's offline scenario, after the tester
+header_limit=${HEADER_TIMEOUT:-20m} # every role's header (header_roles), after pwa_offline
 log_keep_lines=50000 # the log is cut to its last lines once over 10 MB
 
 mkdir -p "$state" "$RESULTS_DIR"
@@ -116,6 +117,12 @@ nightly() {
   if [ "$step" = tester ] && [ "$code" -eq 0 ]; then
     pwa_step
   fi
+  # Every role's header and Admin tabs (header_roles) next, on the same
+  # scratch trainer, so Kuma goes down if a role's header breaks. Only after
+  # a clean pwa_offline: an earlier failure keeps its own code and step.
+  if [ "$step" = pwa_offline ] && [ "$code" -eq 0 ]; then
+    header_step
+  fi
 }
 pwa_step() {
   # `up --abort-on-container-exit` stopped the scratch trainer with the tester;
@@ -123,6 +130,10 @@ pwa_step() {
   run "pwa_offline (scratch trainer restart)" compose up -d --no-deps --wait --wait-timeout 120 trainer || return
   step="pwa_offline"
   limit_for=$pwa_limit run "pwa_offline" bounded docker compose -p trainer-nightly -f "$here/compose.yml" run --rm --no-deps pwa
+}
+header_step() {
+  step="header_roles"
+  limit_for=$header_limit run "header_roles" bounded docker compose -p trainer-nightly -f "$here/compose.yml" run --rm --no-deps header
 }
 nightly
 

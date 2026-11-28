@@ -422,7 +422,10 @@ pub fn app(state: AppState) -> Router {
     let (pty_session, pty_ready) = (get(no_pty), post(no_pty));
     let mut learner = api::routes(state.role)
         .route("/api/pty/{id}/{key}", pty_session)
-        .route("/api/pty/{id}/{key}/ready", pty_ready);
+        .route("/api/pty/{id}/{key}/ready", pty_ready)
+        // The authoring guide and starter module, for every signed-in
+        // person (Phase 18 Task 2).
+        .merge(authoring::help_routes());
     // Device pairing and sync exist only on the server (the local app's
     // own sync controls are `/api/sync-client/*`).
     let mut devices = Router::new();

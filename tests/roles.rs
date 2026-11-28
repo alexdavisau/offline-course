@@ -410,13 +410,12 @@ impl Server {
 }
 
 #[tokio::test]
-async fn every_facilitator_route_rejects_non_facilitators() {
+async fn every_facilitator_route_rejects_learners_members_and_anonymous() {
     let s = Server::new();
     let fay = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
     let f = s.event_fixture(&fay);
     let learner = s.learner_cookie();
     let member = s.cookie(&f.member);
-    let admin = s.cookie(&s.admin);
     for (method, path) in FACILITATOR_ROUTES {
         let uri = s.event_uri(path, &f);
         let (status, _) = s.send(method, &uri, None).await;
@@ -425,11 +424,7 @@ async fn every_facilitator_route_rejects_non_facilitators() {
             StatusCode::UNAUTHORIZED,
             "anonymous: {method} {path}"
         );
-        for (who, cookie) in [
-            ("learner", &learner),
-            ("member of the event", &member),
-            ("admin without facilitator", &admin),
-        ] {
+        for (who, cookie) in [("learner", &learner), ("member of the event", &member)] {
             let (status, _) = s.send(method, &uri, Some(cookie)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{who}: {method} {path}");
         }
@@ -463,6 +458,164 @@ async fn every_facilitator_route_admits_facilitator() {
             .contains(&status),
             "facilitator: {method} {path} gave {status} {body}"
         );
+    }
+}
+
+/// Roles are additive: an admin with no facilitator role is admitted to
+/// every facilitator route.
+#[tokio::test]
+async fn every_facilitator_route_admits_admin_without_facilitator() {
+    let s = Server::new();
+    let fay = s.user("fay", &[UserRole::Learner, UserRole::Facilitator]);
+    let f = s.event_fixture(&fay);
+    let ada = s.cookie(&s.admin);
+    let events = &s.state.server.as_deref().unwrap().events;
+    for (method, path) in FACILITATOR_ROUTES {
+        events
+            .add_members(&f.event, &[&f.member.id], Some(&f.team), &fay.id)
+            .unwrap();
+        let uri = s.event_uri(path, &f);
+        let (status, body) = s.send(method, &uri, Some(&ada)).await;
+        assert!(
+            ![
+                StatusCode::UNAUTHORIZED,
+                StatusCode::FORBIDDEN,
+                StatusCode::NOT_IMPLEMENTED,
+                StatusCode::NOT_FOUND,
+                StatusCode::METHOD_NOT_ALLOWED,
+            ]
+            .contains(&status),
+            "admin: {method} {path} gave {status} {body}"
+        );
+    }
+}
+
+/// The signed-in server role cases every role test covers (the local app
+/// and signed out are tested beside them).
+const ROLE_CASES: [(&str, &[UserRole]); 6] = [
+    ("learner", &[UserRole::Learner]),
+    ("facilitator only", &[UserRole::Facilitator]),
+    (
+        "facilitator and learner",
+        &[UserRole::Learner, UserRole::Facilitator],
+    ),
+    ("admin only", &[UserRole::Admin]),
+    ("admin and learner", &[UserRole::Learner, UserRole::Admin]),
+    (
+        "admin and facilitator",
+        &[UserRole::Admin, UserRole::Facilitator],
+    ),
+];
+
+/// Every signed-in role case has the learner functions, and so does the
+/// local app (role `local`, which reports admin).
+#[tokio::test]
+async fn every_role_case_has_the_learner_functions() {
+    let s = Server::new();
+    let cases = ROLE_CASES;
+    let reads = [
+        "/api/modules",
+        "/api/modules/events",
+        "/api/lessons/events/first",
+        "/api/progress",
+        "/api/me",
+    ];
+    for (i, (who, roles)) in cases.iter().enumerate() {
+        let u = s.user(&format!("case{i}"), roles);
+        let cookie = s.cookie(&u);
+        for path in reads {
+            let (status, body) = s.send(&Method::GET, path, Some(&cookie)).await;
+            assert_eq!(status, StatusCode::OK, "{who}: GET {path} {body}");
+        }
+        let (status, body) = send(
+            &s.app,
+            LAN,
+            LAN_ORIGIN,
+            &Method::PUT,
+            "/api/prefs",
+            Some(&cookie),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{who}: PUT /api/prefs {body}");
+    }
+    let data = tempfile::tempdir().unwrap();
+    let app = local_app(data.path(), &fixtures_events());
+    // The local app has no accounts: progress and prefs live in its own
+    // profile files, not behind `/api/progress` or `/api/prefs`.
+    for path in reads.iter().filter(|p| **p != "/api/progress") {
+        let (status, body) = send(&app, LOCAL, LOCAL_ORIGIN, &Method::GET, path, None, None).await;
+        assert_eq!(status, StatusCode::OK, "local: GET {path} {body}");
+    }
+}
+
+/// One `ADMIN_TABS` row of `web/nav.js`: `[key, label, href, role, method, probe]`.
+struct AdminTab {
+    key: String,
+    role: UserRole,
+    method: Method,
+    probe: String,
+}
+
+/// The `ADMIN_TABS` rows of `web/nav.js`, one array literal per line.
+fn admin_tabs() -> Vec<AdminTab> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("web/nav.js");
+    let text = std::fs::read_to_string(path).unwrap();
+    let s = r#""([^"]*)""#;
+    let row = regex::Regex::new(&format!(
+        r#"(?m)^\s*\[{s}, {s}, {s}, {s}, {s}, {s}\],?\s*$"#
+    ))
+    .unwrap();
+    row.captures_iter(&text)
+        .map(|c| AdminTab {
+            key: c[1].to_string(),
+            role: match &c[4] {
+                "admin" => UserRole::Admin,
+                "facilitator" => UserRole::Facilitator,
+                other => panic!("{}: unknown role {other}", &c[1]),
+            },
+            method: c[5].parse().unwrap(),
+            probe: c[6].replace("{name}", THEME),
+        })
+        .collect()
+}
+
+/// Each Admin tab's probe (`web/nav.js` `ADMIN_TABS`) answers every role
+/// case the tab is shown to, and refuses every other signed-in case: the
+/// tabs follow the server's real role checks (spec section 1's anti-goal).
+#[tokio::test]
+async fn admin_tab_probes_match_roles() {
+    let tabs = admin_tabs();
+    assert_eq!(tabs.len(), 8, "ADMIN_TABS rows");
+    let s = Server::new();
+    for (i, (who, roles)) in ROLE_CASES.iter().enumerate() {
+        let u = s.user(&format!("tab{i}"), roles);
+        let cookie = s.cookie(&u);
+        for tab in &tabs {
+            let body = (tab.method == Method::PUT).then(|| json!({}));
+            let (status, answer) = send(
+                &s.app,
+                LAN,
+                LAN_ORIGIN,
+                &tab.method,
+                &tab.probe,
+                Some(&cookie),
+                body,
+            )
+            .await;
+            let what = format!(
+                "{who}: {} {} {} -> {status} {answer}",
+                tab.key, tab.method, tab.probe
+            );
+            if u.at_least(tab.role) {
+                assert!(
+                    status != StatusCode::UNAUTHORIZED && status != StatusCode::FORBIDDEN,
+                    "{what}"
+                );
+            } else {
+                assert_eq!(status, StatusCode::FORBIDDEN, "{what}");
+            }
+        }
     }
 }
 

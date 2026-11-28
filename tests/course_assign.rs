@@ -798,7 +798,7 @@ async fn people_picker_returns_no_secrets() {
     let env = Env::new();
     let gone = env.user("gone", &[UserRole::Learner]);
     env.server().accounts.set_disabled(&gone.id, true).unwrap();
-    let staff = env.user("staff", &[UserRole::Facilitator]);
+    env.user("staff", &[UserRole::Facilitator]);
     // Admins without the facilitator role reach it (E38), as do facilitators.
     for who in [&env.ada, &env.fay] {
         let (status, v) = env.get("/api/manage/people", who).await;
@@ -808,15 +808,14 @@ async fn people_picker_returns_no_secrets() {
             .iter()
             .map(|r| r["username"].as_str().unwrap())
             .collect();
-        // Enabled learners only.
-        assert_eq!(names, ["fay", "kim", "lee"], "{v}");
+        // Enabled accounts with a role (roles are additive).
+        assert_eq!(names, ["ada", "fay", "kim", "lee", "staff"], "{v}");
         for r in rows {
             let mut keys: Vec<&String> = r.as_object().unwrap().keys().collect();
             keys.sort();
             assert_eq!(keys, ["display_name", "id", "username"], "{r}");
         }
     }
-    let _ = staff;
     let (_, v) = env.get("/api/manage/people?q=LE", &env.ada).await;
     assert_eq!(v.as_array().unwrap().len(), 1, "{v}");
     assert_eq!(v[0]["id"], env.lee.id.as_str());

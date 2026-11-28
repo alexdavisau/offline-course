@@ -1067,7 +1067,7 @@ You write nothing for this. The platform decides, per lesson, from the work area
 
 **The regex subset.** The phone checks a `regex` answer in the browser, so a pattern is Offline only if the Rust server and a browser's JavaScript read it the same way (`offline_regex_ok`, `src/offline/tier.rs`). Inside the subset: literal characters and escaped punctuation (`^ $ \ . * + ? ( ) [ ] { } | /`, and `-` inside a class); `\d \D \w \W \s \S \b \B` and `.`; bracket classes without `[:`, `&&`, `--` or `~~`; `( )` and `(?: )` groups; `|`; the quantifiers `* + ? {n} {n,} {n,m}`, each with a lazy form; `^` and `$`; and one leading `(?i)`. Anything else (named groups, lookaround, backreferences, `\p{..}`, `(?x)` flags, a bare `}` or `]`) makes that lesson Online: it still works, with signal. The server runs a pattern as `^(?:p)[.!?]*$`, and the phone does the same, with `\d \w \s \b .` given Rust's Unicode meanings, so both give the same verdict; `tests/offline_parity.rs` pins that over a fixture of patterns and answers. If you want a lesson to work offline, keep its patterns plain.
 
-**Checked against the version it was given in.** An answer a phone gave offline is checked against the course version the phone had, not the server's newest, and the server records it under that version. If that version has since been deleted, the answers are kept and an admin sees "N answers from N people are saved for <id> <version>, which was deleted" as a notice on the course list under **Manage**, with **I've permanently deleted it**, which purges them (`GET /api/manage/courses/offline-saved`, admins and facilitators of that course).
+**Checked against the version it was given in.** An answer a phone gave offline is checked against the course version the phone had, not the server's newest, and the server records it under that version. If that version has since been deleted, the answers are kept and an admin sees "N answers from N people are saved for <id> <version>, which was deleted" as a notice on the course list under **Admin**, then **Courses**, with **I've permanently deleted it**, which purges them (`GET /api/manage/courses/offline-saved`, admins and facilitators of that course).
 
 ## 9. Starters and solutions
 
@@ -1869,7 +1869,7 @@ Work through this list for each module.
 
 ## 14. Starter module
 
-The starter module, `example-course`, is a small complete course to copy: one chapter of three lessons, one of each common kind. Download it from the course management screens (`GET /api/manage/starter.zip` gives `example-course.zip`), or copy the files below.
+The starter module, `example-course`, is a small complete course to copy: one chapter of three lessons, one of each common kind. Download it with the **Download starter module** button at the top of this page (`GET /api/help/starter.zip` gives `example-course.zip`), or copy the files below.
 
 **The download is made from this section.** Each file below is the fenced block on the line straight after a `<!-- starter: <path> -->` comment (the comment doesn't show on GitHub or in the app), and the server zips those blocks as `example-course/<path>`, with one more file: `_lib/checkkit.py`, a copy of the Python module's check library (section 10), which the Python lesson's check uses. So the starter is always exactly what this reference shows, and `cargo test` (`tests/course_starter.rs`) checks that it passes `trainer validate`, `trainer validate --sandbox` and an import's dry run. A file block uses a longer fence than any fence inside it (four backticks around a `lesson.md`).
 
@@ -2445,3 +2445,14 @@ text = "The data inventory marks finance.revenue_monthly as endorsed. Its Septem
 id = "owner"
 text = "Priya Raman in Finance owns the revenue glossary term and finance.revenue_monthly."
 ````
+
+## 16. Handing a course over
+
+You don't need admin rights to write a course. Build and test it on your own computer, then give it to an admin outside the app: by email, a shared drive or a message.
+
+1. Pack it. Run `trainer pack my-course --out my-course.zip`, or zip the folder yourself. Keep the folder inside the zip, so `example-course/module.toml` and not a bare `module.toml`.
+2. Check it first. `trainer pack` runs `trainer validate` on the folder for you; if you zip it yourself, run `trainer validate my-course` first and fix every error.
+3. Send the zip to an admin. They add it in the app under Admin, then Courses (upload a zip), or, if the course lives on GitHub, under Admin, then Sources.
+4. The admin's upload runs the same checks as `validate` and shows any problems before the course goes in.
+
+If you are an admin or facilitator yourself, skip the hand-over: upload the zip under Admin, then Courses.

@@ -1,10 +1,11 @@
 // Profiles (#/profiles, local app): who is learning on this computer.
 // Each profile keeps its own progress and files; only a paired profile
-// syncs with a server. Also the profile's preferences.
+// syncs with a server. Also the profile's preferences, and a way to the
+// app's theme page.
 
 import * as api from "../api.js";
 import { h, icon } from "../ui.js";
-import { prefsCard } from "./account.js";
+import { prefsCard, prefsSaver } from "./account.js";
 
 /** `onSwitched` reloads the app as the chosen profile; `onPrefs` applies
  * saved preferences. */
@@ -77,7 +78,15 @@ export async function profilesView({ prefs, onSwitched, onPrefs }, ctx) {
       status,
     ),
     h("section", { class: "account-card" }, h("h2", {}, "Add a profile"), add),
-    prefsCard(prefs, onPrefs, "Kept with this profile, and with your account once it syncs.", ctx.me && ctx.me.os, { summary: ctx.summary, game: !!(ctx.theme && ctx.theme.game) }),
+    prefsCard(prefsSaver(prefs, onPrefs), "Kept with this profile, and with your account once it syncs.", ctx.me && ctx.me.os, { summary: ctx.summary, game: !!(ctx.theme && ctx.theme.game) }),
+    // The local app's theme page sits with the person (spec section 6).
+    h(
+      "section",
+      { class: "account-card" },
+      h("h2", {}, "Theme"),
+      h("p", { class: "meta" }, "Choose and edit this app's theme."),
+      h("p", {}, h("a", { class: "button", href: "#/settings/theme" }, "Theme settings")),
+    ),
     h(
       "section",
       { class: "account-card" },

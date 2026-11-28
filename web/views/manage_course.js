@@ -1,4 +1,4 @@
-// One course (#/manage/c/<id>, Plan 2e): its versions with Activate (roll
+// One course (#/admin/courses/c/<id>, Plan 2e): its versions with Activate (roll
 // back or forward) behind a confirm sheet that names the draft events
 // following the change; its visibility (people and groups); its
 // assignments with each person's progress; its log; and Remove. While a
@@ -7,7 +7,7 @@
 // diagnostics are set as text.
 
 import * as api from "../api.js";
-import { h, errorBox, confirmSheet, manageNav, when, enc, flightLock } from "../ui.js";
+import { h, errorBox, confirmSheet, adminNav, when, enc, flightLock } from "../ui.js";
 import { peoplePicker, personName } from "./manage_groups.js";
 import { dueLabel, localToday, statusTag, missingText } from "./reminders.js";
 
@@ -65,10 +65,20 @@ let editorSeq = 0;
  * last two the people (a search) and groups (a list) they name.
  * `names` maps a user id to how they read; `groups` are the live groups.
  * `legend` and `what` word it for something other than a course (a
- * theme's "Available to", Phase 15).
+ * theme's "Who can use it", Phase 18).
+ *
+ * `listOnly` (a theme, spec section 4): no mode radios, only the list, and
+ * an empty list means everyone, so `value()` reads `all` or `only`. A
+ * stored Except or unreadable rule starts it empty. A course never sets it:
+ * there `Only([])` keeps meaning nobody.
  */
-export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, onChange = () => {}, legend = "Who sees this course", what = "see this course", noun = "it" }) {
-  let state = visState(rule);
+export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, onChange = () => {}, legend = "Who sees this course", what = "see this course", noun = "it", listOnly = false }) {
+  const listState = (r) => {
+    const s = visState(r);
+    return { mode: "only", targets: s.mode === "except" ? [] : s.targets };
+  };
+  let state = listOnly ? listState(rule) : visState(rule);
+  const value = () => (listOnly ? { mode: state.targets.length ? "only" : "all", targets: state.targets } : state);
   const n = ++editorSeq;
   const group = `vis-${n}`;
   const groupName = new Map(groups.map((g) => [g.id, g.name]));
@@ -78,9 +88,9 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
   const set = (next) => {
     state = next;
     draw();
-    onChange(state);
+    onChange(value());
   };
-  const radios = Object.entries(VISIBILITY_MODES).map(([mode, text]) => {
+  const radios = listOnly ? [] : Object.entries(VISIBILITY_MODES).map(([mode, text]) => {
     const id = `${group}-${mode}`;
     const input = h("input", { type: "radio", id, name: group, value: mode, checked: state.mode === mode, onchange: () => set(visMode(state, mode)) });
     return h("label", { class: "choice", for: id }, input, h("span", {}, text));
@@ -110,7 +120,7 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
     "Add group",
   );
   function draw() {
-    summary.textContent = visSummary(state, label, what);
+    summary.textContent = visSummary(value(), label, what);
     if (state.mode === "all") return targetsBox.replaceChildren();
     targetsBox.replaceChildren(
       state.targets.length
@@ -121,7 +131,9 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
               h("li", { class: "member-row" }, h("span", { class: "member-name" }, label(t)), h("button", { type: "button", "aria-label": `Take ${label(t)} off the list`, onclick: () => set(visRemove(state, t)) }, "Remove")),
             ),
           )
-        : h("p", { class: "meta" }, state.mode === "only" ? `Add the people or groups who may ${what.replace(/ this \w+$/, "")} ${noun}.` : `Add the people or groups who may not ${what.replace(/ this \w+$/, "")} ${noun}.`),
+        : listOnly
+          ? "" // an empty theme list needs no hint: its summary says everyone
+          : h("p", { class: "meta" }, state.mode === "only" ? `Add the people or groups who may ${what.replace(/ this \w+$/, "")} ${noun}.` : `Add the people or groups who may not ${what.replace(/ this \w+$/, "")} ${noun}.`),
       picker.el,
       h("div", { class: "field" }, h("label", { for: groupSelectId }, "Add a group"), h("div", { class: "inline-row" }, groupSelect, addGroup)),
     );
@@ -130,9 +142,11 @@ export function visibilityEditor({ rule, groups = [], names = new Map(), ctx, on
   const el = h("fieldset", { class: "choices visibility-editor" }, h("legend", {}, legend), ...radios, summary, targetsBox);
   return {
     el,
-    value: () => state,
+    value,
+    // The summary line, which the next change redraws.
+    summary,
     reset: (r) => {
-      state = visState(r);
+      state = listOnly ? listState(r) : visState(r);
       for (const l of radios) {
         const i = l.querySelector("input");
         i.checked = i.value === state.mode;
@@ -230,7 +244,7 @@ export function bundledText(parts) {
 export async function manageCourseView({ id }, ctx) {
   const c = await api.manageCourse(id);
   const page = h("section", { class: "page manage-page manage-course" });
-  const crumbs = h("p", { class: "crumbs" }, h("a", { href: "#/manage" }, "Courses"));
+  const crumbs = h("p", { class: "crumbs" }, h("a", { href: "#/admin/courses" }, "Courses"));
   const live = liveLine(c.live_events);
   const head = h(
     "div",
@@ -238,7 +252,7 @@ export async function manageCourseView({ id }, ctx) {
     h("h1", {}, c.title || c.id),
     h("span", { class: "pill-row" }, c.active_version ? h("span", { class: "tag" }, `Version ${c.active_version}`) : h("span", { class: "tag tag-fail" }, "Removed")),
   );
-  page.append(manageNav("courses"), crumbs, head, h("p", { class: "meta" }, `Course id ${c.id}`));
+  page.append(adminNav("courses", ctx.me), crumbs, head, h("p", { class: "meta" }, `Course id ${c.id}`));
   if (live) page.append(h("p", { class: "banner live-hold", role: "status" }, live));
   const parts = coursePageParts(c);
   if (c.kind === "bundled") {
@@ -351,7 +365,7 @@ export async function manageCourseView({ id }, ctx) {
           rmsg.replaceChildren();
           try {
             await api.removeCourse(c.id);
-            location.hash = "#/manage";
+            location.hash = "#/admin/courses";
           } catch (e) {
             rmsg.replaceChildren(errorBox(e));
           }
@@ -501,4 +515,4 @@ function newAssignment(c, groupList, names, ctx) {
   );
 }
 
-export const courseHref = (id) => `#/manage/c/${enc(id)}`;
+export const courseHref = (id) => `#/admin/courses/c/${enc(id)}`;

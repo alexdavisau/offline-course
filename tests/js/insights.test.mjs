@@ -27,13 +27,13 @@ import {
   NO_PEOPLE_TEXT,
 } from "../../web/views/insights_format.js";
 import "./fake_dom.mjs";
+import { adminNav } from "../../web/ui.js";
 import { splitHash } from "../../web/links.js";
 import * as api from "../../web/api.js";
 import { insightsCoursesView, insightsFunnelView, insightsLessonView, insightsPeopleView, resetInsightsFilters, insightsRoute, lessonHref, funnelHref, peopleHref } from "../../web/views/manage_insights.js";
 
 const FORMAT_SRC = fs.readFileSync(new URL("../../web/views/insights_format.js", import.meta.url), "utf8");
 const VIEWS_SRC = fs.readFileSync(new URL("../../web/views/manage_insights.js", import.meta.url), "utf8");
-const UI_SRC = fs.readFileSync(new URL("../../web/ui.js", import.meta.url), "utf8");
 const APP_SRC = fs.readFileSync(new URL("../../web/app.js", import.meta.url), "utf8");
 
 const AT = 1_800_000_000;
@@ -257,15 +257,18 @@ test("a refresh within 30 s fails with the server's Retry-After", async () => {
 
 // ---------- navigation ----------
 
-test("manageNav lists Insights last", () => {
-  const a = UI_SRC.indexOf("export function manageNav(");
-  const body = UI_SRC.slice(a, UI_SRC.indexOf("\n}\n", a));
-  const keys = [...body.matchAll(/\["(\w+)", "[^"]+", "([^"]+)"\]/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(keys.at(-1), ["insights", "#/manage/insights"]);
+test("adminNav lists Insights last", () => {
+  const facilitator = { role: "server", id: "u1", roles: ["facilitator"] };
+  const tabs = walk(adminNav("insights", facilitator)).filter((n) => n.tag === "a");
   assert.deepEqual(
-    keys.map((k) => k[0]),
-    ["courses", "updates", "sources", "groups", "authoring", "insights"],
+    tabs.map((a) => [a.textContent, a.getAttribute("href")]).at(-1),
+    ["Insights", "#/admin/insights"],
   );
+  assert.deepEqual(
+    tabs.map((a) => a.textContent),
+    ["Courses", "Groups", "Updates", "Sources", "Insights"],
+  );
+  assert.equal(tabs.at(-1).getAttribute("aria-current"), "page");
 });
 
 test("the four Insights routes match their hashes, encoded / and # included", () => {
@@ -274,16 +277,16 @@ test("the four Insights routes match their hashes, encoded / and # included", ()
     const r = insightsRoute(parts, params);
     return r && { view: r.view, params: r.params };
   };
-  assert.deepEqual(route("#/manage/insights"), { view: insightsCoursesView, params: {} });
-  assert.deepEqual(route("#/manage/insights/people"), { view: insightsPeopleView, params: { course: "" } });
-  assert.deepEqual(route("#/manage/insights/people?course=a%20b"), { view: insightsPeopleView, params: { course: "a b" } });
-  assert.deepEqual(route("#/manage/insights/c/de%2Fmo"), { view: insightsFunnelView, params: { course: "de/mo" } });
-  assert.deepEqual(route("#/manage/insights/c/demo/l/L%2F1%231"), { view: insightsLessonView, params: { course: "demo", key: "L/1#1" } });
+  assert.deepEqual(route("#/admin/insights"), { view: insightsCoursesView, params: {} });
+  assert.deepEqual(route("#/admin/insights/people"), { view: insightsPeopleView, params: { course: "" } });
+  assert.deepEqual(route("#/admin/insights/people?course=a%20b"), { view: insightsPeopleView, params: { course: "a b" } });
+  assert.deepEqual(route("#/admin/insights/c/de%2Fmo"), { view: insightsFunnelView, params: { course: "de/mo" } });
+  assert.deepEqual(route("#/admin/insights/c/demo/l/L%2F1%231"), { view: insightsLessonView, params: { course: "demo", key: "L/1#1" } });
   // The links the screens build come back as what they name.
   assert.deepEqual(route(lessonHref("c/1", "k#?/2")), { view: insightsLessonView, params: { course: "c/1", key: "k#?/2" } });
   assert.deepEqual(route(funnelHref("x?y")), { view: insightsFunnelView, params: { course: "x?y" } });
   assert.deepEqual(route(peopleHref("p&q")), { view: insightsPeopleView, params: { course: "p&q" } });
-  for (const bad of ["#/manage/insights/c", "#/manage/insights/c/demo/l", "#/manage/insights/c/demo/x/L1", "#/manage/insights/nope", "#/manage/courses"]) {
+  for (const bad of ["#/admin/insights/c", "#/admin/insights/c/demo/l", "#/admin/insights/c/demo/x/L1", "#/admin/insights/nope", "#/admin/courses"]) {
     assert.equal(route(bad), null, bad);
   }
   assert.match(APP_SRC, /insightsRoute\(parts, params\)/, "app.js routes through the matcher");
@@ -439,7 +442,7 @@ test("Courses sorts by Active 30 d, descending, and every column header sorts", 
   assert.ok(t.includes("<b>Bravo</b>: Also played by 4 tables in 2 events (not counted above)"));
   assert.ok(t.includes("2 removed courses (not shown)"));
   // Each row links to its funnel.
-  assert.ok(find(node, (x) => x.tag === "a" && x.attrs.href === "#/manage/insights/c/b"));
+  assert.ok(find(node, (x) => x.tag === "a" && x.attrs.href === "#/admin/insights/c/b"));
   // Download CSV carries the filters.
   const csv = find(node, (x) => x.tag === "a" && "download" in x.attrs);
   assert.equal(csv.attrs.href, "/api/manage/insights/courses?format=csv");
@@ -494,7 +497,7 @@ test("the funnel lists stall points first, prints every number beside its bar, a
   assert.ok(bars.every((b) => b.attrs["aria-hidden"] === "true" && b.children[0].tag === "span"));
   assert.ok(t.includes("33% (2 of 6)"), "the number is printed, not only drawn");
   assert.ok(t.includes(`Updated to 1.2.0 on `) && t.includes("; finishes before then may have dropped"));
-  assert.ok(find(node, (x) => x.tag === "a" && x.attrs.href === "#/manage/insights/c/demo/l/L2"));
+  assert.ok(find(node, (x) => x.tag === "a" && x.attrs.href === "#/admin/insights/c/demo/l/L2"));
   assert.equal(find(node, (x) => x.tag === "a" && "download" in x.attrs).attrs.href, "/api/manage/insights/courses/demo?format=csv");
 });
 
@@ -610,7 +613,7 @@ test("People sorts by name, filters by course, and shows assignments with overdu
   const t = textOf(node);
   assert.ok(t.includes("overdue"));
   assert.ok(t.includes("In progress"));
-  assert.ok(find(node, (x) => x.tag === "a" && x.attrs.href === "#/manage/insights/c/demo/l/L2"), "stuck on links to the lesson");
+  assert.ok(find(node, (x) => x.tag === "a" && x.attrs.href === "#/admin/insights/c/demo/l/L2"), "stuck on links to the lesson");
   const select = find(node, (x) => x.tag === "select");
   assert.ok(select, "a course filter");
   select.value = "b";
@@ -674,7 +677,7 @@ test("changing People's course keeps it in the address, so Back returns to it", 
   } finally {
     delete globalThis.history;
   }
-  assert.deepEqual(replaced, ["#/manage/insights/people?course=a%20b", "#/manage/insights/people"]);
+  assert.deepEqual(replaced, ["#/admin/insights/people?course=a%20b", "#/admin/insights/people"]);
 });
 
 test("long names, titles and People's list cells get a readable column", async () => {

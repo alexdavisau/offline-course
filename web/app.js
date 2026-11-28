@@ -4,7 +4,7 @@
 // place server-rendered lesson HTML goes in.
 
 import * as api from "./api.js";
-import { h, icon, errorBox, xpChip, streakChip, compactChip } from "./ui.js";
+import { h, icon, errorBox, xpChip, streakChip, compactChip, helpMenu, adminNav } from "./ui.js";
 import { libraryView, offlineLibraryView } from "./views/library.js";
 import { moduleView, offlineModuleView } from "./views/module.js";
 import { phoneLessonView, phoneWaiting, keptAtSignInText, sessionEnded } from "./views/phone.js";
@@ -16,6 +16,7 @@ import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
 import { accountView, confirmSignOut, endSession, markSigningOut } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
+import { siteNameView } from "./views/admin_site.js";
 import { profilesView } from "./views/profiles.js";
 import { pairView } from "./views/pair.js";
 import { getAppView } from "./views/get_app.js";
@@ -35,6 +36,7 @@ import { manageUpdatesView } from "./views/manage_updates.js";
 import { manageGroupsView } from "./views/manage_groups.js";
 import { insightsRoute } from "./views/manage_insights.js";
 import { splitHash } from "./links.js";
+import { adminTabs, atLeast, firstAdminTab, oldRoute, topNav } from "./nav.js";
 import { authoringView } from "./views/authoring.js";
 import { reminders } from "./views/reminders.js";
 import { avatarImg, chosenAvatar } from "./avatars.js";
@@ -281,32 +283,34 @@ async function loadSummary() {
   }
 }
 
+// The ? menu (spec section 2b): one, kept across header redraws, so a
+// redraw while it is open leaves it open.
+let help = null;
+
 function renderHeader() {
+  const nav = topNav(me);
+  const local = !!me && me.role === "local";
   const end = [];
   if (learner && summary && theme.game) end.push(streakChip(summary), xpChip(summary), compactChip(summary));
+  if (nav.help) end.push((help ||= helpMenu()));
   // The learner's avatar (identity, so shown with the game layer off too),
   // or the generic icon when the summary couldn't load.
   const face = () => (summary && summary.avatar ? avatarImg(summary.avatar, { size: 28, cls: "header-avatar" }) : icon("user"));
-  // On the server the name opens the account page (an icon on phones).
-  if (learner && isServer() && me.id) end.push(h("a", { class: "learner account-link", href: "#/account", title: "Your account", "aria-label": `Your account: ${learner.name}` }, face(), h("span", { class: "account-name" }, learner.name)));
-  // In the local app the name opens the profiles page.
+  // On the server the name opens the profile (an icon on phones);
+  // Sign out lives there, not in the header (Plan 18, Open point 1).
+  if (learner && isServer() && me.id) end.push(h("a", { class: "learner account-link", href: "#/account", title: "Your profile", "aria-label": `Your profile: ${learner.name}` }, face(), h("span", { class: "account-name" }, learner.name)));
+  // In the local app the name opens the profiles page, whose Theme card
+  // leads to the theme page.
   else if (learner) end.push(h("a", { class: "learner account-link", href: "#/profiles", title: "Profiles", "aria-label": `Profiles: ${learner.name}` }, face(), h("span", { class: "account-name" }, learner.name)));
-  if (isServer() && me.id) end.push(h("button", { type: "button", class: "outline signout", onclick: signOut, "aria-label": "Sign out", title: "Sign out" }, icon("sign-out"), h("span", { class: "signout-text" }, "Sign out")));
   // The local app has no window to close: the page stops it (I2).
-  if (me && me.role === "local") end.push(quitButton(quitDeps));
-  // The configurator is admin only (always the case in the local app).
-  const themeLink = document.querySelector('[data-nav="theme"]');
-  if (themeLink) themeLink.hidden = !isAdmin();
-  // The facilitator console: server role, facilitator only.
-  const eventsLink = document.querySelector('[data-nav="events"]');
-  if (eventsLink) eventsLink.hidden = !isFacilitator();
-  // Course management: server role, admin or facilitator (E25: the local
-  // app's /api/me lists admin too, so the role alone isn't enough).
-  // Get the app: server role, signed in.
-  const getAppLink = document.querySelector('[data-nav="get-app"]');
-  if (getAppLink) getAppLink.hidden = !(isServer() && me.id);
-  const manageLink = document.querySelector('[data-nav="manage"]');
-  if (manageLink) manageLink.hidden = !canManage();
+  if (local) end.push(quitButton(quitDeps));
+  // Each top link from the one rule (web/nav.js): Events and Admin for
+  // anyone at least facilitator, Get the app on the server. The installed
+  // app is the app, so it has no Get the app.
+  for (const a of document.querySelectorAll(".topbar nav [data-nav]")) {
+    const k = a.dataset.nav;
+    a.hidden = !nav.links.includes(k) || (k === "get-app" && standalone());
+  }
   document.body.classList.toggle("signed-out", isServer() && !me.id);
   document.body.classList.toggle("signed-in", isServer() && !!me.id);
   headerEnd.replaceChildren(...end);
@@ -355,7 +359,7 @@ function showMemberChrome() {
   const on = memberChromeOn(location.hash);
   bar.update(on ? eventStatus : null, on ? eventProblem : null);
   const ev = liveEvent(eventStatus);
-  overlay.update(on ? eventStatus : null, ev && isFacilitator() ? `#/facilitator/e/${encodeURIComponent(ev.id)}` : null);
+  overlay.update(on ? eventStatus : null, ev && atLeast(me, "facilitator") ? `#/facilitator/e/${encodeURIComponent(ev.id)}` : null);
 }
 
 async function pollEvent() {
@@ -421,19 +425,9 @@ function isServer() {
   return !!me && me.role === "server";
 }
 
-/** Whether /api/me lists the admin role (the local app's one learner does). */
-function isAdmin() {
-  return !!me && Array.isArray(me.roles) && me.roles.includes("admin");
-}
-
-/** Whether the signed-in server user may manage courses (Plan 2e, E25). */
-function canManage() {
-  return isServer() && !!me.id && Array.isArray(me.roles) && (me.roles.includes("admin") || me.roles.includes("facilitator"));
-}
-
-/** Whether the signed-in server user may run events. */
-function isFacilitator() {
-  return isServer() && !!me.id && Array.isArray(me.roles) && me.roles.includes("facilitator");
+/** Whether this is the local app (its one learner runs the site) or a server admin. */
+function siteAdmin() {
+  return (!!me && me.role === "local") || atLeast(me, "admin");
 }
 
 async function loadMe() {
@@ -674,6 +668,14 @@ async function route() {
     }
     startPwa();
     if (!live()) return;
+    // An old link (spec section 7) moves to its new place, keeping its
+    // query and adding no history entry; the next route() shows it.
+    const asked = parseHash();
+    const moved = oldRoute(asked.parts, asked.params, me);
+    if (moved) {
+      location.replace(moved);
+      return;
+    }
     const first = parseHash().parts;
     // An invite or reset link opens whether or not someone is signed in here.
     if (isServer() && first[0] === "invite" && first.length === 2) {
@@ -729,7 +731,7 @@ async function route() {
     keepIdentity();
     // `onPrefs` and `rerender`: a setup lesson's "doing it on" control saves
     // a preference and, when the tool check's mode changes, draws the page again.
-    const ctx = { theme, prefs: () => prefs, onPrefs: prefsSaved, rerender: route, learner, summary, live, onLeave, refreshHeader, syncCourses, lastSync: () => lastSync, phoneStore: currentPhoneStore, lostLearner, reloadTheme, admin: isAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
+    const ctx = { theme, prefs: () => prefs, onPrefs: prefsSaved, rerender: route, learner, summary, live, onLeave, refreshHeader, syncCourses, lastSync: () => lastSync, phoneStore: currentPhoneStore, lostLearner, reloadTheme, admin: siteAdmin(), me, event: () => eventStatus, eventProblem: () => eventProblem, onEventStatus };
 
     const { parts, params } = parseHash();
     // A member of a live event starts in it: the landing until the case
@@ -772,10 +774,7 @@ async function route() {
     } else if (parts[0] === "sync" && parts.length === 1 && !isServer()) {
       setNav(null);
       show(await pairView({}, ctx));
-    } else if (parts[0] === "admin" && parts[1] === "users" && parts.length === 2 && isServer() && isAdmin()) {
-      setNav(null);
-      show(await adminUsersView({}, ctx));
-    } else if (parts[0] === "facilitator" && isFacilitator()) {
+    } else if (parts[0] === "facilitator" && atLeast(me, "facilitator")) {
       setNav("events");
       const [, e, id, sub] = parts;
       if (parts.length === 1) show(await facilitatorEventsView({}, ctx));
@@ -793,22 +792,38 @@ async function route() {
       setNav(null);
       forgetEventLink(storage());
       show(await eventEntryView({ id: parts[1], team: parts[3] || null }, ctx));
-    } else if (parts[0] === "manage" && canManage()) {
-      setNav("manage");
-      const [, sub, id] = parts;
-      if (parts.length === 1) show(await manageCoursesView({}, ctx));
-      else if (sub === "c" && parts.length === 3) show(await manageCourseView({ id }, ctx));
-      else if (sub === "sources" && parts.length === 2) show(await manageSourcesView({}, ctx));
-      else if (sub === "updates" && parts.length === 2) show(await manageUpdatesView({}, ctx));
-      else if (sub === "groups" && parts.length === 2) show(await manageGroupsView({}, ctx));
-      else if (sub === "authoring" && parts.length === 2) show(await authoringView({ section: params.get("s") }, ctx));
-      else if (sub === "insights") {
+    } else if (parts[0] === "admin" && parts.length === 1 && firstAdminTab(me)) {
+      // The Admin link (spec section 3): Site name for an admin, Courses
+      // for a facilitator.
+      location.replace(`#/admin/${firstAdminTab(me)}`);
+      return;
+    } else if (parts[0] === "admin" && adminTabs(me).some((t) => t.key === parts[1])) {
+      // A tab `me` may open (web/nav.js); any other is Page not found below,
+      // never a page whose requests the server refuses.
+      setNav("admin");
+      const [, tab, sub, id] = parts;
+      const two = parts.length === 2;
+      // The installed app with no signal: Admin is the server's, so it says
+      // so as other server-only pages do, rather than a form that can't save.
+      if (standalone() && navigator.onLine === false) show(h("section", { class: "page manage-page" }, h("h1", {}, "Admin"), adminNav(tab, me), errorBox(new Error(api.UNREACHABLE))));
+      else if (tab === "site" && two) show(siteNameView(ctx));
+      else if (tab === "themes" && two) show(await settingsView({ name: params.get("name"), base: "#/admin/themes" }, ctx));
+      else if (tab === "users" && two) show(await adminUsersView({}, ctx));
+      else if (tab === "courses" && two) show(await manageCoursesView({}, ctx));
+      else if (tab === "courses" && sub === "c" && parts.length === 4) show(await manageCourseView({ id }, ctx));
+      else if (tab === "groups" && two) show(await manageGroupsView({}, ctx));
+      else if (tab === "updates" && two) show(await manageUpdatesView({}, ctx));
+      else if (tab === "sources" && two) show(await manageSourcesView({}, ctx));
+      else if (tab === "insights") {
         const r = insightsRoute(parts, params);
         show(r ? await r.view(r.params, ctx) : notFound());
-      }
-      else show(notFound());
-    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && isAdmin()) {
-      setNav("theme");
+      } else show(notFound());
+    } else if (parts[0] === "help" && parts[1] === "authoring" && parts.length === 2 && topNav(me).help) {
+      // The ? menu's guide (spec section 8): every signed-in person, and the local app.
+      setNav(null);
+      show(await authoringView({ section: params.get("s") }, ctx));
+    } else if (parts[0] === "settings" && parts[1] === "theme" && parts.length === 2 && siteAdmin()) {
+      setNav(null);
       show(await settingsView({ name: params.get("name") }, ctx));
     } else {
       setNav(null);

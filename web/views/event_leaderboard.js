@@ -6,6 +6,7 @@
 
 import * as api from "../api.js";
 import { h } from "../ui.js";
+import { atLeast } from "../nav.js";
 import { bonusModeText, eventHref, statePill, testBadge } from "./facilitator_events.js";
 
 export const REFRESH_MS = 5000;
@@ -24,7 +25,7 @@ export function hiddenForTest(status, id) {
 }
 
 export async function eventLeaderboardView({ id }, ctx) {
-  const facilitator = Array.isArray(ctx.me && ctx.me.roles) && ctx.me.roles.includes("facilitator");
+  const facilitator = atLeast(ctx.me, "facilitator");
   if (!facilitator) {
     let status = null;
     try {

@@ -490,7 +490,7 @@ fn user_in_one_live_event_at_a_time() {
 }
 
 #[test]
-fn only_learners_can_be_members() {
+fn only_enabled_accounts_with_a_role_can_be_members() {
     let env = Env::new();
     let fac = env.facilitator();
     let id = env.event(&fac, "Night");
@@ -498,7 +498,9 @@ fn only_learners_can_be_members() {
     let facil = env.user("helper", &[UserRole::Facilitator]);
     let gone = env.learner("gone");
     env.accounts.set_disabled(&gone, true).unwrap();
-    for (who, name) in [(&admin, "boss"), (&facil, "helper"), (&gone, "gone")] {
+    let nobody = env.user("nobody", &[]);
+    // A disabled account and one with no role are refused, by name.
+    for (who, name) in [(&gone, "gone"), (&nobody, "nobody")] {
         let err = env.events.add_members(&id, &[who], None, &fac).unwrap_err();
         assert_eq!(err.status(), 400, "{name}");
         assert!(err.to_string().contains(name), "{err}");
@@ -509,10 +511,13 @@ fn only_learners_can_be_members() {
         .unwrap_err();
     assert_eq!(err.status(), 400);
     assert!(env.events.members(&id).unwrap().is_empty(), "nothing added");
-    // A learner who is also an admin is still a learner.
+    // Roles are additive: an admin or a facilitator may sit at a real
+    // event's table, as may a learner who is also an admin.
     let both = env.user("both", &[UserRole::Learner, UserRole::Admin]);
-    env.events.add_members(&id, &[&both], None, &fac).unwrap();
-    assert_eq!(env.events.members(&id).unwrap().len(), 1);
+    for who in [&admin, &facil, &both] {
+        env.events.add_members(&id, &[who], None, &fac).unwrap();
+    }
+    assert_eq!(env.events.members(&id).unwrap().len(), 3);
 }
 
 #[test]

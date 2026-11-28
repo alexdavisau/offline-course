@@ -9,6 +9,9 @@ export class ApiError extends Error {
   }
 }
 
+/** What a request that never reached the server fails with (status 0). */
+export const UNREACHABLE = "Can't reach the training app. Is it still running?";
+
 // Called on a 401 from any endpoint but sign-in and /api/me (the server
 // role sets it to show the sign-in page).
 let onUnauthorised = null;
@@ -52,7 +55,7 @@ async function send(method, path, body, raw, rawType, init) {
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError(0, "Can't reach the training app. Is it still running?");
+    throw new ApiError(0, UNREACHABLE);
   }
   let data = null;
   try {
@@ -258,9 +261,9 @@ export const facilitatorLeaderboard = (id) => request("GET", `${eventPath(id)}/l
 export const award = (id, team, points, label) => request("POST", `${eventPath(id)}/awards`, { team, points, label });
 // Cancels the award at that log `seq` (once; 409 after the close).
 export const voidAward = (id, award) => request("POST", `${eventPath(id)}/awards/${seg(String(award))}/void`);
-// Enabled learners whose username or display name contains `q`; for a
-// test event (`event`), facilitators too.
-export const findUsers = (q, event) => request("GET", `/api/facilitator/users?q=${seg(q)}${event ? `&event=${seg(event)}` : ""}`);
+// Enabled accounts with a role (roles are additive) whose username or
+// display name contains `q`.
+export const findUsers = (q) => request("GET", `/api/facilitator/users?q=${seg(q)}`);
 // {user_ids?, usernames?, team?}: {added, refused: [{username, reason}], already}.
 export const addMembers = (id, body) => request("POST", `${eventPath(id)}/members`, body);
 // `team` is a table's id, or null to unseat.
@@ -298,9 +301,10 @@ export const offlineSaved = () => request("GET", "/api/manage/courses/offline-sa
 export const purgeOfflineSaved = (id, version) => request("POST", `/api/manage/courses/offline-saved/${seg(id)}/${seg(version)}/purge`);
 // {mode: "all"} or {mode: "only"|"except", targets: [{user}|{group}]}.
 export const setVisibility = (id, rule) => request("PUT", `${coursePath(id)}/visibility`, rule);
-export const starterZipUrl = "/api/manage/starter.zip";
-// The authoring reference: {html, toc: [{id, title, level}]}.
-export const authoring = () => request("GET", "/api/manage/authoring");
+// The authoring reference, {html, toc: [{id, title, level}]}, and its
+// starter module: for every signed-in person (and the local app).
+export const helpStarterZipUrl = "/api/help/starter.zip";
+export const helpAuthoring = () => request("GET", "/api/help/authoring");
 
 // GitHub sources. Tokens are write-only: a source carries only
 // `secret: {set, set_at, set_by}`.

@@ -1,0 +1,5 @@
+id = "header-event"
+version = "1.0.0"
+title = "Header event practice"
+kind = "tech"
+summary = "A two-chapter course an event can play, for the header scenario (tools/tester/test/header_roles.test.mjs)."

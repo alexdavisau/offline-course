@@ -63,16 +63,14 @@ pub struct ModuleEvent {
     pub board_kept: bool,
 }
 
-/// Whether `user` may be on `event`'s roster: a learner, or in a test
-/// event a facilitator too (Plan 2d.1).
-pub fn may_play(user: &User, event: &Event) -> bool {
-    user.has_role(UserRole::Learner)
-        || (event.settings.test && user.has_role(UserRole::Facilitator))
+/// Whether `user` may be on `event`'s roster: anyone with a role (roles
+/// are additive, so staff may sit at a real event's tables too).
+pub fn may_play(user: &User) -> bool {
+    user.at_least(UserRole::Learner)
 }
 
-/// The usernames on `event_id`'s roster that couldn't be on a real
-/// event's: no `learner` role (facilitators added to a test event). A
-/// test event becomes a real one only without them.
+/// The usernames on `event_id`'s roster with no role at all, who couldn't
+/// be on any event's. A test event becomes a real one only without them.
 pub(super) fn non_learners(
     conn: &Connection,
     accounts: &AccountStore,
@@ -81,7 +79,7 @@ pub(super) fn non_learners(
     let mut out = Vec::new();
     for m in members_of(conn, event_id)? {
         if let Some(u) = accounts.get(&m.user_id)? {
-            if !u.has_role(UserRole::Learner) {
+            if !u.at_least(UserRole::Learner) {
                 out.push(u.username);
             }
         }
@@ -91,8 +89,8 @@ pub(super) fn non_learners(
 
 impl EventStore {
     /// Adds `user_ids` to the roster, seated at `team` if given. Each must
-    /// be an enabled account with the `learner` role (or, in a test event,
-    /// the `facilitator` role: colleagues rehearsing, Plan 2d.1), and not in
+    /// be an enabled account with a role (roles are additive, so admins and
+    /// facilitators may sit at a table), and not in
     /// another live event. Allowed until the reveal, so latecomers can be added.
     /// Someone already on this roster is left as they are when `team` is
     /// `None` or their own table; asking to seat them elsewhere is 409
@@ -118,14 +116,9 @@ impl EventStore {
                     Some(u) if u.disabled => {
                         invalid.push(format!("The account {} is disabled", u.username));
                     }
-                    Some(u) if !may_play(&u, &ev) => invalid.push(format!(
-                        "The account {} isn't a learner account, so can't play in an event{}",
-                        u.username,
-                        if u.has_role(UserRole::Facilitator) {
-                            " (a facilitator can play only in a test event)"
-                        } else {
-                            ""
-                        }
+                    Some(u) if !may_play(&u) => invalid.push(format!(
+                        "The account {} has no role, so can't play in an event",
+                        u.username
                     )),
                     Some(u) => users.push(u),
                 }

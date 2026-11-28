@@ -48,7 +48,8 @@ function picked(theme, chosen) {
 }
 
 /**
- * The theme picker for the preferences card: one radio per theme the
+ * The theme picker for the profile's Theme card (whose heading names it,
+ * so its legend is for screen readers only): one radio per theme the
  * person may use, each with a swatch; the default saves `null` (follow the
  * site default). Shown only with two or more. With a saved choice that
  * isn't available any more, it says so, with only the default left too
@@ -92,6 +93,6 @@ export function themePicker({ theme, chosen = null, onPick }) {
     note.textContent = gone(c) ? noteText() : "";
   };
   show(chosen);
-  const el = h("fieldset", { class: "choices theme-picker-pref" }, h("legend", {}, "Theme"), ...radios.map((r) => r.label), note);
+  const el = h("fieldset", { class: "choices theme-picker-pref" }, h("legend", { class: "visually-hidden" }, "Theme"), ...radios.map((r) => r.label), note);
   return { el, show };
 }

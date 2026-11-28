@@ -1,10 +1,10 @@
-// Standing groups (#/manage/groups, Plan 2e Alex Q3): list, add, rename,
+// Standing groups (#/admin/groups, Plan 2e Alex Q3): list, add, rename,
 // add and remove members, remove. Groups are for assignments and course
 // visibility; event tables stay separate. Also the people picker the
 // course page uses. Group and display names are set as text.
 
 import * as api from "../api.js";
-import { h, errorBox, confirmSheet, manageNav } from "../ui.js";
+import { h, errorBox, confirmSheet, adminNav } from "../ui.js";
 
 /** A person as the manage screens name them. */
 export function personName(p) {
@@ -184,7 +184,7 @@ export async function manageGroupsView(_params, ctx) {
   return h(
     "section",
     { class: "page manage-page" },
-    manageNav("groups"),
+    adminNav("groups", ctx.me),
     h("div", { class: "page-head" }, h("h1", {}, "Groups")),
     h("p", { class: "meta" }, "Standing groups for assignments and course visibility. A person can be in several. Event tables are separate."),
     add,

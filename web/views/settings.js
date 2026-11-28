@@ -1,17 +1,18 @@
-// Theme configurator (#/settings/theme): pick, duplicate, edit, preview,
-// save, export and import themes. Built-ins are read-only.
-// On the server (Phase 15) it is also where the admin sets the app name,
-// approves each theme and sets who may use it (the course visibility
-// editor), and makes one the default. The default is always approved for
-// everyone; new, duplicated and imported themes start unapproved.
+// Theme configurator (the server's Admin, Themes tab; the local app's
+// theme page): pick, duplicate, edit, preview, save, export and import
+// themes. Built-ins are read-only. On the server (Phase 15) it is also
+// where the admin ticks each theme Enabled and sets who can use it (the
+// course visibility editor's list), and makes one the default. The
+// default is always enabled for everyone; new, duplicated and imported
+// themes start not enabled.
 // The form is the model: every edit regenerates the TOML here and asks the
 // server to preview it. The preview's CSS variables go on the preview panel
 // only (style.setProperty), never into a <style> element.
 
 import * as api from "../api.js";
-import { h, icon, errorBox, progressBar, projectBadge } from "../ui.js";
+import { h, icon, errorBox, progressBar, projectBadge, adminNav } from "../ui.js";
 import { appName } from "../theme_choice.js";
-import { visibilityEditor, visRule, visChanged, knownPeople } from "./manage_course.js";
+import { visibilityEditor, visState, visSummary, visChanged, knownPeople } from "./manage_course.js";
 
 const COLOUR_TOKENS = ["ground", "surface", "raised", "line", "text", "muted", "accent", "on_accent", "xp", "pass", "fail"];
 const CODE_TOKENS = ["keyword", "string", "number", "comment", "def", "builtin", "operator"];
@@ -215,18 +216,18 @@ function messageList(cls, items) {
 // ---------- the screen ----------
 
 /** The tags a theme carries in the list: built-in, the one in use (the
- * default, on the server), unapproved (server), broken. */
+ * default, on the server), not enabled (server), broken. */
 export function themeTags(t, server = false) {
   const tags = [];
   if (t.builtin) tags.push(["tag", "Built-in"]);
   if (t.active) tags.push(["tag tag-complete", server ? "Default" : "In use"]);
-  if (server && t.access && !t.access.approved) tags.push(["tag", "Unapproved"]);
+  if (server && t.access && !t.access.approved) tags.push(["tag", "Not enabled"]);
   if (t.error) tags.push(["tag tag-fail", "Broken"]);
   return tags;
 }
 
-/** The theme list, with `name` marked as the one being viewed. */
-function themePicker(list, name, server = false) {
+/** The theme list, with `name` marked as the one being viewed; each links to `${base}?name=…`. */
+function themePicker(list, name, server, base) {
   return h(
     "ul",
     { class: "theme-picker", "aria-label": "Themes" },
@@ -236,7 +237,7 @@ function themePicker(list, name, server = false) {
         {},
         h(
           "a",
-          { href: `#/settings/theme?name=${encodeURIComponent(t.name)}`, class: t.name === name ? "selected" : null, "aria-current": t.name === name ? "true" : null },
+          { href: `${base}?name=${encodeURIComponent(t.name)}`, class: t.name === name ? "selected" : null, "aria-current": t.name === name ? "true" : null },
           h("span", { class: "theme-name" }, t.display_name),
           t.builtin ? null : h("span", { class: "meta" }, t.name),
           h("span", { class: "theme-tags" }, themeTags(t, server).map(([cls, text]) => h("span", { class: cls }, text))),
@@ -247,11 +248,12 @@ function themePicker(list, name, server = false) {
 }
 
 /** A theme that cannot be loaded: the picker stays, with its problems. */
-function brokenThemePage(list, active, name, err) {
+function brokenThemePage(list, active, name, err, base, nav) {
   const lines = err.diagnostics && err.diagnostics.length ? err.diagnostics : [err.message];
   return h(
     "section",
     { class: "page settings" },
+    nav,
     h("div", { class: "page-head" }, h("h1", {}, "Theme"), h("p", { class: "meta" }, `In use: ${active.display_name}`)),
     h(
       "div",
@@ -259,7 +261,7 @@ function brokenThemePage(list, active, name, err) {
       h(
         "div",
         { class: "settings-side" },
-        themePicker(list, name),
+        themePicker(list, name, false, base),
         h(
           "div",
           { class: "card readonly-note" },
@@ -271,8 +273,8 @@ function brokenThemePage(list, active, name, err) {
   );
 }
 
-/** The app name (server role): one field, saved on its own. */
-function appNameCard(ctx) {
+/** The app name (server role, Admin, Site name tab): one field, saved on its own. */
+export function appNameCard(ctx) {
   const input = h("input", { id: "app-name", value: appName(ctx.theme), maxlength: 40, autocomplete: "off" });
   const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
   const save = h("button", { type: "submit", class: "primary" }, "Save name");
@@ -305,60 +307,115 @@ function appNameCard(ctx) {
 /** Shown over the editor when a theme's stored rule can't be read by this
  * version (`visibility: null`): it admits no learner until replaced. */
 export const UNREADABLE_RULE = "This rule can't be read by this version; choose who may use it.";
+/** The list's summary under that warning, until the list is touched. */
+export const UNREADABLE_LIST_HINT = "Add people or groups, or leave the list empty for everyone.";
+
+const readableRule = (r) => !!r && (r.mode === "all" || r.mode === "only");
 
 /**
- * The body of an availability save. `stored` is the rule as the server
- * sent it (`null`: one this version can't read); `touched` is whether the
- * admin changed the editor. An unreadable rule is sent only once the admin
- * has chosen one, so saving the approval alone never opens it to everyone
- * (the server keeps a field left out).
+ * The body of a theme access save (spec section 4). `enabled` is the tick
+ * box; `targets` the Who can use it list, where empty means everyone;
+ * `stored` the rule as the server sent it (`null`: one this version can't
+ * read); `touched` whether the admin changed the list. The list is sent
+ * when the stored rule is everyone or a list, or once the admin has changed
+ * it, so saving Enabled alone never overwrites an Except or unreadable
+ * rule (the server keeps a field left out). An empty list goes as `all`,
+ * never `Only([])`, which the default theme refuses.
  */
-export function accessBody(approved, editorState, stored, touched) {
-  const body = { approved };
-  if (stored !== null && stored !== undefined) body.visibility = visRule(editorState);
-  else if (touched) body.visibility = visRule(editorState);
+export function themeAccessBody(enabled, targets, stored, touched) {
+  const body = { approved: enabled };
+  if (readableRule(stored) || touched) body.visibility = targets.length ? { mode: "only", targets: targets.map((t) => ({ ...t })) } : { mode: "all" };
   return body;
 }
 
-/** A theme's approval and who may use it (server role, `detail.access`).
- * The default is always approved for everyone, so it shows a note instead. */
+/** A theme's Enabled tick box and Who can use it list (server role,
+ * `detail.access`). The default is always enabled for everyone, so its
+ * tick box is fixed, with a note, and there is nothing to save. */
 export async function availabilityCard(name, detail, say, ctx) {
   const a = detail.access;
   if (a.default) {
-    return h("div", { class: "card availability-card" }, h("h2", { class: "card-label" }, "Availability"), h("p", { class: "meta" }, "This is the default theme, so it is approved and available to everyone. Make another theme the default to restrict it."));
+    return h(
+      "div",
+      { class: "card availability-card" },
+      h("h2", { class: "card-label" }, "Availability"),
+      h("label", { class: "switch locked", for: "theme-enabled" }, Object.assign(h("input", { type: "checkbox", id: "theme-enabled" }), { checked: true, disabled: true }), h("span", {}, "Enabled")),
+      h("p", { class: "meta" }, "This is the default theme, so it is enabled for everyone. Make another theme the default to restrict it."),
+    );
   }
   const [groupList, names] = await Promise.all([api.groups().then((g) => g.groups).catch(() => []), knownPeople()]);
+  const groupName = new Map(groupList.map((g) => [g.id, g.name]));
+  const targetName = (t) => (t.user ? names.get(t.user) || "A person" : `the group ${groupName.get(t.group) || "that was removed"}`);
   let saved = { approved: !!a.approved, visibility: a.visibility === undefined ? null : a.visibility };
   let touched = false;
-  const approved = h("input", { type: "checkbox", id: "theme-approved", role: "switch", checked: saved.approved });
+  const enabled = Object.assign(h("input", { type: "checkbox", id: "theme-enabled" }), { checked: saved.approved });
   const save = h("button", { type: "button", class: "primary", disabled: true }, "Save availability");
   const msg = h("div", { "aria-live": "polite" });
   const warning = h("p", { class: "banner rule-unreadable", role: "alert", hidden: saved.visibility !== null }, UNREADABLE_RULE);
-  const ruleChanged = () => (saved.visibility === null ? touched : visChanged(editor.value(), saved.visibility));
-  const changed = () => approved.checked !== saved.approved || ruleChanged();
-  const editor = visibilityEditor({
-    rule: saved.visibility,
-    groups: groupList,
-    names,
-    ctx,
-    legend: "Available to",
-    what: "use this theme",
-    onChange: () => {
-      touched = true;
-      save.disabled = !changed();
-    },
-  });
-  approved.addEventListener("change", () => (save.disabled = !changed()));
+  const keptNote = Object.assign(h("p", { class: "meta" }, "Unticked, nobody can choose it. The list is kept, so ticking it again restores it."), { hidden: saved.approved });
+  const who = h("div", { class: "theme-who" });
+  // The list editor; none while a stored Except rule is shown as its text.
+  let editor = null;
+  const targets = () => (editor ? editor.value().targets : []);
+  const ruleChanged = () => (readableRule(saved.visibility) ? visChanged(editor.value(), saved.visibility) : touched);
+  const changed = () => enabled.checked !== saved.approved || ruleChanged();
+  const refresh = () => {
+    save.disabled = !changed();
+    keptNote.hidden = enabled.checked;
+  };
+  const showList = (rule) => {
+    editor = visibilityEditor({
+      rule,
+      groups: groupList,
+      names,
+      ctx,
+      listOnly: true,
+      legend: "Who can use it",
+      what: "use this theme",
+      onChange: () => {
+        touched = true;
+        refresh();
+      },
+    });
+    who.replaceChildren(editor.el);
+    unreadableHint();
+  };
+  // An unreadable stored rule starts the list empty, whose summary would say
+  // everyone under a warning that it admits nobody: until the list is
+  // touched, the line says what an empty list does instead.
+  const unreadableHint = () => {
+    if (editor && saved.visibility === null && !touched) editor.summary.textContent = UNREADABLE_LIST_HINT;
+  };
+  if (saved.visibility && saved.visibility.mode === "except") {
+    const replace = h(
+      "button",
+      {
+        type: "button",
+        onclick: () => {
+          // Choosing a list is the change: Save then sends it, even empty.
+          touched = true;
+          showList(null);
+          refresh();
+        },
+      },
+      "Replace with a list",
+    );
+    const summary = visSummary(visState(saved.visibility), targetName, "use this theme");
+    who.append(h("fieldset", { class: "choices visibility-editor" }, h("legend", {}, "Who can use it"), h("div", { class: "except-box" }, h("p", { class: "vis-summary" }, summary), replace)));
+  } else {
+    showList(saved.visibility);
+  }
+  enabled.addEventListener("change", refresh);
   save.addEventListener("click", async () => {
     msg.replaceChildren();
     save.disabled = true;
     try {
-      const r = await api.setThemeAccess(name, accessBody(approved.checked, editor.value(), saved.visibility, touched));
+      const r = await api.setThemeAccess(name, themeAccessBody(enabled.checked, targets(), saved.visibility, touched));
       saved = { approved: r.approved, visibility: r.visibility === undefined ? null : r.visibility };
       touched = false;
       warning.hidden = saved.visibility !== null;
+      unreadableHint();
       msg.replaceChildren(h("p", { class: "meta" }, "Saved."));
-      say(r.approved ? `${detail.theme.display_name} is approved.` : `${detail.theme.display_name} is not approved, so nobody can choose it.`);
+      say(r.approved ? `${detail.theme.display_name} is enabled.` : `${detail.theme.display_name} is not enabled, so nobody can choose it.`);
     } catch (e) {
       msg.replaceChildren(errorBox(e));
       save.disabled = false;
@@ -368,17 +425,23 @@ export async function availabilityCard(name, detail, say, ctx) {
     "div",
     { class: "card availability-card" },
     h("h2", { class: "card-label" }, "Availability"),
-    h("label", { class: "switch", for: "theme-approved" }, approved, h("span", {}, "Approved")),
-    h("p", { class: "meta" }, "Only approved themes can be chosen. Admins and facilitators may use every approved theme."),
+    h("label", { class: "switch", for: "theme-enabled" }, enabled, h("span", {}, "Enabled")),
+    h("p", { class: "meta" }, "Ticked: people can choose it in their profile."),
     warning,
-    editor.el,
+    who,
+    keptNote,
     h("div", { class: "card-actions" }, save),
     msg,
   );
 }
 
-export async function settingsView({ name: wanted }, ctx) {
+/**
+ * The theme page. `base` is its own route, which every theme link and hash
+ * change uses: `#/admin/themes` on the server, under the Admin tabs.
+ */
+export async function settingsView({ name: wanted, base = "#/settings/theme" }, ctx) {
   const server = !!(ctx.me && ctx.me.role === "server");
+  const nav = server ? adminNav("themes", ctx.me) : null;
   const list = await api.themes();
   const active = list.find((t) => t.active) || list[0];
   const name = wanted && list.some((t) => t.name === wanted) ? wanted : active.name;
@@ -387,7 +450,7 @@ export async function settingsView({ name: wanted }, ctx) {
     detail = await api.themeDetail(name);
   } catch (e) {
     if (e.status !== 422) throw e;
-    return brokenThemePage(list, active, name, e);
+    return brokenThemePage(list, active, name, e, base, nav);
   }
   const taken = new Set(list.map((t) => t.name));
   const builtin = detail.builtin;
@@ -395,13 +458,13 @@ export async function settingsView({ name: wanted }, ctx) {
   let logoUrl = detail.logo_url;
 
   const page = h("section", { class: "page settings" });
+  if (nav) page.append(nav);
   page.append(h("div", { class: "page-head" }, h("h1", {}, "Theme"), h("p", { class: "meta" }, `${server ? "Default" : "In use"}: ${active.display_name}`)));
   // The server's app name, whichever theme: the header's, and the preview's.
   const siteName = server ? appName(ctx.theme) : null;
-  if (server) page.append(appNameCard(ctx));
 
   // ----- picker -----
-  const picker = themePicker(list, name, server);
+  const picker = themePicker(list, name, server, base);
 
   const status = h("p", { class: "status-line", role: "status" });
   const say = (text, isError) => {
@@ -424,7 +487,7 @@ export async function settingsView({ name: wanted }, ctx) {
         try {
           // The server copies the TOML, logo and fonts, named "<old> copy".
           await api.duplicateTheme(name, target);
-          location.hash = `#/settings/theme?name=${encodeURIComponent(target)}`;
+          location.hash = `${base}?name=${encodeURIComponent(target)}`;
         } catch (e) {
           say(e.diagnostics.length ? e.diagnostics.join("\n") : e.message, true);
         }
@@ -454,7 +517,7 @@ export async function settingsView({ name: wanted }, ctx) {
   async function doImport(doc) {
     try {
       const r = await api.importTheme(doc);
-      location.hash = `#/settings/theme?name=${encodeURIComponent(r.name)}`;
+      location.hash = `${base}?name=${encodeURIComponent(r.name)}`;
     } catch (e) {
       if (e.status === 409 || /reserved/.test(e.message)) {
         pendingDoc = doc;

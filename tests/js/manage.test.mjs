@@ -2,8 +2,9 @@
 // The course management and learner screens' pure rules (Plan 2e Task 10).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDiagnostic, groupDiagnostics, authoringSection, outcomeText, packageLine, backoffMs, transient, sourceText, EMPTY_LIBRARY } from "../../web/views/manage_courses.js";
-import { visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText, coursePageParts, bundledText } from "../../web/views/manage_course.js";
+import fs from "node:fs";
+import { parseDiagnostic, groupDiagnostics, authoringSection, authoringHref, outcomeText, packageLine, backoffMs, transient, sourceText, EMPTY_LIBRARY } from "../../web/views/manage_courses.js";
+import { courseHref, visibilityEditor, visState, visMode, visAdd, visRemove, visRule, visQuery, visSummary, visChanged, activateLabel, liveLine, draftLines, compareVersions, vettingText, coursePageParts, bundledText } from "../../web/views/manage_course.js";
 import { dueLabel, daysUntil, localToday, reminderItems, isFinished, DUE_SOON_DAYS, missingText, STATUS_LABELS, reminders, DISMISSED_KEY } from "../../web/views/reminders.js";
 import { updateAllPlan, applyBody, waitForCheck, STANDING_LINE } from "../../web/views/manage_updates.js";
 import { flightLock } from "../../web/ui.js";
@@ -409,7 +410,8 @@ test("an empty Courses screen says so and offers both ways in", () => {
   assert.equal(EMPTY_LIBRARY.title, "No courses yet");
   assert.equal(EMPTY_LIBRARY.importLabel, "Import course");
   assert.equal(EMPTY_LIBRARY.sourceLabel, "Add a source");
-  assert.equal(EMPTY_LIBRARY.sourceHref, "#/manage/sources");
+  assert.equal(EMPTY_LIBRARY.sourceHref, "#/admin/sources");
+  assert.equal(courseHref("a b"), "#/admin/courses/c/a%20b");
 });
 
 test("a --modules course is labelled neutrally, never as shipping with the server", () => {
@@ -474,4 +476,27 @@ test("offline_saved_notice_and_purge", async () => {
   assert.equal(calls.purged.length, 2);
   assert.equal(calls.done, 2);
   assert.deepEqual(offlineSavedNotices([], d), []);
+});
+
+test("diagnostics and the import card link to the help page", () => {
+  assert.equal(authoringHref("14.2"), "#/help/authoring?s=14.2");
+  const src = fs.readFileSync(new URL("../../web/views/manage_courses.js", import.meta.url), "utf8");
+  assert.ok(!src.includes("#/manage/authoring"));
+  assert.match(src, /href: "#\/help\/authoring" \}, "How to write a course"/);
+});
+
+test("course_editor_keeps_three_modes", async () => {
+  const { walk } = await import("./fake_dom.mjs");
+  const radios = (el) => walk(el).filter((n) => n.tag === "input" && n.attrs.type === "radio");
+  // The course editor (no listOnly): All, Only and Except, as before.
+  const course = visibilityEditor({ rule: { mode: "only", targets: [] } });
+  assert.deepEqual(radios(course.el).map((r) => r.attrs.value), ["all", "only", "except"]);
+  assert.equal(walk(course.el).find((n) => n.tag === "legend").textContent, "Who sees this course");
+  // Only([]) still means nobody for a course.
+  assert.deepEqual(visRule(course.value()), { mode: "only", targets: [] });
+  // The theme's list editor has no radios, and an empty list is everyone.
+  const list = visibilityEditor({ rule: { mode: "all" }, listOnly: true, legend: "Who can use it", what: "use this theme" });
+  assert.equal(radios(list.el).length, 0);
+  assert.deepEqual(list.value(), { mode: "all", targets: [] });
+  assert.equal(walk(list.el).find((n) => n.className && n.className.includes("vis-summary")).textContent, "Everyone can use this theme.");
 });
