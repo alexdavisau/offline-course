@@ -9,13 +9,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - Go public (Phase 19): the repository is prepared for strangers.
-- Feedback moves from Discord to GitHub: questions and ideas go in GitHub Discussions, bugs in issues. Conduct reports and security contact start with an issue that has no details, and the maintainer follows up privately.
   - Home-network names, addresses and hostnames are gone from tests, scripts, compose files and comments; `deploy/render-compose.sh` requires `TRAINER_PUBLIC_ORIGINS` (it stops without it), reads optional `TRAINER_TRUSTED_PROXY`, and has a `TRAINER_CPUS` setting (default 2). The nightly tester needs `TESTER_LIVE_HOSTS` (it refuses to run against a remote host without it); `TESTER_MACHINE` is optional.
   - New README (with screenshots), roadmap, code of conduct, security policy, contributing guide, issue templates and deploy docs written for people who have never seen the project.
   - CI: a gitleaks secret scan over the full history, a crate licence check (`scripts/licence-check.sh`, with a self-test), and Linux gates on every push.
   - Course packs ship with the server image, so the Docker host needs no Rust toolchain.
   - Loading modules parses each lesson's markdown once, so the first library request is faster (about 0.65 s to 0.44 s on a fresh run).
   - Not changed on purpose: the macOS bundle id `au.alexdavis.offline-course` and the Windows registry key `AlexDavis\OfflineCourse`, so upgrades keep working. The installers still say "Offline Course".
+- Feedback moves from Discord to GitHub: questions and ideas go in GitHub Discussions, bugs in issues. Conduct reports and security contact start with an issue that has no details, and the maintainer follows up privately.
 
 ### Fixed
 
