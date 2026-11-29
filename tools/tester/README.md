@@ -107,7 +107,7 @@ The setup client and the browser's address both go through that check. It only e
 
 ## Nightly
 
-`nightly/run-nightly.sh` runs on a Docker host from cron. It tests the image the live `trainer` container runs (`docker container inspect`), never the live container itself: the `trainer-nightly` compose project (`nightly/compose.yml`) starts a scratch trainer from that image on port 8800, with its own volume, the live service's limits and sandbox slots, no published ports and a private network. An `init` service creates the admin `nightly-admin` with a random password, kept only in a 0600 file under `$XDG_RUNTIME_DIR` that is deleted at the end. The tester image (`Dockerfile`: Playwright's `v1.64.0-noble` image, the trainer binary from the image under test, `modules/` and this folder) then runs a full run against `http://trainer:8800` under the machine name from `NIGHTLY_MACHINE` (default `nightly`). Every run starts and ends with `docker compose -p trainer-nightly down -v`, so nothing is left behind.
+`nightly/run-nightly.sh` runs on a Docker host from cron. It tests the image the live `trainer` container runs (`docker container inspect`), never the live container itself: the `trainer-nightly` compose project (`nightly/compose.yml`) starts a scratch trainer from that image on port 8800, with its own volume, the live service's limits and sandbox slots, no published ports and a private network. An `init` service creates the admin `nightly-admin` with a random password, kept only in a 0600 file under `$XDG_RUNTIME_DIR` that is deleted at the end. The tester image (`Dockerfile`: Playwright's `v1.64.0-noble` image, the trainer binary from the image under test, `modules/` and this folder) then runs a full run against `http://trainer:8800` under the machine name from `TESTER_MACHINE` (default `nightly`). Every run starts and ends with `docker compose -p trainer-nightly down -v`, so nothing is left behind.
 
 It needs these set in the environment (cron or its wrapper sets them). Without any of the required ones it says which are missing and exits 2, doing nothing:
 
@@ -117,7 +117,7 @@ It needs these set in the environment (cron or its wrapper sets them). Without a
 | `TESTER_KUMA_TOKEN_FILE` | yes | A JSON file mapping Uptime Kuma monitor names to push tokens |
 | `TESTER_KUMA_URL` | yes | The Uptime Kuma base URL, such as `http://kuma.example.org:3001` |
 | `TESTER_LIVE_HOSTS` | yes | The live server's host names and addresses, comma-separated, which the tester must never touch (above) |
-| `NIGHTLY_MACHINE` | no | The machine name in run folders and the history; default `nightly` |
+| `TESTER_MACHINE` | no | The machine name in run folders and the history; default `nightly` |
 | `MODE` | no | `full` (the default) or `quick` |
 | `NIGHTLY_TIMEOUT` | no | How long before the tester is stopped (below) |
 
