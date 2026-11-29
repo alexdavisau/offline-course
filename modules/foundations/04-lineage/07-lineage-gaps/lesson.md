@@ -14,7 +14,7 @@ hint = "the map only knows about the steps it could read."
 
 Lineage maps are built by reading code and system logs. A step outside them, such as a spreadsheet, a copy made by hand or a script on someone's laptop, is invisible unless someone adds it to the map.
 
-So **no arrow doesn't mean no dependency**. A map with gaps makes impact analysis understate the damage: the people downstream of a hidden step never hear about a change. (In Alation, a missing step can be added by hand: Alation calls this *creating lineage data manually*.)
+So **no arrow doesn't mean no dependency**. A map with gaps makes impact analysis understate the damage: the people downstream of a hidden step never hear about a change.
 
 ## Example
 

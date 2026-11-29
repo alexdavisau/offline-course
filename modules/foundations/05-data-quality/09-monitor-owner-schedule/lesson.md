@@ -19,7 +19,7 @@ A **monitor** groups the rules for one asset and runs them for you. Four parts m
 3. the **schedule**: how often it runs;
 4. the **owner**: a named person who gets the results and acts on them. Sending results to that person is the monitor's **routing**.
 
-Break any one and the monitor protects nothing. A perfect rule that alerts a dead inbox is the same as no rule. **Silence is not health.** (In Alation, this is a *Data Quality monitor*.)
+Break any one and the monitor protects nothing. A perfect rule that alerts a dead inbox is the same as no rule. **Silence is not health.**
 
 ## Example
 

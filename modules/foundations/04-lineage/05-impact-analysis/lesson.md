@@ -14,7 +14,7 @@ hint = "follow only the arrows out of pack_view."
 
 **Impact analysis** asks: what breaks if this asset changes or goes away?
 
-Follow the arrows downstream from the asset, list everything you reach, and note who owns each report. Then tell those owners **before** you act, not after their numbers go wrong. (In Alation, the downstream list is the *Impact Analysis* report.)
+Follow the arrows downstream from the asset, list everything you reach, and note who owns each report. Then tell those owners **before** you act, not after their numbers go wrong.
 
 ## Example
 

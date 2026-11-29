@@ -17,7 +17,7 @@ Lineage comes at two levels of detail.
 - **Table lineage** shows which tables feed which: the big picture.
 - **Column lineage** goes finer: which source columns a given column was made from.
 
-Use table lineage to see what depends on what. Use column lineage when one figure looks wrong and you need its exact ingredients, or when you need to know where a sensitive column ended up. (In Alation, these are *table-level lineage* and *column-level lineage*.)
+Use table lineage to see what depends on what. Use column lineage when one figure looks wrong and you need its exact ingredients, or when you need to know where a sensitive column ended up.
 
 ## Example
 

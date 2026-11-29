@@ -123,7 +123,7 @@ opt-level = 3
 # which is the app's fourth runtime lookup (<exe>/../share/offline-course/...).
 [package.metadata.deb]
 name = "offline-course"
-maintainer = "Alex Davis <alex.davis.au@gmail.com>"
+maintainer = "Alex Davis <alexdavisau@users.noreply.github.com>"
 section = "education"
 priority = "optional"
 extended-description = "The local app for the offline course: lessons, practice and checks in your browser."

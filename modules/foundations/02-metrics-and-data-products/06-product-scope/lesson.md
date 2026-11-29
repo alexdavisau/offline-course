@@ -17,7 +17,7 @@ A data product should hold **only what its purpose needs**. Extra tables do harm
 - a **retired copy** of a table, no longer updated, gives wrong answers to anyone who picks it by mistake;
 - **personal details**, such as email lists, widen who can see private data, for no gain.
 
-So decide the purpose first, then include each table only if the purpose needs it. (In Alation, the tables a data product includes are its *record sets*.)
+So decide the purpose first, then include each table only if the purpose needs it.
 
 ## Example
 

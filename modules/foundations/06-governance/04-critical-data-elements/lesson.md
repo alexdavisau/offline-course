@@ -20,8 +20,6 @@ The test for each column: **if this were wrong, which important thing would be w
 
 Keep the list short. If everything is critical, nothing is: care spread over every column is care given to none.
 
-(In Alation, these are *critical data elements (CDEs)*.)
-
 ## Example
 
 A vet clinic sends the council a monthly count of vaccinations by type. The report reads two columns:

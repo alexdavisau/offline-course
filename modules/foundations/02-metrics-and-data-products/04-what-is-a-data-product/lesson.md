@@ -19,7 +19,7 @@ A **data product** is data packaged for a purpose. It bundles:
 - a **named owner** to ask;
 - **promises** about it, such as how fresh it is.
 
-A table on its own is just a thing that exists. A data product is something you can rely on, because you know what it's for, who stands behind it, and what it promises. (Alation uses the same name, *data product*.)
+A table on its own is just a thing that exists. A data product is something you can rely on, because you know what it's for, who stands behind it, and what it promises.
 
 ## Example
 

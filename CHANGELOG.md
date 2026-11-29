@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Foundations 0.1.1: the lessons are now vendor-neutral (product-specific asides removed).
 - AI fundamentals 0.1.2: the "Trusted context" lesson no longer mentions a specific vendor's product.
 - Security practitioner 0.1.1, parts 1 to 4: each summary now says the course is independent and not affiliated with CompTIA.
 - Security basics 0.2.1: the phishing examples in part 2, chapter 9 use reserved `.example` lookalike domains (`coastline-packaging.example` and its misspellings) instead of `.com` names that could belong to a real business.

@@ -16,7 +16,7 @@ One name can hide two recipes, and both can be reasonable. "Active customer" mig
 
 The danger isn't that either recipe is wrong. It's two teams quoting **different numbers under the same name**, and nobody noticing until a meeting goes badly.
 
-The fix is **one agreed definition per name**. Any other recipe gets a name of its own, such as "open accounts". (In Alation, an agreed business definition is a *glossary term*.)
+The fix is **one agreed definition per name**. Any other recipe gets a name of its own, such as "open accounts".
 
 ## Example
 
