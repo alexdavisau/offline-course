@@ -117,7 +117,11 @@ The server runs as a Docker image behind your reverse proxy or tunnel, with the 
    docker exec -it trainer /trainer serve --data-dir /data --create-admin admin
    ```
 
-4. Point your reverse proxy or tunnel at port 8747, sign in, and import courses: `cargo run --release -- pack modules/* --out library.zip`, then upload `library.zip` on **Admin, Courses**.
+4. Point your reverse proxy or tunnel at port 8747, sign in, and import courses. Pack them with the image itself (no Rust needed), then upload `library.zip` on **Admin, Courses**:
+
+   ```sh
+   docker run --rm --user "$(id -u):$(id -g)" --entrypoint /trainer -v "$PWD/modules:/modules:ro" -v "$PWD:/out" trainer-local:mine pack $(cd modules && for d in */; do printf '/modules/%s ' "${d%/}"; done) --out /out/library.zip
+   ```
 
 Every step, with backup, health checks and rollback, is in [deploy/README.md](deploy/README.md).
 
