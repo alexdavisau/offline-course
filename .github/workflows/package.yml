@@ -28,7 +28,7 @@ env:
   # Tool versions. Pinned; a bad pin fails at install, not silently.
   ZIG_VERSION: '0.13.0'
   CARGO_ZIGBUILD_VERSION: '0.19.8'
-  # cargo-deb and cargo-generate-rpm: the versions Task 10's local packaging smoke used (Pinky).
+  # cargo-deb and cargo-generate-rpm: the versions Task 10's local packaging smoke used.
   # ci-measure-3 used cargo-deb 2.12.0, which kept only each file's parent folder for a `**/*`
   # asset glob (modules/<lesson>/lesson.md, no module.toml, no python-wasi/runtime/lib/...).
   # 3.8.0 and 0.21.1 keep the path below the glob base; scripts/package/linux.sh now checks it.

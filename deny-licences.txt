@@ -1,0 +1,4 @@
+# Crates allowed to have no `license` field in cargo metadata, one per line: name, then a reason
+# after a hash. scripts/licence-check.sh fails on a package with no licence unless it is listed
+# here. This is not a list of denied licences despite the name; the SPDX allowlist is in the script.
+# Format:  crate-name  # reason
