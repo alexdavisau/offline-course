@@ -195,7 +195,7 @@ async fn missing_runtime_fails_plainly() {
     assert_eq!(failures(&v), [MISSING_RUNTIME], "{v}");
     assert_eq!(
         MISSING_RUNTIME,
-        "the built-in Python is missing: reinstall the app"
+        "the built-in Python is missing: reinstall the app, or for a build from source set TRAINER_PYTHON_WASI (see the README)"
     );
 }
 
