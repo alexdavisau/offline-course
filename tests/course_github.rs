@@ -1235,7 +1235,7 @@ async fn tls_connector_refuses_an_untrusted_cert() {
 /// fail (never skip) without it.
 fn live_token() -> String {
     std::env::var("TRAINER_GITHUB_TOKEN_TRAINERSAURUS_PRIVATE").expect(
-        "set TRAINER_GITHUB_TOKEN_TRAINERSAURUS_PRIVATE (from Infisical) to run the live tests",
+        "set TRAINER_GITHUB_TOKEN_TRAINERSAURUS_PRIVATE to run the live tests",
     )
 }
 
