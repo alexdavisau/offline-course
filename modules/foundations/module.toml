@@ -1,5 +1,5 @@
 id = "foundations"
-version = "0.1.0"
+version = "0.1.1"
 title = "Data foundations"
 kind = "tech"
 summary = "Plain-language data ideas for business users and data stewards: tables, keys and joins; metrics and data products; metadata and the catalogue; lineage; data quality; and governance. No coding needed."

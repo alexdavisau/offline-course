@@ -14,7 +14,7 @@ hint = "follow every arrow forward from orders_clean, including both branches, a
 
 **Upstream** means earlier: the things an asset is built from. **Downstream** means later: the things built from it, and the things built from those, all the way along.
 
-An asset can feed several things, so the map branches. To count what's downstream, follow every arrow forward from the asset, down every branch, and count each asset you reach once. (Alation uses the same words: *upstream lineage* and *downstream lineage*.)
+An asset can feed several things, so the map branches. To count what's downstream, follow every arrow forward from the asset, down every branch, and count each asset you reach once.
 
 ## Example
 

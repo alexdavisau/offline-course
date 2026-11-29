@@ -17,7 +17,7 @@ A definition people can use has **five parts**:
 | Part | What it says |
 |---|---|
 | **Name** | what the metric is called |
-| **Formula** | what is counted or added up, and any filter (in an Alation data product, a metric's formula is its *expression*) |
+| **Formula** | what is counted or added up, and any filter |
 | **Source** | where the data comes from: which table |
 | **Period** | the time window, such as a week or a calendar month |
 | **Owner** | the named person who answers questions about it: a person, not a team or an inbox |

@@ -16,8 +16,6 @@ A **domain** groups data by business area, such as Finance or Marketing. Each ta
 
 That gives every table a home, and someone to ask, even before you know who built it. A new table goes into the domain whose business it describes, not the domain of whoever made it.
 
-(In Alation, these are *domains*, and a large one can be split into *subdomains*.)
-
 ## Example
 
 A gym has three domains:

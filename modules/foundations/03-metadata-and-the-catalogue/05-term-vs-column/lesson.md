@@ -16,7 +16,7 @@ A **business term** is a meaning, defined once: "member churn", say, with its de
 
 One term can link to many columns, in different tables and systems. The term holds no data itself; it says what the data in those columns means.
 
-So define each meaning once, and link it to every column that holds it. Don't make a second copy of the definition for each column: copies drift apart. (In Alation, a meaning is written down as a *term*, and a *glossary* is a collection of terms.)
+So define each meaning once, and link it to every column that holds it. Don't make a second copy of the definition for each column: copies drift apart.
 
 ## Example
 

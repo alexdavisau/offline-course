@@ -14,7 +14,7 @@ hint = "follow the arrows back from board_pack as far as they go."
 
 **Lineage** is the recorded route that data takes: where it started, what it passed through, and what it feeds.
 
-It's drawn as a map of arrows. Each arrow points from a source to something built from it. Follow the arrows backwards and you reach where the data began; follow them forwards and you reach everything that uses it. (In Alation, an object's lineage is drawn as a *lineage chart*.)
+It's drawn as a map of arrows. Each arrow points from a source to something built from it. Follow the arrows backwards and you reach where the data began; follow them forwards and you reach everything that uses it.
 
 ## Example
 

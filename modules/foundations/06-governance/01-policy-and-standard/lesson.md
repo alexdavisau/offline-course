@@ -18,8 +18,6 @@ A **standard** says exactly what the policy means for the data: exact enough tha
 
 Something done "when there's time" is neither. It's a habit, and nobody can tell whether it happened.
 
-(In Alation, policies are kept in the *Policy Center*.)
-
 ## Example
 
 A vet clinic:

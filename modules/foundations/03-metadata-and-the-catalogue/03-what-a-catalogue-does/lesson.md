@@ -18,7 +18,7 @@ A **data catalogue** is a searchable list of an organisation's data, with the me
 2. **Understand**: read what a table or column means, and what it leaves out.
 3. **Trust**: see whether someone vouches for it, or warns against it.
 
-A catalogue is only as useful as its metadata. It's an instrument: the real work is getting people to use it, and to fix it when it's wrong. (In Alation, the page for one table or column is its *catalog page*.)
+A catalogue is only as useful as its metadata. It's an instrument: the real work is getting people to use it, and to fix it when it's wrong.
 
 ## Example
 

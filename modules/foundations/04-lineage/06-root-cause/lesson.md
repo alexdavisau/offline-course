@@ -14,7 +14,7 @@ hint = "find the last asset that is still right; the one built from it is the cu
 
 **Root-cause tracing** is impact analysis in reverse. Start at the wrong number and step **upstream**, one asset at a time, checking each one.
 
-The culprit is the **first** asset that is wrong: the one whose upstream neighbour is still right. The step that built it is where the fault is. (In Alation, **View Upstream Audit** lists an object's upstream objects.)
+The culprit is the **first** asset that is wrong: the one whose upstream neighbour is still right. The step that built it is where the fault is.
 
 ## Example
 

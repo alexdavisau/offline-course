@@ -21,7 +21,7 @@ A data product's **contract** is what it promises the people who use it. Four pr
 | **Access** | who may use it |
 | **Owner** | who to contact about it |
 
-A broken promise is a defect, even when the data looks fine. (Alation records the owner as the product's *contact*.)
+A broken promise is a defect, even when the data looks fine.
 
 ## Example
 

@@ -22,8 +22,6 @@ A **trust flag** is a short signal on a table or column that tells people whethe
 | **Warning** | use with care: it's still the right source, but something is wrong with it right now, and the flag says what |
 | **Deprecated** | replaced and on its way out: the flag points to what to use instead |
 
-(In Alation, these are *trust flags*: *Endorsement*, *Warning* and *Deprecation*.)
-
 ## Example
 
 A library's shelves:
