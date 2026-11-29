@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-11-30
+
 ### Changed
 
 - Go public (Phase 19): the repository is prepared for strangers.
@@ -19,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Linux packages: the `.deb` contents check read each file's path as its last space-separated word, so files with spaces in their names (in the Shell and Security practitioner courses) were reported missing and the build stopped. It now lists the package with `tar`.
 - Foundations 0.1.1: the lessons are now vendor-neutral (product-specific asides removed).
 - AI fundamentals 0.1.2: the "Trusted context" lesson no longer mentions a specific vendor's product.
 - Security practitioner 0.1.1, parts 1 to 4: each summary now says the course is independent and not affiliated with CompTIA.

@@ -62,7 +62,8 @@ for arch in $ARCHES; do
   # The tree under each asset glob must survive whole: cargo-deb 2.12.0 kept only each file's
   # parent folder (ci-measure-3), so the app found no module.toml and no runtime lib/.
   # Every staged file must appear at its own path in the package.
-  listing="$(dpkg-deb -c "$OUT/trainer-$VERSION-linux-$arch.deb" | awk '{print $NF}' | sed 's|^\./||')"
+  # tar -t prints one whole path per line; dpkg-deb -c's columns split paths with spaces.
+  listing="$(dpkg-deb --fsys-tarfile "$OUT/trainer-$VERSION-linux-$arch.deb" | tar -t | sed 's|^\./||')"
   for sub in modules python-wasi/runtime; do
     want="$(cd "$ROOT/target/package-stage/$sub" && find . -type f | sed "s|^\./|usr/share/offline-course/$sub/|" | LC_ALL=C sort)"
     missing="$(LC_ALL=C comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$listing" | LC_ALL=C sort))"
