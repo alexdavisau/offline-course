@@ -3,3 +3,6 @@ contact_links:
   - name: Chat on Discord
     url: https://discord.com/channels/1562238953594298560/1562292563606765568
     about: Questions, ideas and feedback are welcome on Discord first.
+  - name: Report a security problem
+    url: https://github.com/alexdavisau/offline-course/security/advisories/new
+    about: Please report security problems privately, never in a public issue.

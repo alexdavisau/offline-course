@@ -1,18 +1,38 @@
 # Deploying the trainer server
 
+This is how to run the shared server (`trainer serve`) for a team or a
+class. You need a Linux machine with Docker (called "the build host" here,
+where the image is built and run), and your reverse proxy or tunnel in
+front of it for HTTPS. Learners only need a browser.
+
+**The short version**, from a checkout of the repo on the build host:
+
+```sh
+scripts/build-python-wasi-ci.sh
+sudo install -d -o 1000 -g 1000 -m 750 /mnt/docker-data/data/trainer
+git archive --format=tar HEAD | docker build -t trainer-local:$(date +%F)-$(git rev-parse --short HEAD) -
+TRAINER_IMAGE=trainer-local:$(date +%F)-$(git rev-parse --short HEAD) TRAINER_PUBLIC_ORIGINS=https://trainer.example.org deploy/render-compose.sh
+docker compose -f deploy/compose.yml up -d
+docker exec -it trainer /trainer serve --data-dir /data --create-admin admin
+```
+
+Then point your reverse proxy or tunnel at port 8747, sign in as `admin`,
+and import courses (below). The rest of this page explains each step.
+
 The image runs `trainer serve` (the server role, built with
 `--no-default-features --features sandbox`) as uid 1000 on port 8747, with
 its data in `/data` and the Python sandbox runtime read-only in
 `/app/python`. Learners' Python and SQL run only inside the sandbox; there
 is no PTY, no Run command and no command check in the image.
 
-**The image ships with no courses** (Plan 2e.1). A clean install starts
+**The image ships with no courses.** A clean install starts
 with an empty library; courses are added after install, by upload or from
 a GitHub source on the course management screens, and are kept in
 `/data/courses`. Nothing here passes `--modules` (`tests/deploy_compose.rs`
 holds the Dockerfile and the stack to that). To put the repo's modules on a
-server, pack them at the deployed commit and upload the package (README,
-"Packing courses" and "Moving a server off bundled courses"):
+server, pack them at the deployed commit and upload the package on
+**Admin, Courses** ([docs/REFERENCE.md](../docs/REFERENCE.md), "Packing
+courses"):
 
 ```sh
 cargo run -q -- pack modules/* --out target/library.zip
@@ -20,24 +40,30 @@ cargo run -q -- pack modules/* --out target/library.zip
 
 ## Build
 
-On Pinky, from a commit streamed over ssh, so nothing is left on the host but
-the image:
+The image is built from a commit, so only committed files go in. On the
+build host itself:
 
 ```sh
-git archive --format=tar HEAD | ssh alex@192.168.1.22 "docker build -t trainer-local:$(date +%F)-$(git rev-parse --short HEAD) -"
+git archive --format=tar HEAD | docker build -t trainer-local:$(date +%F)-$(git rev-parse --short HEAD) -
 ```
 
-Only committed files are built. Bump the tag in `compose.yml` to match
-(`TRAINER_IMAGE=<tag> deploy/render-compose.sh`). The Dockerfile needs no
-BuildKit features (Pinky's Docker has no buildx), so the classic builder runs
-it; `DOCKER_BUILDKIT=1` is not needed. The runtime is copied from the local
-image `python-wasi-build:3.15.0` (below), which must already be on Pinky; the
-build checks it against `third_party/python-wasi/VERSIONS.txt` and stops on
-any difference.
+Or from another computer, streamed over ssh so nothing is left on the build
+host but the image:
+
+```sh
+git archive --format=tar HEAD | ssh <build-host> "docker build -t trainer-local:$(date +%F)-$(git rev-parse --short HEAD) -"
+```
+
+Then render the stack with that tag (`TRAINER_IMAGE=<tag>
+deploy/render-compose.sh`, below). The Dockerfile needs no BuildKit
+features, so the classic builder runs it and buildx isn't needed. The
+runtime is copied from the local image `python-wasi-build:3.15.0` (below),
+which must already be on the build host; the build checks it against
+`third_party/python-wasi/VERSIONS.txt` and stops on any difference.
 
 ### Base images
 
-Both are pinned by digest (approval A5, 2026-10-18). Each digest is the
+Both are pinned by digest. Each digest is the
 multi-platform index, read from the registry's `Docker-Content-Digest` header:
 
 | Image | Digest |
@@ -45,32 +71,42 @@ multi-platform index, read from the registry's `Docker-Content-Digest` header:
 | `rust:1.90-slim-bookworm` | `sha256:64232e656c058f4468e8d024e990acff04f0fd5a5c0a88a574dc37773d7325c9` |
 | `gcr.io/distroless/cc-debian12:nonroot` | `sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f` |
 
-To re-check one on Pinky: `docker buildx imagetools inspect rust:1.90-slim-bookworm`.
-A new digest is a new approval.
+To re-check one: `docker buildx imagetools inspect rust:1.90-slim-bookworm`
+(or `docker manifest inspect` where buildx isn't installed). Change a
+digest only on purpose, after reviewing the new image.
 
 ### The Python sandbox runtime
 
 The sandbox runs our own CPython 3.15.0 WASI build with `_sqlite3`
-(SQLite 3.54.1, wasi-sdk 33; approvals B2 option b and B3), made by
-`deploy/python-wasi.Dockerfile`. To rebuild it on Pinky and install the tree
-in `third_party/python-wasi/runtime/` (gitignored) on the Mac:
+(SQLite 3.54.1, wasi-sdk 33), made by `deploy/python-wasi.Dockerfile`.
+On the build host, build it with the local Docker and install the tree in
+`third_party/python-wasi/runtime/` (gitignored):
 
 ```sh
-scripts/build-python-wasi.sh
+scripts/build-python-wasi-ci.sh
 ```
 
-The script streams the Dockerfile and the source lines of
-`third_party/python-wasi/VERSIONS.txt` to Pinky, builds
-`python-wasi-build:3.15.0` with the classic builder, and streams the tree
-back with one `docker run --rm`. Every download is checked against its
-recorded SHA-256 in the build, and the built `python.wasm` against
+To build on a remote Docker host over ssh instead, and install the tree on
+the computer you run it from, set `PYWASI_HOST` (required, no default; the
+script stops with a message without it):
+
+```sh
+PYWASI_HOST=user@build-host scripts/build-python-wasi.sh
+```
+
+Either way the Dockerfile and the source lines of
+`third_party/python-wasi/VERSIONS.txt` are built into
+`python-wasi-build:3.15.0` with the classic builder, and the tree is
+streamed out with one `docker run --rm`. Every download is checked against
+its recorded SHA-256 in the build, and the built `python.wasm` against
 `build_wasm_size` and `build_wasm_sha256`; on any mismatch nothing is
 installed. A build that differs is a new artefact: record it in
-`VERSIONS.txt` on purpose. Pinky keeps only the image and its build cache.
+`VERSIONS.txt` on purpose. The build host keeps only the image and its
+build cache.
 
 | Image | Digest |
 |---|---|
-| `debian:bookworm-slim` (Pinky's `debian:12-slim`) | `sha256:67b30a61dc87758f0caf819646104f29ecbda97d920aaf5edc834128ac8493d3` |
+| `debian:bookworm-slim` (also tagged `debian:12-slim`) | `sha256:67b30a61dc87758f0caf819646104f29ecbda97d920aaf5edc834128ac8493d3` |
 
 `scripts/fetch-python-wasi.sh` installs the interim test runtime (no
 `_sqlite3`, never shipped); it won't replace our own build. The tests accept
@@ -87,22 +123,47 @@ the script, then render again. It holds `restart: unless-stopped`,
 the host data directory `/mnt/docker-data/data/trainer` (owned `1000:1000`,
 mode 750) on `/data`, one scratch tmpfs per sandbox slot, `mem_limit` and
 `cpus: "6"`, and the public origins learners reach it by. It holds no
-secrets.
+secrets. To keep the data somewhere else, change the host folder in the
+script's template.
+
+The script's settings, all environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TRAINER_IMAGE` | the image `compose.yml` names now | The image to run, `name:tag` |
+| `TRAINER_PUBLIC_ORIGINS` | the placeholder `https://trainer.example.org` | The addresses learners reach the server by, space-separated, each a plain `http://` or `https://` origin. Each becomes a `--public-origin`, in order. The first `https://` one is the address offered for device sync and printed on event table cards |
+| `TRAINER_TRUSTED_PROXY` | none | The address (or CIDR, such as `172.18.0.1/32`) of your reverse proxy or tunnel as the server sees it. Becomes `--trusted-proxy`, so the server reads the client's address from the proxy's header. Unset, no proxy is trusted |
+| `TRAINER_SANDBOX_SLOTS` | 8 | Sandbox runs at once (see "Sizing the sandbox") |
+| `TRAINER_SANDBOX_SLOT_MEMORY_MB` | 256 | Each run's memory |
+| `TRAINER_SANDBOX_SLOT_SCRATCH_MB` | 24 | Each slot's tmpfs |
+| `TRAINER_SANDBOX_MEM_LIMIT` | `3g` | The floor for `mem_limit` |
+
+A value that isn't valid (an origin with a path, a proxy that isn't an
+address) is refused with a message, and nothing is written. Pass `--stdout`
+to print the file instead of writing it.
+
+```sh
+TRAINER_PUBLIC_ORIGINS="https://trainer.example.org http://192.0.2.22:8747" TRAINER_TRUSTED_PROXY=172.18.0.1/32 deploy/render-compose.sh
+```
+
+Then start it with `docker compose -f deploy/compose.yml up -d`, or paste
+the file into your container manager's stack editor.
 
 Make the first admin inside the container (the password is typed, never
 stored in the stack):
 
 ```sh
-docker exec -it trainer /trainer serve --data-dir /data --create-admin alex
+docker exec -it trainer /trainer serve --data-dir /data --create-admin admin
 ```
 
 **Device sync** (the local app pairing with the server) is HTTPS only, so
-it goes through the tunnel origin, `https://trainer.herpaderpa.cc`. The
+it goes through your reverse proxy or tunnel's `https://` address. The
 account page offers the first `https://` public origin as the pairing
-address, so keep that origin in `--public-origin`. A LAN `http://` origin
-still serves browsers but is never offered for pairing, and the local app
-refuses it. A computer paired over `http://` before 2f shows "Pair again":
-unpair it and pair it again with a new key. Pairing the same install with
+address, so keep that origin in `TRAINER_PUBLIC_ORIGINS`. A LAN `http://`
+origin still serves browsers but is never offered for pairing, and the
+local app refuses it. A computer paired over `http://` with an older
+server shows "Pair again": unpair it and pair it again with a new key.
+Pairing the same install with
 the same account revokes its old device on the server; with a different
 account, revoke the old device on the old account's page.
 
@@ -124,8 +185,8 @@ The script writes `compose.yml` with one tmpfs line per slot
 (`/sandbox/<i>:size=24m,mode=0700,uid=1000,gid=1000`), `--sandbox-slots N`
 and the `mem_limit` below. It is idempotent, and `tests/deploy_compose.rs`
 fails if the committed `compose.yml` isn't its output for the deployed
-settings, which are also the script's defaults: 8 slots and a `3g` floor
-(Alex, 2026-10-20). Two more
+settings, which are also the script's defaults: 8 slots and a `3g` floor.
+Two more
 settings, rarely changed, default to today's values:
 `TRAINER_SANDBOX_SLOT_MEMORY_MB` (256, each run's memory) and
 `TRAINER_SANDBOX_SLOT_SCRATCH_MB` (24, each slot's tmpfs; a run may write
@@ -134,16 +195,16 @@ when the flags (`--sandbox-slots`, `--sandbox-slot-memory-mb`,
 `--sandbox-slot-scratch-mb`) are absent.
 
 `mem_limit` is the larger of the formula and a floor,
-`TRAINER_SANDBOX_MEM_LIMIT` (default `3g`, approved for 8 slots on
-2026-10-20; `2g` was the floor approved for 4):
+`TRAINER_SANDBOX_MEM_LIMIT` (default `3g`, chosen for 8 slots; `2g` suits
+4):
 N × (slot memory + slot scratch + 16 MiB) + 384 MiB. The tmpfs pages count
 against the container's memory, so the scratch is in the sum. The 16 MiB
 is a busy slot's host side (its output caps, the response, wasmtime's own
 structures), measured at about 8 MiB and doubled. The 384 MiB baseline is
 the server itself: 226–244 MiB at its start-up peak (compiling
 `python.wasm`), at most 281 MiB through a 60-learner class, and 358 MiB
-held after the worst case. All were measured on Pinky on 2026-10-19
-(Plan 2c Task 9). In the worst case, 8 slots each at their memory limit
+held after the worst case, all measured on the reference deployment. In
+the worst case, 8 slots each at their memory limit
 with a full tmpfs and full output at once, the container peaked at
 2,332 MiB under the 8-slot limit of 2,752 MiB, with no OOM, and `/healthz`
 stayed 200.
@@ -156,13 +217,12 @@ stayed 200.
 
 A check on a lesson with goals (`criteria`) has one budget for all its
 goals, 20 s (`check::CHECK_BUDGET`): a learner's infinite loop holds a
-slot for at most that, and the response comes well inside the tunnel's
-100 s. A single check keeps its own `timeout_secs`, at most 15 s here.
+slot for at most that, and the response comes well inside a typical
+proxy's 100 s timeout. A single check keeps its own `timeout_secs`, at most 15 s here.
 
 Watch the run log to decide: each run's line ends `ms <total> wait <queue>
 outcome <how>`. A rising `wait`, or `outcome busy` lines, mean learners are
 queueing for slots; more slots need more CPU as well as memory (`cpus`).
-The measured class numbers are in the Plan 2c Task 9 report.
 
 ## Get the app (downloads)
 
@@ -177,7 +237,8 @@ server deploys any time, so a server deploy needs no new packages: keep at
 least the current monthly release's folder. For an app release, copy that
 version's packages in (from the Package workflow's `dist-all` artifact for the
 release commit; `sha256sum -c SHA256SUMS` before copying). The server image
-has no `cp`, so copy with the local `debian:bookworm-slim` helper as uid 1000.
+has no `cp`, so copy with a small helper container (such as
+`debian:bookworm-slim`) as uid 1000.
 Older version folders can stay for a rollback. Check: signed in, `GET
 /api/downloads` lists the files and `app_version` names the folder offered.
 
@@ -209,36 +270,9 @@ itself is vouched for at start-up (`serve` refuses one whose hashes don't
 match the build) and by the 5-minute self-test behind `/healthz`, neither
 of which needs a course.
 
-### Re-pairing Mac apps after the 2f deploy
-
-From Plan 2f, device sync is HTTPS only. A Mac app paired over `http://`
-(for example `http://192.168.1.22:8747`) syncs nothing once it runs a 2f
-build: **Sync** shows "Pair again" and the old token is never sent. Its
-progress and files stay on the computer, and it catches up after
-re-pairing. Before updating, press **Sync now** once on the old build; after
-updating, re-pair straight away. A file edited on either side since that last
-sync comes back with a `.conflict` copy after re-pairing: nothing is lost, so
-pick a version once and dismiss the notice. For each such Mac:
-
-1. Update the Mac app to the 2f build. **Sync** shows "Pair again".
-2. Press **Unpair**. Nothing on the computer is lost.
-3. Sign in at `https://trainer.herpaderpa.cc` as the **same** account, and
-   on the account page use **Pair a device**, **Make a pairing key**.
-4. In the Mac app's **Sync**, enter `https://trainer.herpaderpa.cc` as the
-   server address and the new key, then **Sync now**.
-
-Pairing the same install with the same account revokes its old device on
-the server (the server matches the account and the install's device id),
-so the old token stops working and the old device drops off the account
-page's device list. Paired with a different account, the old device stays
-live: revoke it under **Pair a device** on the old account's page.
-
-Browsers are unchanged: the LAN `http://` origins still serve them, and
-nothing in the compose changes beyond the image tag.
-
 ### Phone app sign-in and `SameSite=Strict`
 
-The installed phone app (Phase 17) signs in once with a device name and
+The installed phone app signs in once with a device name and
 stays signed in: its session never expires through use, and its cookie
 lasts 400 days (the browsers' cap). Once the cookie sent at sign-in has
 under 200 days left, every `/api/me` sends it again, so a renewal lost with
@@ -271,95 +305,80 @@ An app sign-in is a `devices` row with `kind = 'app'` (no usable token) and a `s
 
 ## Rollback
 
-**Rolling back from the no-courses image (Plan 2e.1) to a 2e image** (one
-that still bundles `modules/` at `/app/modules`, such as
-`trainer-local:2026-10-21-d28f91d`): the old image's bundled ids win over
+A rollback puts back the whole previous compose file, not only the image.
+Before each deploy, keep a copy of the compose file you are replacing
+(the repo's example is `deploy/compose.prev.yml`, which differs from
+`compose.yml` only in its image line; `tests/deploy_compose.rs` holds the
+two together). Keep the previous image on the build host until the new
+deploy has settled. An older image is not a tag swap: an image from before
+the sandbox doesn't know this compose's sandbox flags, and `serve` would
+exit at start and restart in a loop.
+
+### How to roll back
+
+1. Take a backup first (see "Backup and restore").
+2. Put the previous compose file back, with its image, and start it. With
+   plain Docker Compose, from the folder holding the saved file:
+
+   ```sh
+   docker compose -f compose.prev.yml up -d
+   ```
+
+   With a container manager, replace the stack's file with the saved one
+   and redeploy it, keeping its environment as it is.
+3. Confirm it is healthy on the old image (repeat until `healthy`, about
+   10 s), and that `/healthz` answers `"ok": true`:
+
+   ```sh
+   docker inspect -f '{{.Config.Image}} {{.State.Health.Status}}' trainer
+   ```
+
+   ```sh
+   curl -s http://127.0.0.1:8747/healthz
+   ```
+
+4. Make the saved file your current compose again, so the next deploy
+   starts from what is running.
+
+### Rolling back to older images
+
+**Rolling back to an image that still bundles courses** (one with
+`modules/` at `/app/modules`; images stopped bundling courses before
+0.7.0): the old image's bundled ids win over
 the imports of the same ids, so the bundled courses load and the imported
 copies don't (a load problem names each); progress, files and events are
 the same either way, as they are keyed by course id. No data step.
 **But a bundled course is visible to everyone:** the old image ignores the
 visibility rule an import of the same id carries, so a course imported as
 **Only…** a group is shown to every learner from the moment the old image
-starts until you roll forward. (Rolling back to an image older than 2e
-is the same: it has no rules at all.) Don't roll back
+starts until you roll forward. (Rolling back to an image from before
+course management is the same: it has no rules at all.) Don't roll back
 while hidden courses matter. If you must, hide them by other means: a
 bundled course takes no rule, so disable the accounts of the learners who
 mustn't see them (**Admin users**) until you roll forward.
 
 **Before swapping to the no-courses image**, open each closed event's
 leaderboard once on the old server, so its final board is frozen in the
-database and doesn't depend on the course being imported again (README,
-"Moving a server off bundled courses", step 0).
+database and doesn't depend on the course being imported again
+([docs/REFERENCE.md](../docs/REFERENCE.md), "Moving a server off bundled
+courses", step 0).
 
-A rollback puts back the whole previous compose file, not only the image,
-so stack 39 stays byte for byte equal to the `infra-stacks` file
-(`stacks/trainer/docker-compose.yml`) and to `deploy/compose.prev.yml`.
-That file differs from `compose.yml` only in its image line. (Stacks
-before Phase 5 also set `TZ=Australia/Sydney`; nothing in the product reads
-local time, so none sets it now.)
+**Rolling back past test events.** The data needs no step. The test-event schema is additive (the
+`em_deleted_events` table and its triggers, and a `test` key in an event's
+settings), and older binaries ignore all of it, so the data directory works
+under either image. **But** an older image doesn't know the `test` flag or the
+deleted mark: after a rollback a test event reads as a real one (members see
+results from the reveal) and deleted test events reappear as closed events
+with no tables. Don't roll back while test events matter.
 
-`compose.prev.yml` is the stack the current compose replaces. Its image is
-`PREV_IMAGE` in `tests/deploy_compose.rs`, which holds it to the current
-compose apart from the image line. Keep that image on
-Pinky until the latest deploy has settled. An older image is not a tag swap: the
-pre-sandbox `trainer-local:2026-10-19-77a72a2` doesn't know this compose's
-sandbox flags, and `serve` would exit at start and restart loop.
+### Rolling back 0.16.0 (the phone app) to 0.15.0
 
-**Rolling back from 0.16.0 (the phone app) to 0.15.0.** No data step. The new columns and tables are ignored by 0.15.0, whose statements name their columns (the `kind` default is `desktop`), and the data directory works under either image; rolling forward again finds everything as it was, including the saved answers. But 0.15.0 doesn't know the phone app:
+No data step. The new columns and tables are ignored by 0.15.0, whose statements name their columns (the `kind` default is `desktop`), and the data directory works under either image; rolling forward again finds everything as it was, including the saved answers. But 0.15.0 doesn't know the phone app:
 - **App sign-ins keep working, as ordinary sessions.** 0.15.0 resolves a session by its secret and ignores `device_id`, so installed phones stay signed in. It also slides an app session's expiry to 30 days from use like a browser session, so on 0.15.0 a phone not opened in 30 days asks to sign in again. After rolling forward, the phone's sign-in becomes lasting again on its next use (provided it was used within 30 days on 0.15.0).
 - **Removing a device, signing out of the app, disabling the account and resetting its password don't reach the app sign-in's session** on 0.15.0 the way they do on 0.16.0 (it has no device link): disable or reset still ends the person's sessions, but revoking one device does not. The device list shows an app sign-in as a pairing.
 - **The offline routes are gone** (`/api/offline/*` answer 404). A phone keeps every answer it hasn't sent and shows them waiting; they are sent after rolling forward, or once the server is 0.16.0 again. Nothing is deleted from a phone until the server confirms it.
 - **The service worker.** Laptop browsers never had it: 0.16.0 registers it only in the installed app, and removes it from any other page. An installed phone keeps its 0.16.0 worker after a rollback (0.15.0 has no `/sw.js` to replace it), but the worker fetches pages from the network first, so with signal the phone loads 0.15.0's pages from the server. Offline it shows the cached 0.16.0 app and keeps its unsent answers on the phone. Only the worker's install writes its cached copy, so offline it is always the one 0.16.0 build, never a mix of 0.15.0 and 0.16.0 files.
 - Courses deleted while 0.15.0 ran can't have their saved answers purged until 0.16.0 is back.
-
-The data needs no step. Plan 2d.1's schema is additive (the
-`em_deleted_events` table and its triggers, and a `test` key in an event's
-settings), and the 2d binary ignores all of it, so the data directory works
-under either image. **But** the 2d image doesn't know the `test` flag or the
-deleted mark: after a rollback a test event reads as a real one (members see
-results from the reveal) and deleted test events reappear as closed events
-with no tables. Don't roll back while test events matter. (Rolling back past
-2d to the 2c image has the further `team:` id caveat in the README's "Event
-mode".)
-
-Through Portainer's API (the token as in the Nexus Portainer note, never
-echoed; `PUT` replaces the stack's `env`, so it is read and sent back),
-from the repo root, one line each:
-
-Before a deploy, check that the live stack is the one saved here (the same
-SHA-256 as `shasum -a 256 deploy/compose.yml` from the deployed commit):
-
-```sh
-curl -sk -H "X-API-Key: $T" https://192.168.1.22:9443/api/stacks/39/file | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["StackFileContent"])' | shasum -a 256
-```
-
-To roll back:
-
-```sh
-curl -sk -H "X-API-Key: $T" https://192.168.1.22:9443/api/stacks/39 -o stack39.json
-```
-
-```sh
-python3 -c 'import json; env=json.load(open("stack39.json")).get("Env") or []; print(json.dumps({"stackFileContent": open("deploy/compose.prev.yml").read(), "env": env, "prune": False, "pullImage": False}))' > rollback.json
-```
-
-```sh
-curl -sk -X PUT -H "X-API-Key: $T" -H "Content-Type: application/json" --data @rollback.json "https://192.168.1.22:9443/api/stacks/39?endpointId=3" -o /dev/null -w '%{http_code}\n'
-```
-
-Then confirm it is healthy on the old image (repeat until `healthy`, about
-10 s), and that `/healthz` answers `"ok": true`:
-
-```sh
-ssh alex@192.168.1.22 "docker inspect -f '{{.Config.Image}} {{.State.Health.Status}}' trainer"
-```
-
-```sh
-curl -s http://192.168.1.22:8747/healthz
-```
-
-Delete `stack39.json` and `rollback.json`, and commit `compose.prev.yml` back
-to `infra-stacks/stacks/trainer/docker-compose.yml` so the two agree.
 
 ### Before deploying 0.17.0: themes stored with an empty list
 
@@ -375,7 +394,7 @@ After the swap, reload any admin tab that was open across the deploy. A tab stil
 
 ### Rolling back 0.17.0 to 0.16.0
 
-`PUT` `deploy/compose.prev.yml` as above; no data step, and the schema is unchanged. What differs:
+Put the previous compose back as above; no data step, and the schema is unchanged. What differs:
 
 - **Old links still work on 0.16.0.** `#/manage...` and `#/settings/theme` are 0.16.0's own routes again; `/api/help/...` is 404 there, and the `/api/manage/authoring` and `starter.zip` paths 0.17.0 kept are what 0.16.0 serves. A phone still on the 0.17.0 shell (the service worker updates on its next visit) shows the Admin and ? links until it updates; the 0.17.0 `/api/help/...` calls it makes get a 404 in that window.
 - **Roles stop being additive.** 0.16.0 treats roles as separate, so an admin who isn't also a facilitator can't run events. Stored roles are unchanged either way.
