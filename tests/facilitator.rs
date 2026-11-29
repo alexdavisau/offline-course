@@ -20,8 +20,8 @@ use trainer::server::{ServerConfig, ServerHooks};
 use trainer::web::auth::SESSION_COOKIE;
 use trainer::web::{app, AppState, SharedModules};
 
-const LAN: &str = "192.168.1.22:8747";
-const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
+const LAN: &str = "192.0.2.22:8747";
+const LAN_ORIGIN: &str = "http://192.0.2.22:8747";
 const TUNNEL_ORIGIN: &str = "https://course.example.net";
 
 #[cfg(feature = "sandbox")]

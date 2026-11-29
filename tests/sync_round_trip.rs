@@ -93,7 +93,7 @@ impl Server {
         let addr = listener.local_addr().unwrap();
         let config = ServerConfig {
             bind: addr,
-            public_origins: vec!["http://192.168.1.22:8747".parse().unwrap()],
+            public_origins: vec!["http://192.0.2.22:8747".parse().unwrap()],
             trusted_proxies: vec![],
             cookie_secure: CookieSecure::Auto,
             data_dir: data.path().to_path_buf(),
@@ -2441,7 +2441,7 @@ async fn opens_never_reach_a_pull_or_the_audit() {
     let peer: SocketAddr = "192.168.1.50:50000".parse().unwrap();
     let req = Request::builder()
         .uri(CODE)
-        .header("host", "192.168.1.22:8747")
+        .header("host", "192.0.2.22:8747")
         .header("cookie", format!("{SESSION_COOKIE}={secret}"))
         .body(Body::empty())
         .unwrap();
@@ -2521,8 +2521,8 @@ async fn ex16_new_attempts_sync_both_ways() {
     let req = Request::builder()
         .method("POST")
         .uri("/api/lessons/sync/02-answer/check")
-        .header("host", "192.168.1.22:8747")
-        .header("origin", "http://192.168.1.22:8747")
+        .header("host", "192.0.2.22:8747")
+        .header("origin", "http://192.0.2.22:8747")
         .header("content-type", "application/json")
         .header("cookie", format!("{SESSION_COOKIE}={secret}"))
         .body(Body::from(json!({"answer": "still no"}).to_string()))

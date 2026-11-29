@@ -25,6 +25,8 @@ fn render(env: &[(&str, &str)]) -> Output {
         }
     }
     cmd.env_remove("TRAINER_IMAGE");
+    cmd.env_remove("TRAINER_PUBLIC_ORIGINS");
+    cmd.env_remove("TRAINER_TRUSTED_PROXY");
     cmd.envs(env.iter().copied());
     cmd.output().expect("bash runs")
 }
@@ -85,6 +87,72 @@ fn committed_compose_is_the_rendered_one_for_eight_slots() {
     );
 }
 
+/// The origins and proxy are the deployer's: given, they become the flags in
+/// that order; not given, the file carries the placeholder and no proxy.
+#[test]
+fn origins_and_proxy_come_from_the_environment() {
+    let text = rendered(&[
+        (
+            "TRAINER_PUBLIC_ORIGINS",
+            "http://192.0.2.22:8747 http://trainer.local:8747 https://trainer.example.org",
+        ),
+        ("TRAINER_TRUSTED_PROXY", "192.0.2.80/32"),
+        ("TRAINER_IMAGE", "trainer-local:x"),
+    ]);
+    let flags: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+        .skip_while(|l| *l != "command:")
+        .skip(1)
+        .take_while(|l| *l != "- --downloads-dir")
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            "- --public-origin",
+            "- http://192.0.2.22:8747",
+            "- --public-origin",
+            "- http://trainer.local:8747",
+            "- --public-origin",
+            "- https://trainer.example.org",
+            "- --trusted-proxy",
+            "- 192.0.2.80/32",
+        ]
+    );
+    assert!(!text.contains("was not set"), "{text}");
+
+    let text = rendered(&[("TRAINER_IMAGE", "trainer-local:x")]);
+    assert!(
+        text.contains("      - --public-origin\n      - https://trainer.example.org\n"),
+        "{text}"
+    );
+    assert_eq!(text.matches("--public-origin").count(), 1, "{text}");
+    assert!(!text.contains("- --trusted-proxy"), "{text}");
+    assert!(
+        text.contains("TRAINER_PUBLIC_ORIGINS was not set"),
+        "{text}"
+    );
+    assert!(text.contains("TRAINER_TRUSTED_PROXY was not set"), "{text}");
+}
+
+/// Anything that is not an origin or an address is refused before it can
+/// reach the YAML.
+#[test]
+fn bad_origins_and_proxies_are_refused() {
+    for (k, v) in [
+        ("TRAINER_PUBLIC_ORIGINS", "ftp://x.example.org"),
+        ("TRAINER_PUBLIC_ORIGINS", "https://x.example.org\n - --evil"),
+        ("TRAINER_TRUSTED_PROXY", "proxy; rm -rf /"),
+    ] {
+        let out = render(&[(k, v)]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{k}={v}");
+        assert!(err.contains(k), "{k}={v}: {err}");
+        assert!(out.stdout.is_empty(), "{k}={v}");
+    }
+}
+
 /// The image a compose file names.
 fn image(text: &str) -> &str {
     text.lines()
@@ -94,7 +162,7 @@ fn image(text: &str) -> &str {
 
 /// The image the rollback stack pins: the previous stack's. Each deploy
 /// changes this one line when the rollback moves on.
-const PREV_IMAGE: &str = "trainer-local:2026-11-04-a3eb640";
+const PREV_IMAGE: &str = "trainer-local:2026-11-23-e0d9a41";
 
 /// The rollback stack is the one this compose replaces: the previous
 /// stack, which differs from this one only in its image (P15). So it goes

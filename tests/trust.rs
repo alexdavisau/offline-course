@@ -29,7 +29,7 @@ const SYNC: &str = "tests/fixtures_sync/sync";
 const PORT: u16 = 4813;
 const HOST: &str = "127.0.0.1:4813";
 const ORIGIN: &str = "http://127.0.0.1:4813";
-const ORIGIN_A: &str = "http://192.168.1.22:8747";
+const ORIGIN_A: &str = "http://192.0.2.22:8747";
 const ORIGIN_B: &str = "http://10.0.0.9:8747";
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -493,7 +493,7 @@ async fn trust_route_needs_origin_and_is_local_only() {
     let req = Request::builder()
         .method("POST")
         .uri("/api/modules/hostile/0.1.0/trust")
-        .header("host", "192.168.1.22:8747")
+        .header("host", "192.0.2.22:8747")
         .header("origin", ORIGIN_A)
         .body(Body::empty())
         .unwrap();
@@ -517,7 +517,7 @@ async fn downloaded_lesson_mode_neovim_needs_trust() {
         v["error"]
             .as_str()
             .unwrap()
-            .starts_with("This module came from http://192.168.1.22:8747. Opening Neovim with this lesson's config"),
+            .starts_with("This module came from http://192.0.2.22:8747. Opening Neovim with this lesson's config"),
         "{v}"
     );
     // The socket refuses too, before it upgrades or starts Neovim: a

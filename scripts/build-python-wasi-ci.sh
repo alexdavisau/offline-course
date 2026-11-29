@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds our own Python sandbox runtime (see scripts/build-python-wasi.sh) with the LOCAL Docker
-# instead of ssh to Pinky, for CI. Same Dockerfile, same sources.txt, same classic builder, same
+# instead of ssh to the Docker host, for CI. Same Dockerfile, same sources.txt, same classic builder, same
 # size and SHA-256 check against VERSIONS.txt, same destination (third_party/python-wasi/runtime/).
 # ALLOW_RUNTIME_HASH_MISMATCH=1 warns on a size/hash mismatch instead of failing.
 # Usage: scripts/build-python-wasi-ci.sh [-o tarball]   (-o also writes the installed tree as a .tar.gz)
@@ -33,7 +33,7 @@ grep -E '^(cpython|sqlite|wasi_sdk)_(url|sha256): ' "$versions" >"$work/ctx/sour
 [ "$(wc -l <"$work/ctx/sources.txt" | tr -d ' ')" = 6 ] || die "VERSIONS.txt needs a url and a sha256 for cpython, sqlite and wasi_sdk"
 
 echo "build-python-wasi-ci: building $tag"
-# The classic builder, as on Pinky (the Dockerfile is written for it); the context is piped in.
+# The classic builder, as on the Docker host (the Dockerfile is written for it); the context is piped in.
 tar -C "$work/ctx" -cf "$work/ctx.tar" deploy/python-wasi.Dockerfile sources.txt
 DOCKER_BUILDKIT=0 docker build -f deploy/python-wasi.Dockerfile -t "$tag" - <"$work/ctx.tar" || die "the build failed"
 

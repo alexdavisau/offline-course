@@ -608,7 +608,7 @@ impl TestServer {
         });
         let config = ServerConfig {
             bind: "0.0.0.0:8747".parse().unwrap(),
-            public_origins: vec!["http://192.168.1.22:8747".parse().unwrap()],
+            public_origins: vec!["http://192.0.2.22:8747".parse().unwrap()],
             trusted_proxies: Vec::new(),
             cookie_secure: Default::default(),
             data_dir: data.clone(),
@@ -941,8 +941,8 @@ impl TestServer {
         let mut req = axum::http::Request::builder()
             .method(method)
             .uri(path)
-            .header("host", "192.168.1.22:8747")
-            .header("origin", "http://192.168.1.22:8747");
+            .header("host", "192.0.2.22:8747")
+            .header("origin", "http://192.0.2.22:8747");
         if let Some(c) = cookie {
             req = req.header("cookie", c);
         }

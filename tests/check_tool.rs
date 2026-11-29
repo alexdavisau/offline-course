@@ -542,8 +542,8 @@ async fn direct_run_is_404_for_a_lesson_without_a_tool() {
 
 // ---- the server: pasted only ----
 
-const SRV_HOST: &str = "192.168.1.22:8747";
-const SRV_ORIGIN: &str = "http://192.168.1.22:8747";
+const SRV_HOST: &str = "192.0.2.22:8747";
+const SRV_ORIGIN: &str = "http://192.0.2.22:8747";
 
 #[tokio::test]
 async fn server_has_no_direct_run() {

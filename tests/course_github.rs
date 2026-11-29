@@ -50,8 +50,8 @@ use trainer::web::roles::COURSE_ROUTES;
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 use zips::*;
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 const SOURCES: &str = "/api/manage/sources";
 /// A token planted to be looked for everywhere it must not be.
 const TOKEN: &str = "github_pat_PLANTEDTOKEN11AAAA_0123456789abcdefghij";

@@ -22,8 +22,8 @@ use trainer::server::{ServerConfig, ServerHooks};
 use trainer::web::auth::SESSION_COOKIE;
 use trainer::web::{app, AppState, SharedModules};
 
-pub const LAN: &str = "192.168.1.22:8747";
-pub const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
+pub const LAN: &str = "192.0.2.22:8747";
+pub const LAN_ORIGIN: &str = "http://192.0.2.22:8747";
 
 /// The sandbox these tests share, on an ordinary folder.
 #[cfg(feature = "sandbox")]

@@ -293,13 +293,13 @@ mod tests {
     fn sync_origins_normalise_or_refuse() {
         // Review Focus 3: one stored origin, or refused; never half-accepted.
         for url in [
-            "HTTPS://Trainer.Herpaderpa.cc/",
-            "https://trainer.herpaderpa.cc:443",
-            " https://trainer.herpaderpa.cc ",
+            "HTTPS://Trainer.Example.org/",
+            "https://trainer.example.org:443",
+            " https://trainer.example.org ",
         ] {
             assert_eq!(
                 server_origin(url).unwrap().origin(),
-                "https://trainer.herpaderpa.cc",
+                "https://trainer.example.org",
                 "{url}"
             );
         }
@@ -308,13 +308,13 @@ mod tests {
             "https://trainer.test:8443"
         );
         for bad in [
-            "https://trainer.herpaderpa.cc/api",
-            "https://trainer.herpaderpa.cc/api/sync/pair",
-            "https://trainer.herpaderpa.cc?x=1",
-            "https://trainer.herpaderpa.cc#x",
-            "https://u:p@trainer.herpaderpa.cc",
-            "ftp://trainer.herpaderpa.cc",
-            "trainer.herpaderpa.cc",
+            "https://trainer.example.org/api",
+            "https://trainer.example.org/api/sync/pair",
+            "https://trainer.example.org?x=1",
+            "https://trainer.example.org#x",
+            "https://u:p@trainer.example.org",
+            "ftp://trainer.example.org",
+            "trainer.example.org",
             "",
         ] {
             match server_origin(bad) {
@@ -336,13 +336,13 @@ mod tests {
     #[test]
     fn lan_and_public_http_refused_with_reason() {
         for url in [
-            "http://192.168.1.22:8747",
-            "http://pinky.local:8747",
-            "http://trainer.herpaderpa.cc",
-            "HTTP://Trainer.Herpaderpa.cc:80/",
+            "http://192.0.2.22:8747",
+            "http://trainer.local:8747",
+            "http://trainer.example.org",
+            "HTTP://Trainer.Example.org:80/",
             "http://10.0.0.1",
             "http://[fd00::a]:8747",
-            "http://[::ffff:192.168.1.22]",
+            "http://[::ffff:192.0.2.22]",
             "http://0.0.0.0:8747",
             "http://localhost.example.org",
         ] {
@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(p, "/");
         assert!(server_origin("ftp://x").is_err());
         assert!(server_origin("http://x/path").is_err());
-        assert!(server_origin("192.168.1.22:8747").is_err());
+        assert!(server_origin("192.0.2.22:8747").is_err());
     }
 
     #[test]

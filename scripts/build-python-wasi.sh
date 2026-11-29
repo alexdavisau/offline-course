@@ -5,8 +5,10 @@
 # there (the interim runtime from scripts/fetch-python-wasi.sh included).
 #
 # Usage:
-#   scripts/build-python-wasi.sh               build on alex@192.168.1.22
 #   PYWASI_HOST=user@host scripts/build-python-wasi.sh
+#
+# PYWASI_HOST (required, no default) is the ssh target of a Docker host to
+# build on.
 #
 # The build context is the Dockerfile and the source lines of VERSIONS.txt;
 # the Dockerfile checks each download against them. The host keeps only the
@@ -21,13 +23,15 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 tp="$root/third_party/python-wasi"
 versions="$tp/VERSIONS.txt"
 dest="$tp/runtime"
-host=${PYWASI_HOST:-alex@192.168.1.22}
 tag=python-wasi-build:3.15.0
 
 die() {
     echo "build-python-wasi: $*" >&2
     exit 1
 }
+
+host=${PYWASI_HOST:-}
+[ -n "$host" ] || die "PYWASI_HOST is not set: give the ssh target of a Docker host to build on, such as PYWASI_HOST=user@build-host"
 
 field() {
     v=$(sed -n "s/^$1: //p" "$versions")

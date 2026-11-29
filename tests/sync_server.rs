@@ -23,8 +23,8 @@ use trainer::server::{CookieSecure, ServerConfig, ServerHooks};
 use trainer::web::auth::SESSION_COOKIE;
 use trainer::web::{app, AppState, SharedModules};
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 const GOOD_PASSWORD: &str = "correct horse battery staple";
 
 fn copy_dir(from: &Path, to: &Path) {

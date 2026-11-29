@@ -35,7 +35,7 @@ use trainer::web::{app, AppState, LibrarySource, SharedModules};
 const MODULES: &str = "tests/fixtures_sync";
 const HTTPS_ORIGIN: &str = "https://trainer.test";
 /// The server's LAN origin, as on Pinky: configuration only, never dialled.
-const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
+const LAN_ORIGIN: &str = "http://192.0.2.22:8747";
 /// Plain-http addresses the client must refuse. TEST-NET-1 and `.invalid`
 /// can't reach a real host even if the rule regressed (and the plain
 /// connector is a counting stub anyway).
@@ -695,7 +695,7 @@ async fn pair_url_prefers_https() {
     let server = Server::with_origins(&[LAN_ORIGIN, HTTPS_ORIGIN]).await;
     let alex = server.user("alex");
     let v = server
-        .pairing_key_route(&alex, "192.168.1.22:8747", LAN_ORIGIN)
+        .pairing_key_route(&alex, "192.0.2.22:8747", LAN_ORIGIN)
         .await;
     assert_eq!(v["pair_url"], HTTPS_ORIGIN, "{}", v["pair_url"]);
 
@@ -703,7 +703,7 @@ async fn pair_url_prefers_https() {
     let server = Server::with_origins(&[LAN_ORIGIN, "http://127.0.0.1:18812"]).await;
     let alex = server.user("alex");
     let v = server
-        .pairing_key_route(&alex, "192.168.1.22:8747", LAN_ORIGIN)
+        .pairing_key_route(&alex, "192.0.2.22:8747", LAN_ORIGIN)
         .await;
     assert_eq!(v["pair_url"], "http://127.0.0.1:18812", "{}", v["pair_url"]);
 
@@ -711,7 +711,7 @@ async fn pair_url_prefers_https() {
     let server = Server::with_origins(&[LAN_ORIGIN]).await;
     let alex = server.user("alex");
     let v = server
-        .pairing_key_route(&alex, "192.168.1.22:8747", LAN_ORIGIN)
+        .pairing_key_route(&alex, "192.0.2.22:8747", LAN_ORIGIN)
         .await;
     assert!(v["pair_url"].is_null(), "{}", v["pair_url"]);
 }

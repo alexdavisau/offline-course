@@ -3,7 +3,10 @@
 // loopback is refused too, unless `allowRemote` (--allow-remote-target, for
 // a scratch container on a private network); the live list never passes.
 const LIVE_PORTS = new Set(["8747", "4747"]);
-const LIVE_HOSTS = new Set(["trainer.herpaderpa.cc", "192.168.1.22"]);
+// The live hosts to refuse come from TESTER_LIVE_HOSTS (comma-separated host
+// names or IPv4 addresses), read at each call; unset, the list is empty and
+// only the live ports and the loopback rule apply.
+const liveHosts = () => new Set((process.env.TESTER_LIVE_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
 
 // An IPv6 address with an IPv4 inside, as the URL parser writes it
 // (`::ffff:hhhh:hhhh` mapped, `::ffff:0:hhhh:hhhh` translated, `::hhhh:hhhh`
@@ -30,7 +33,8 @@ export function assertScratchTarget(url, { allowRemote = false } = {}) {
   try { u = new URL(url); } catch { return refuse("not a valid URL"); }
   const host = u.hostname.toLowerCase().replace(/\.+$/, ""); // `x.cc.` is `x.cc`
   const v4 = embeddedIPv4(host);
-  if (LIVE_HOSTS.has(host) || (v4 && LIVE_HOSTS.has(v4))) refuse(`${host} is a live address`);
+  const live = liveHosts();
+  if (live.has(host) || (v4 && live.has(v4))) refuse(`${host} is a live address`);
   // An omitted port is the scheme's default, never a live port.
   if (LIVE_PORTS.has(u.port)) refuse(`port ${u.port} is a live port`);
   if (!allowRemote && !isLoopback(host)) refuse(`${host} is not a loopback address (--allow-remote-target allows a remote scratch server)`);

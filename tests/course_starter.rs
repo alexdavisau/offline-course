@@ -30,8 +30,8 @@ use trainer::server::{ServerConfig, ServerHooks};
 use trainer::web::auth::SESSION_COOKIE;
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 
 /// The starter's files written to `<tmp>/example-course/`.
 fn extracted(tmp: &Path) -> PathBuf {

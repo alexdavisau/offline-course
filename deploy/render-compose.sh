@@ -11,7 +11,12 @@
 # TRAINER_SANDBOX_SLOT_SCRATCH_MB (default 24), TRAINER_SANDBOX_MEM_LIMIT
 # (a floor for mem_limit, default 3g, Alex-approved for 8 slots on
 # 2026-10-20: the rendered mem_limit is the larger of it and the formula)
-# and TRAINER_IMAGE (default: the image compose.yml names now). `--stdout` prints the file
+# and TRAINER_IMAGE (default: the image compose.yml names now).
+# TRAINER_PUBLIC_ORIGINS: the origins the server answers on, space-separated
+# (each becomes a `--public-origin`); unset, it is the placeholder
+# https://trainer.example.org. TRAINER_TRUSTED_PROXY: the reverse proxy's
+# address as the server sees it, such as 172.18.0.1/32 (becomes
+# `--trusted-proxy`); unset, no proxy is trusted. `--stdout` prints the file
 # instead of writing it. Same input, same output: running it twice changes
 # nothing. compose.yml is generated: change this script or its inputs,
 # never the file.
@@ -64,6 +69,23 @@ fi
 # Only a plain image reference goes into the YAML.
 [[ $image =~ ^[a-z0-9._/-]+:[A-Za-z0-9._-]+$ ]] || die "TRAINER_IMAGE is \"$image\", not an image name:tag"
 
+# Origins: whitespace-separated, each a plain http(s) origin, so nothing
+# else can reach the YAML.
+origins=${TRAINER_PUBLIC_ORIGINS:-}
+origins_default=false
+if [ -z "${origins//[[:space:]]/}" ]; then
+    origins=https://trainer.example.org
+    origins_default=true
+fi
+origin_re='^https?://[][A-Za-z0-9._:-]+$'
+for o in $origins; do
+    [[ $o =~ $origin_re ]] || die "TRAINER_PUBLIC_ORIGINS has \"$o\", not an origin such as https://trainer.example.org"
+done
+proxy=${TRAINER_TRUSTED_PROXY:-}
+if [ -n "$proxy" ]; then
+    [[ $proxy =~ ^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$ ]] || die "TRAINER_TRUSTED_PROXY is \"$proxy\", not an address or CIDR such as 172.18.0.1/32"
+fi
+
 floor=${TRAINER_SANDBOX_MEM_LIMIT:-3g}
 [[ $floor =~ ^([0-9]{1,6})([mg]?)$ ]] || die "TRAINER_SANDBOX_MEM_LIMIT is \"$floor\", not a size such as 2g or 2048m"
 floor_mb=$((10#${BASH_REMATCH[1]}))
@@ -83,7 +105,7 @@ fi
 
 render() {
     cat <<EOF
-# The trainer server on Pinky. No secrets here: the admin account is made
+# The trainer server. No secrets here: the admin account is made
 # with \`--create-admin\` inside the container, and everything else is flags.
 #
 # Written by deploy/render-compose.sh for TRAINER_SANDBOX_SLOTS=$slots
@@ -92,7 +114,7 @@ render() {
 # and run it again (deploy/README.md, "Sizing the sandbox").
 services:
   trainer:
-    # Built on Pinky from a commit (\`trainer-local:<date>-<short commit>\`);
+    # Built on the Docker host from a commit (\`trainer-local:<date>-<short commit>\`);
     # see deploy/README.md. Rolling back is not a tag swap: an older image
     # may not know this file's flags. Put back the previous image and its
     # compose together (deploy/compose.prev.yml; deploy/README.md, "Rollback").
@@ -123,16 +145,23 @@ EOF
     # Appended to the image's \`serve\` entrypoint (which already passes
     # \`--sandbox-runtime /app/python --sandbox-scratch /sandbox\`).
     command:
-      - --public-origin
-      - http://192.168.1.22:8747
-      - --public-origin
-      - http://pinky.local:8747
-      - --public-origin
-      - https://trainer.herpaderpa.cc
-      # The tunnel's peer as the trainer sees it, measured 2026-10-18 (a Docker
-      # bridge gateway; see trainer.md for the caveat).
-      - --trusted-proxy
-      - 192.168.80.1/32
+EOF
+    if $origins_default; then
+        echo "      # TRAINER_PUBLIC_ORIGINS was not set: this is a placeholder. Set it to the"
+        echo "      # origins the server answers on, space-separated, and render again."
+    fi
+    for o in $origins; do
+        echo "      - --public-origin"
+        echo "      - $o"
+    done
+    if [ -n "$proxy" ]; then
+        echo "      # The reverse proxy's address as the trainer sees it (TRAINER_TRUSTED_PROXY)."
+        echo "      - --trusted-proxy"
+        echo "      - $proxy"
+    else
+        echo "      # TRAINER_TRUSTED_PROXY was not set: no reverse proxy is trusted."
+    fi
+    cat <<EOF
       # "Get the app": the packages for this server's version, in
       # /data/downloads/<version>/ with their SHA256SUMS (deploy/README.md).
       - --downloads-dir

@@ -33,8 +33,8 @@ mod support;
 
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 const STILL_GOING: &str = "Your last run is still going";
 /// The plan's numbers (Q6): 10 runs of burst, one more every 3 s, and
 /// `Retry-After: 5` when busy.

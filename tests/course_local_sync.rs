@@ -33,8 +33,8 @@ use trainer::web::sync_client::PROFILE_COOKIE;
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 use zips::*;
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 const LOCAL_PORT: u16 = 4814;
 const LOCAL_HOST: &str = "127.0.0.1:4814";
 const LOCAL_ORIGIN: &str = "http://127.0.0.1:4814";

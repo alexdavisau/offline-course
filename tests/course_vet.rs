@@ -29,8 +29,8 @@ use trainer::web::auth::SESSION_COOKIE;
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 use zips::*;
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 
 /// A server-role app whose library takes imports, on a scratch data
 /// folder, with no bundled modules.

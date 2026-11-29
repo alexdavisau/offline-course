@@ -2960,12 +2960,12 @@ mod tests {
         assert!(!html.contains("href"), "{html}");
         // Markup inside the link text stays; so do the links around it.
         assert_eq!(
-            render("a [*b*](javascript:x) [c](https://e.com/) [d](#x) [e](x/y.md)", "m"),
-            "<p>a <em>b</em> <a href=\"https://e.com/\">c</a> <a href=\"#x\">d</a> <a href=\"x/y.md\">e</a></p>\n"
+            render("a [*b*](javascript:x) [c](https://example.com/) [d](#x) [e](x/y.md)", "m"),
+            "<p>a <em>b</em> <a href=\"https://example.com/\">c</a> <a href=\"#x\">d</a> <a href=\"x/y.md\">e</a></p>\n"
         );
         assert_eq!(
-            render("[m](mailto:a@e.com) [h](http://e.com) [p](//e.com/x)", "m"),
-            "<p><a href=\"mailto:a@e.com\">m</a> <a href=\"http://e.com\">h</a> <a href=\"//e.com/x\">p</a></p>\n"
+            render("[m](mailto:a@example.com) [h](http://example.com) [p](//example.com/x)", "m"),
+            "<p><a href=\"mailto:a@example.com\">m</a> <a href=\"http://example.com\">h</a> <a href=\"//example.com/x\">p</a></p>\n"
         );
     }
 
