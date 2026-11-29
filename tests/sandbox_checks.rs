@@ -278,7 +278,7 @@ fn tests_require_a_recorded_runtime() {
     let refused = |r: Result<Runtime, String>, what: &str| {
         let e = r.expect_err(what);
         assert!(
-            e.contains("run scripts/build-python-wasi.sh"),
+            e.contains("run scripts/build-python-wasi-ci.sh"),
             "{what}: {e}"
         );
         e

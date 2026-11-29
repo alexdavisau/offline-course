@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 pub const INTERIM_OPT_IN: &str = "TRAINER_SANDBOX_INTERIM";
 
 /// How to get our runtime, as one command.
-pub const BUILD_OURS: &str = "run scripts/build-python-wasi-ci.sh (needs Docker) to build and install ours, or set TRAINER_PYTHON_WASI to a runtime you have";
+pub const BUILD_OURS: &str = "run scripts/build-python-wasi-ci.sh (needs Docker) to build and install ours, or set TRAINER_PYTHON_WASI to a runtime folder you have";
 
 /// The recorded runtimes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,8 +37,7 @@ pub fn check_runtime(dir: &Path, versions: &str, interim_ok: bool) -> Result<Run
     let wasm = dir.join("python.wasm");
     let bytes = std::fs::read(&wasm).map_err(|_| {
         format!(
-            "the Python sandbox runtime is missing: there is no {} ({BUILD_OURS}, or set \
-             TRAINER_PYTHON_WASI to a runtime folder)",
+            "the Python sandbox runtime is missing: there is no {} ({BUILD_OURS})",
             wasm.display()
         )
     })?;
