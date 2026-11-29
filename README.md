@@ -147,7 +147,7 @@ The course tester plays every course in a real browser and reports what broke: s
 
 ## Community
 
-Questions, ideas and bug reports are welcome on Discord: [chat about Trainersaurus](https://discord.com/channels/1562238953594298560/1562292563606765568), or as a [GitHub issue](https://github.com/alexdavisau/offline-course/issues).
+Questions and ideas are welcome in [GitHub Discussions](https://github.com/alexdavisau/offline-course/discussions), and bug reports as a [GitHub issue](https://github.com/alexdavisau/offline-course/issues).
 
 ## Trademarks
 
