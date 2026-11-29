@@ -34,7 +34,7 @@ use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
 const MODULES: &str = "tests/fixtures_sync";
 const HTTPS_ORIGIN: &str = "https://trainer.test";
-/// The server's LAN origin, as on Pinky: configuration only, never dialled.
+/// The server's LAN origin, as on the build host: configuration only, never dialled.
 const LAN_ORIGIN: &str = "http://192.0.2.22:8747";
 /// Plain-http addresses the client must refuse. TEST-NET-1 and `.invalid`
 /// can't reach a real host even if the rule regressed (and the plain
@@ -126,7 +126,7 @@ fn config(data: &Path, bind: SocketAddr, origins: &[&str]) -> ServerConfig {
 
 impl Server {
     /// A server whose public origins are `https://trainer.test` and the
-    /// LAN address, as on Pinky.
+    /// LAN address, as on the build host.
     async fn start() -> Self {
         Self::with_origins(&[HTTPS_ORIGIN, LAN_ORIGIN]).await
     }

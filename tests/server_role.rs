@@ -806,8 +806,12 @@ async fn server_guard_accepts_https_public_origin() {
     // Host names are case-insensitive; the Origin is matched as sent.
     let upper = hint("TRAINER.example.org", "https://trainer.example.org");
     assert_eq!(send(&s.app, upper).await.0, StatusCode::NO_CONTENT);
-    let other = hint("TRAINER.example.org", "https://other.example.org");
-    assert_eq!(send(&s.app, other).await.0, StatusCode::FORBIDDEN);
+    // A Host that is not an allowed name is refused, whatever the Origin.
+    let other_host = hint("other.example.org", "https://trainer.example.org");
+    assert_eq!(send(&s.app, other_host).await.0, StatusCode::FORBIDDEN);
+    // An Origin that is not an allowed one is refused too.
+    let other_origin = hint("TRAINER.example.org", "https://other.example.org");
+    assert_eq!(send(&s.app, other_origin).await.0, StatusCode::FORBIDDEN);
 }
 
 #[cfg(unix)]

@@ -440,7 +440,7 @@ async fn an_empty_server_takes_the_packed_library() {
     assert_eq!(status, StatusCode::OK);
 }
 
-/// The same vetting inside the sandbox, as Pinky runs it: every lesson
+/// The same vetting inside the sandbox, as the build host runs it: every lesson
 /// that can run on a server passes on its solution and fails on its
 /// starter; the terminal and Neovim lessons are checked statically.
 #[cfg(feature = "sandbox")]
@@ -462,7 +462,7 @@ async fn the_packed_library_vets_in_the_sandbox() {
     assert_eq!(all_installed(&job), repo_ids());
 }
 
-/// Upgrade safety on Pinky: progress, working files, an assignment and a
+/// Upgrade safety on the build host: progress, working files, an assignment and a
 /// kept event board recorded under a bundled id survive a restart without
 /// `--modules` (the course is missing meanwhile, and nothing fails) and
 /// reconnect when the same course is imported.

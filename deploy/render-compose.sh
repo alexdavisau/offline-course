@@ -30,7 +30,7 @@ die() {
     exit 1
 }
 
-# The server's own memory, measured on Pinky (Plan 2c Task 9, 2026-10-19):
+# The server's own memory, measured on the build host (Plan 2c Task 9, 2026-10-19):
 # 226-244 MiB at its start-up peak (compiling python.wasm), at most 281 MiB
 # through a 60-learner class and 358 MiB held after a worst-case fill,
 # rounded up. See deploy/README.md.

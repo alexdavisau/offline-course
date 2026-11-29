@@ -5,7 +5,7 @@
 # and the licence texts.
 #
 # Build it with scripts/build-python-wasi.sh, which streams the context to
-# Pinky (classic builder, no BuildKit) and the tree back. The context is this
+# the build host (classic builder, no BuildKit) and the tree back. The context is this
 # file and sources.txt, the `cpython_`, `sqlite_` and `wasi_sdk_` lines of
 # third_party/python-wasi/VERSIONS.txt: every download is checked against the
 # SHA-256 recorded there.

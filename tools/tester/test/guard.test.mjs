@@ -44,6 +44,20 @@ test("a remote scratch server is refused without allowRemote, accepted with it",
   }
 });
 
+test("allowRemote with no TESTER_LIVE_HOSTS fails closed, naming the variable", () => {
+  const saved = process.env.TESTER_LIVE_HOSTS;
+  try {
+    for (const v of [undefined, "", " , "]) {
+      if (v === undefined) delete process.env.TESTER_LIVE_HOSTS; else process.env.TESTER_LIVE_HOSTS = v;
+      assert.throws(() => assertScratchTarget("http://tester-scratch:18747", { allowRemote: true }), /TESTER_LIVE_HOSTS/);
+      // Without allowRemote the loopback rule still decides.
+      assert.doesNotThrow(() => assertScratchTarget("http://127.0.0.1:18799"));
+    }
+  } finally {
+    process.env.TESTER_LIVE_HOSTS = saved;
+  }
+});
+
 test("the live list is refused even with allowRemote", () => {
   for (const url of ["http://192.0.2.22:18747", "https://trainer.example.org", "http://10.0.0.5:8747"]) {
     assert.throws(() => assertScratchTarget(url, { allowRemote: true }), /refusing/, url);

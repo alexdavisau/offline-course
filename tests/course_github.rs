@@ -782,12 +782,12 @@ async fn source_ref_and_path_validated() {
             &env.ada,
             Method::POST,
             SOURCES,
-            json!({ "repo": "Alex.Davis_AU/trainer-lib.v2", "ref": "feature/new-course", "path": "courses/intro/" }),
+            json!({ "repo": "Pat.Owner_AU/trainer-lib.v2", "ref": "feature/new-course", "path": "courses/intro/" }),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{v}");
     let s = &v["source"];
-    assert_eq!(s["repo"], "Alex.Davis_AU/trainer-lib.v2");
+    assert_eq!(s["repo"], "Pat.Owner_AU/trainer-lib.v2");
     assert_eq!(s["ref"], "feature/new-course");
     assert_eq!(s["path"], "courses/intro");
     // The same repository, ref and folder twice (any case) is a conflict.
@@ -796,7 +796,7 @@ async fn source_ref_and_path_validated() {
             &env.ada,
             Method::POST,
             SOURCES,
-            json!({ "repo": "alex.davis_au/TRAINER-LIB.V2", "ref": "feature/new-course", "path": "courses/intro" }),
+            json!({ "repo": "pat.owner_au/TRAINER-LIB.V2", "ref": "feature/new-course", "path": "courses/intro" }),
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -805,12 +805,12 @@ async fn source_ref_and_path_validated() {
     let sha = sha('d');
     // `greet` under courses/intro/greet/, nothing under modules/.
     let prefix = format!(
-        "Alex.Davis_AU-trainer-lib.v2-{}/courses/intro/greet/",
+        "Pat.Owner_AU-trainer-lib.v2-{}/courses/intro/greet/",
         &sha[..7]
     );
     let zip_with = zip_courses(&[(prefix.as_str(), &course("greet"))], &[]);
     env.gh.add(FakeRepo {
-        owner: "Alex.Davis_AU".into(),
+        owner: "Pat.Owner_AU".into(),
         repo: "trainer-lib.v2".into(),
         token: None,
         sha: sha.clone(),
@@ -820,7 +820,7 @@ async fn source_ref_and_path_validated() {
     assert_eq!(outcome(&job), Outcome::Installed, "{job:#?}");
     assert_eq!(
         env.gh.seen()[0].target,
-        "/repos/Alex.Davis_AU/trainer-lib.v2/commits/feature/new-course"
+        "/repos/Pat.Owner_AU/trainer-lib.v2/commits/feature/new-course"
     );
     // A `{src}` that can't be an id is simply not found.
     for bad in ["..", "x", "ABCDEF012345", "abcdef01234g"] {
