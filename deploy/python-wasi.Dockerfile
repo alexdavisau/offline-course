@@ -94,11 +94,11 @@ RUN set -eu; \
     test -f python.wasm
 
 # 4. The runtime tree: python.wasm, the standard library without the parts
-#    a sandboxed learner can't use (Plan 2c Q7), the build's sysconfig data,
+#    a sandboxed learner can't use, the build's sysconfig data,
 #    an empty lib-dynload (getpath's exec_prefix landmark) and .pyc files
 #    compiled with the guest's paths. cp -p keeps the source mtimes the
 #    .pyc headers record. Two things keep lib/ (and build_stdlib_sha256)
-#    the same on every rebuild (Plan 10 CI fix 1):
+#    the same on every rebuild:
 #    - _sysconfigdata__wasi_wasm32-wasi.py is made by the build, so its
 #      mtime (recorded in its .pyc header) was the build's clock; it is
 #      stamped with SOURCE_DATE_EPOCH;

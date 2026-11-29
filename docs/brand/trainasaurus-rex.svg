@@ -1,4 +1,4 @@
-<!-- Terry the Trainasaurus rex, the Offline Course mascot (named by Alex 2026-10-18). Static light-theme version of the placeholder art.
+<!-- Terry the Trainasaurus rex, the Trainersaurus mascot. Static light-theme version of the placeholder art.
      Render: cairosvg docs/brand/trainasaurus-rex.svg -o trainasaurus-rex.png -s 2 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="Terry, a cheerful green T. rex being spoon-fed a book labelled SQL while a drip bag labelled KNOWLEDGE feeds into its tiny arm.">
       <!-- ground -->

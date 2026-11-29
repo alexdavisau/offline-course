@@ -1017,7 +1017,7 @@ end
 
 It also changes `width` in a temporary copy and runs that, so a typed-in `4` fails. Test every value the task says to compute that way.
 
-**Plugins: first-party only.** A plugin the lesson ships is written for the course, with a one-line header comment saying so (`-- greet: a tiny plugin written for this course.`). A third-party plugin needs Alex's approval first, and a vendored one carries its LICENSE file inside its own folder (`data/nvim/site/pack/vendor/opt/<name>/LICENSE`, listed in `editable` like its other files). No plugin manager: the course is offline.
+**Plugins: first-party only.** A plugin the lesson ships is written for the course, with a one-line header comment saying so (`-- greet: a tiny plugin written for this course.`). A third-party plugin needs the maintainer's approval first, and a vendored one carries its LICENSE file inside its own folder (`data/nvim/site/pack/vendor/opt/<name>/LICENSE`, listed in `editable` like its other files). No plugin manager: the course is offline.
 
 **Key replays in lesson mode** (section 13). Replay the keys inside the sandbox form, never with `--clean`, because `--clean` skips the config being tested (F2):
 

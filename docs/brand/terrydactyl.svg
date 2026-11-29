@@ -1,4 +1,4 @@
-<!-- Terry the Terrydactyl (Terry in cardboard wings): a variant of the Offline Course mascot (named by Alex 2026-10-18). Avatar and name candidate (Alex 2026-10-19).
+<!-- Terry the Terrydactyl (Terry in cardboard wings): a variant of the Trainersaurus mascot, and one of the unlockable avatars.
      Render: cairosvg docs/brand/terrydactyl.svg -o terrydactyl.png -s 2 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="Terry the T. rex wearing aviator goggles and cardboard wings taped to his back, one marked THIS WAY UP upside down, trying to be a pterodactyl.">
       <!-- ground -->

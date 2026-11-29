@@ -6,7 +6,7 @@ Trainersaurus is a course app where you learn by doing the real thing: type into
 
 ## Try it in five minutes
 
-**Option 1: download the app.** Get the package for your computer from [GitHub Releases](https://github.com/alexdavisau/offline-course/releases): a `.dmg` for macOS, an `.msi` or `.zip` for Windows, and `.deb`, `.rpm` or `.tar.gz` for Linux (x86_64 and aarch64). Open it, and the app opens in your browser at <http://127.0.0.1:4747>. The packages include the built-in Python that marks Python and SQL lessons.
+**Option 1: download the app.** Get the package (the app is still called Offline Course inside the packages) for your computer from [GitHub Releases](https://github.com/alexdavisau/offline-course/releases): a `.dmg` for macOS, an `.msi` or `.zip` for Windows, and `.deb`, `.rpm` or `.tar.gz` for Linux (x86_64 and aarch64). Open it, and the app opens in your browser at <http://127.0.0.1:4747>. The packages include the built-in Python that marks Python and SQL lessons.
 
 The app isn't signed yet, so the first launch needs one extra step:
 
@@ -29,12 +29,14 @@ What else each course needs:
 | --- | --- |
 | Data foundations, AI usage fundamentals, Security basics, Governance adventures | Nothing |
 | SQL, Case 0, Case 1 | Nothing in the downloaded app. From source, the built-in Python (below) for the lessons it marks |
-| Python, Regex | The built-in Python (from source, below), plus Python 3.10 or later for the **Run** button |
-| Vim, Neovim config | Neovim 0.10 or later |
+| Python | The built-in Python (from source, below), plus Python 3.10 or later for the **Run** button |
+| Regex | The built-in Python (from source, below), Python 3.10 or later for **Run**, and a Unix shell for the last chapter (WSL on Windows) |
+| Vim | Neovim 0.10 or later, and from source the built-in Python for two lessons |
+| Neovim config | Neovim 0.10 or later |
 | Shell | A Unix shell: built in on macOS and Linux; WSL on Windows |
 | Security practitioner | A Unix shell, and from source the built-in Python |
 
-Each course that needs a tool starts with a **Get set up** chapter that walks you through it and checks the result.
+Python, Shell, Vim and Neovim config start with a **Get set up** chapter that walks you through installing the tool and checks the result.
 
 **The built-in Python, from source.** The downloaded app includes it. In a source checkout, build it once with Docker (it compiles CPython and SQLite, so allow a while), then point the app at it:
 
@@ -94,9 +96,28 @@ The full reference (every screen, flag, limit and rule) is [docs/REFERENCE.md](d
 
 The server runs as a Docker image behind your reverse proxy or tunnel, with the Python sandbox built in. In short:
 
-1. Build the sandbox runtime (`scripts/build-python-wasi-ci.sh`) and the image (`docker build`).
-2. Render the compose file with your public address: `TRAINER_PUBLIC_ORIGINS=https://trainer.example.org deploy/render-compose.sh`.
-3. Start it, make the first admin, and import courses (`trainer pack modules/* --out library.zip`, then upload it on **Admin, Courses**).
+1. On the Docker host, from a checkout of the repo, build the sandbox runtime and then the image, with a tag:
+
+   ```sh
+   scripts/build-python-wasi-ci.sh
+   git archive --format=tar HEAD | docker build -t trainer-local:mine -
+   ```
+
+2. Make the data folder and render the compose file with that image and your public address:
+
+   ```sh
+   sudo install -d -o 1000 -g 1000 -m 750 /mnt/docker-data/data/trainer
+   TRAINER_IMAGE=trainer-local:mine TRAINER_PUBLIC_ORIGINS=https://trainer.example.org deploy/render-compose.sh
+   ```
+
+3. Start it and make the first admin:
+
+   ```sh
+   docker compose -f deploy/compose.yml up -d
+   docker exec -it trainer /trainer serve --data-dir /data --create-admin admin
+   ```
+
+4. Point your reverse proxy or tunnel at port 8747, sign in, and import courses: `cargo run --release -- pack modules/* --out library.zip`, then upload `library.zip` on **Admin, Courses**.
 
 Every step, with backup, health checks and rollback, is in [deploy/README.md](deploy/README.md).
 

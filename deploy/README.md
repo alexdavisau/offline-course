@@ -289,20 +289,6 @@ and its cookie, in its own storage, is unaffected. Opening the app from its
 home-screen icon is a same-site navigation. The Origin check is still the
 CSRF protection; nothing here loosens it.
 
-### What 0.16.0 adds to the database
-
-All additive, made by guarded migrations when `progress.db` is opened (each in one IMMEDIATE transaction, so two processes can't both migrate):
-
-| Change | Where | Purpose |
-| --- | --- | --- |
-| `devices.kind TEXT NOT NULL DEFAULT 'desktop'` | `ALTER TABLE`, if the column is absent | `desktop` pairings (the Mac app) against `app` sign-ins (the phone) |
-| `sessions.device_id TEXT` and index `sessions_device` | `ALTER TABLE`, if absent | links an app session to its device |
-| `offline_saved` | `CREATE TABLE IF NOT EXISTS` | every answer a phone sent, keyed by `change_id`, with the course version it was given in |
-| `offline_purged` | `CREATE TABLE IF NOT EXISTS` | course versions an admin purged, so late answers for them are discarded |
-
-An app sign-in is a `devices` row with `kind = 'app'` (no usable token) and a `sessions` row with that `device_id` and `expires_at` at the integer maximum, so it never expires through use.
-
-
 ## Rollback
 
 A rollback puts back the whole previous compose file, not only the image.
@@ -339,6 +325,34 @@ exit at start and restart in a loop.
 
 4. Make the saved file your current compose again, so the next deploy
    starts from what is running.
+
+## Licences
+
+The runtime's licence texts are in the image at `/app/licences/`: CPython
+(PSF-2.0), SQLite (public domain), and wasi-libc (`wasi-libc/`, linked into
+`python.wasm`), as recorded in `third_party/python-wasi/VERSIONS.txt`.
+
+## Backup and restore
+
+Never copy a live `progress.db` and its `-wal` file by hand. Take an online
+backup while the server runs:
+
+```sh
+docker exec trainer /trainer backup --data-dir /data --to /data/backups/progress-$(date +%F).db
+```
+
+It creates `/data/backups/` (0750) if missing, copies with SQLite's online
+backup, writes the copy owner-only (it holds password and token hashes),
+checks it with `PRAGMA integrity_check`, and exits non-zero on any failure.
+
+To restore, stop the container, put the backup in place as `progress.db`
+(removing any `progress.db-wal` and `progress.db-shm`), keep it owned by
+`1000:1000`, and start the container again. The restored file becomes
+0600 on first start (the server tightens it, and its `-wal` and `-shm`).
+
+## Notes for older versions
+
+Read these only when upgrading from, or rolling back to, the version named.
 
 ### Rolling back to older images
 
@@ -401,26 +415,15 @@ Put the previous compose back as above; no data step, and the schema is unchange
 - **Staff seated at real event tables stay seated.** 0.17.0 lets facilitators and admins sit at a real event's tables; 0.16.0 could never have produced that and doesn't re-check a table it reads, so they stay seated after a rollback. Remove them from the tables before rolling back if that matters.
 - **Themes.** A theme stored with an empty list reads as everyone on 0.17.0, and a theme stored as `Only([])` reads as nobody on 0.16.0. Themes saved from the Themes tab with an empty list are written as `All`, which 0.16.0 reads as everyone, the same meaning. A theme that was `Only([])` before 0.17.0 and was never re-saved reads as nobody again after a rollback. But one whose row 0.17.0 rewrote, by saving it or by toggling **Enabled**, is now stored as `All`, so after a rollback 0.16.0 reads it as everyone where it used to mean nobody.
 
-## Licences
+### What 0.16.0 adds to the database
 
-The runtime's licence texts are in the image at `/app/licences/`: CPython
-(PSF-2.0), SQLite (public domain), and wasi-libc (`wasi-libc/`, linked into
-`python.wasm`), as recorded in `third_party/python-wasi/VERSIONS.txt`.
+All additive, made by guarded migrations when `progress.db` is opened (each in one IMMEDIATE transaction, so two processes can't both migrate):
 
-## Backup and restore
+| Change | Where | Purpose |
+| --- | --- | --- |
+| `devices.kind TEXT NOT NULL DEFAULT 'desktop'` | `ALTER TABLE`, if the column is absent | `desktop` pairings (the Mac app) against `app` sign-ins (the phone) |
+| `sessions.device_id TEXT` and index `sessions_device` | `ALTER TABLE`, if absent | links an app session to its device |
+| `offline_saved` | `CREATE TABLE IF NOT EXISTS` | every answer a phone sent, keyed by `change_id`, with the course version it was given in |
+| `offline_purged` | `CREATE TABLE IF NOT EXISTS` | course versions an admin purged, so late answers for them are discarded |
 
-Never copy a live `progress.db` and its `-wal` file by hand. Take an online
-backup while the server runs:
-
-```sh
-docker exec trainer /trainer backup --data-dir /data --to /data/backups/progress-$(date +%F).db
-```
-
-It creates `/data/backups/` (0750) if missing, copies with SQLite's online
-backup, writes the copy owner-only (it holds password and token hashes),
-checks it with `PRAGMA integrity_check`, and exits non-zero on any failure.
-
-To restore, stop the container, put the backup in place as `progress.db`
-(removing any `progress.db-wal` and `progress.db-shm`), keep it owned by
-`1000:1000`, and start the container again. The restored file becomes
-0600 on first start (the server tightens it, and its `-wal` and `-shm`).
+An app sign-in is a `devices` row with `kind = 'app'` (no usable token) and a `sessions` row with that `device_id` and `expires_at` at the integer maximum, so it never expires through use.

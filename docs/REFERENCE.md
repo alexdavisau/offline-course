@@ -453,3 +453,5 @@ cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check
 ```
 
 The course tester plays every course in a real browser against a scratch server and reports problems and timings: see [tools/tester/README.md](../tools/tester/README.md).
+
+`docs/mockups/` holds historical design mockups from earlier phases. They are kept for reference only: they aren't the current screens, and their sample data and notes are from the design work.

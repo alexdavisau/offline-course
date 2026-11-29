@@ -6,11 +6,11 @@
 #
 #   TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
 #
-# TRAINER_SANDBOX_SLOTS defaults to the deployed 8 (Alex, 2026-10-20).
+# TRAINER_SANDBOX_SLOTS defaults to 8.
 # Optional: TRAINER_SANDBOX_SLOT_MEMORY_MB (default 256),
 # TRAINER_SANDBOX_SLOT_SCRATCH_MB (default 24), TRAINER_SANDBOX_MEM_LIMIT
-# (a floor for mem_limit, default 3g, Alex-approved for 8 slots on
-# 2026-10-20: the rendered mem_limit is the larger of it and the formula)
+# (a floor for mem_limit, default 3g, chosen for 8 slots: the rendered
+# mem_limit is the larger of it and the formula)
 # and TRAINER_IMAGE (default: the image compose.yml names now).
 # TRAINER_PUBLIC_ORIGINS: the origins the server answers on, space-separated
 # (each becomes a `--public-origin`); unset, it is the placeholder
@@ -30,7 +30,7 @@ die() {
     exit 1
 }
 
-# The server's own memory, measured on the build host (Plan 2c Task 9, 2026-10-19):
+# The server's own memory, measured on the build host (2026-10-19):
 # 226-244 MiB at its start-up peak (compiling python.wasm), at most 281 MiB
 # through a 60-learner class and 358 MiB held after a worst-case fill,
 # rounded up. See deploy/README.md.
