@@ -4,17 +4,19 @@
 # `mem_limit` from the sizing formula in deploy/README.md ("Sizing the
 # sandbox"). Change the number, run this, deploy the result:
 #
-#   TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
+#   TRAINER_PUBLIC_ORIGINS=https://trainer.example.org TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
 #
-# TRAINER_SANDBOX_SLOTS defaults to 8.
+# TRAINER_SANDBOX_SLOTS defaults to 8. TRAINER_CPUS (default 2) is the
+# container's `cpus` limit: Docker refuses a value above the host's CPU count.
 # Optional: TRAINER_SANDBOX_SLOT_MEMORY_MB (default 256),
 # TRAINER_SANDBOX_SLOT_SCRATCH_MB (default 24), TRAINER_SANDBOX_MEM_LIMIT
 # (a floor for mem_limit, default 3g, chosen for 8 slots: the rendered
 # mem_limit is the larger of it and the formula)
 # and TRAINER_IMAGE (default: the image compose.yml names now).
 # TRAINER_PUBLIC_ORIGINS: the origins the server answers on, space-separated
-# (each becomes a `--public-origin`); unset, it is the placeholder
-# https://trainer.example.org. TRAINER_TRUSTED_PROXY: the reverse proxy's
+# (each becomes a `--public-origin`). It is required: unset or empty, the
+# script stops, because a stack with the wrong origin refuses every real
+# request. TRAINER_TRUSTED_PROXY: the reverse proxy's
 # address as the server sees it, such as 172.18.0.1/32 (becomes
 # `--trusted-proxy`); unset, no proxy is trusted. `--stdout` prints the file
 # instead of writing it. Same input, same output: running it twice changes
@@ -45,8 +47,16 @@ stdout=false
 case "${1:-}" in
 "") ;;
 --stdout) stdout=true ;;
-*) die "usage: [TRAINER_SANDBOX_SLOTS=N] $0 [--stdout]" ;;
+*) die "usage: TRAINER_PUBLIC_ORIGINS="https://..." [TRAINER_SANDBOX_SLOTS=N] $0 [--stdout]" ;;
 esac
+
+# A positive number, whole or with a decimal part, such as 2 or 0.5.
+cpus_value() {
+    local value=$1
+    [[ $value =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ ]] || die "TRAINER_CPUS is \"$value\", not a positive number such as 2 or 0.5"
+    [[ $value =~ ^[0.]*$ ]] && die "TRAINER_CPUS is \"$value\"; it must be above 0"
+    echo "$value"
+}
 
 # The same bounds `trainer serve` enforces.
 number() {
@@ -60,6 +70,8 @@ slots=$(number TRAINER_SANDBOX_SLOTS "${TRAINER_SANDBOX_SLOTS:-8}" 1 64)
 memory_mb=$(number TRAINER_SANDBOX_SLOT_MEMORY_MB "${TRAINER_SANDBOX_SLOT_MEMORY_MB:-256}" 64 4096)
 scratch_mb=$(number TRAINER_SANDBOX_SLOT_SCRATCH_MB "${TRAINER_SANDBOX_SLOT_SCRATCH_MB:-24}" 16 1024)
 
+cpus=$(cpus_value "${TRAINER_CPUS:-2}")
+
 image=${TRAINER_IMAGE:-}
 if [ -z "$image" ]; then
     [ -f "$compose" ] || die "no $compose to read the image from: set TRAINER_IMAGE"
@@ -72,12 +84,9 @@ fi
 # Origins: whitespace-separated, each a plain http(s) origin, so nothing
 # else can reach the YAML.
 origins=${TRAINER_PUBLIC_ORIGINS:-}
-origins_default=false
-if [ -z "${origins//[[:space:]]/}" ]; then
-    origins=https://trainer.example.org
-    origins_default=true
-fi
+[ -n "${origins//[[:space:]]/}" ] || die "TRAINER_PUBLIC_ORIGINS is not set: give the origins the server answers on, space-separated, such as https://trainer.example.org (a stack with the wrong origin refuses every real request)"
 origin_re='^https?://[][A-Za-z0-9._:-]+$'
+set -f # the origins are split on spaces, never globbed ("[" is legal in an IPv6 origin)
 for o in $origins; do
     [[ $o =~ $origin_re ]] || die "TRAINER_PUBLIC_ORIGINS has \"$o\", not an origin such as https://trainer.example.org"
 done
@@ -131,7 +140,7 @@ services:
     user: "1000:1000"
     # $mem_why.
     mem_limit: $mem_limit
-    cpus: "6"
+    cpus: "$cpus"
     volumes:
       - /mnt/docker-data/data/trainer:/data
     # The sandbox's scratch: its own size-capped tmpfs per slot, so the
@@ -146,10 +155,6 @@ EOF
     # \`--sandbox-runtime /app/python --sandbox-scratch /sandbox\`).
     command:
 EOF
-    if $origins_default; then
-        echo "      # TRAINER_PUBLIC_ORIGINS was not set: this is a placeholder. Set it to the"
-        echo "      # origins the server answers on, space-separated, and render again."
-    fi
     for o in $origins; do
         echo "      - --public-origin"
         echo "      - $o"

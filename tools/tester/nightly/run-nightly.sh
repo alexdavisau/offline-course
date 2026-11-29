@@ -16,15 +16,19 @@ export MODE=${MODE:-full}
 # The deployer's paths and Kuma address come from the environment (cron or its
 # wrapper sets them); there are no defaults.
 #   TESTER_RESULTS_DIR      where run folders and history.db go
-#   TESTER_KUMA_TOKEN_FILE  JSON file mapping monitor names to push tokens
-#   TESTER_KUMA_URL         the Kuma base URL, such as http://kuma-host:3001
 #   TESTER_LIVE_HOSTS       comma-separated live host names and IPv4s the tester
 #                           must refuse (the scratch run uses --allow-remote-target)
 # Optional: TESTER_MACHINE (the machine label in results, default "nightly").
+# Optional, together: TESTER_KUMA_TOKEN_FILE (JSON file mapping monitor names
+# to push tokens) and TESTER_KUMA_URL (the Kuma base URL, such as
+# http://kuma-host:3001). Both unset: no push, one line in the log. Only one
+# set: refused.
 missing=""
-for v in TESTER_RESULTS_DIR TESTER_KUMA_TOKEN_FILE TESTER_KUMA_URL TESTER_LIVE_HOSTS; do
+for v in TESTER_RESULTS_DIR TESTER_LIVE_HOSTS; do
   [ -n "${!v:-}" ] || missing="$missing $v"
 done
+if [ -n "${TESTER_KUMA_TOKEN_FILE:-}" ] && [ -z "${TESTER_KUMA_URL:-}" ]; then missing="$missing TESTER_KUMA_URL(set with TESTER_KUMA_TOKEN_FILE)"; fi
+if [ -z "${TESTER_KUMA_TOKEN_FILE:-}" ] && [ -n "${TESTER_KUMA_URL:-}" ]; then missing="$missing TESTER_KUMA_TOKEN_FILE(set with TESTER_KUMA_URL)"; fi
 if [ -n "$missing" ]; then echo "run-nightly: not set:$missing (see tools/tester/README.md, \"Nightly\"); nothing done" >&2; exit 2; fi
 export RESULTS_DIR=$TESTER_RESULTS_DIR
 export TESTER_LIVE_HOSTS
@@ -32,7 +36,7 @@ export TESTER_MACHINE=${TESTER_MACHINE:-nightly}
 state=$HOME/.local/state
 log=$state/trainer-nightly.log
 lock=$state/trainer-nightly.lock
-kuma_tokens=$TESTER_KUMA_TOKEN_FILE
+kuma_tokens=${TESTER_KUMA_TOKEN_FILE:-}
 kuma_monitor="Trainer: course tester nightly"
 tester_uid=1001 # pwuser in mcr.microsoft.com/playwright:v1.64.0-noble
 # The longest the tester may run before it is stopped and reported down: a
@@ -61,6 +65,7 @@ if ! flock -n 9; then say "another run is already running (lock $lock held); ski
 
 push() { # STATUS MSG
   local tok
+  if [ -z "$kuma_tokens" ]; then say "kuma: not configured (TESTER_KUMA_TOKEN_FILE and TESTER_KUMA_URL unset); not pushed"; return 0; fi
   if ! tok=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$kuma_tokens" "$kuma_monitor" 2>/dev/null); then
     say "kuma: no push token for \"$kuma_monitor\" in $kuma_tokens; not pushed"; return 0
   fi

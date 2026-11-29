@@ -114,8 +114,8 @@ It needs these set in the environment (cron or its wrapper sets them). Without a
 | Variable | Required | Meaning |
 | --- | --- | --- |
 | `TESTER_RESULTS_DIR` | yes | Where run folders (`runs/`) and `history.db` go |
-| `TESTER_KUMA_TOKEN_FILE` | yes | A JSON file mapping Uptime Kuma monitor names to push tokens |
-| `TESTER_KUMA_URL` | yes | The Uptime Kuma base URL, such as `http://kuma.example.org:3001` |
+| `TESTER_KUMA_TOKEN_FILE` | with `TESTER_KUMA_URL` | A JSON file mapping Uptime Kuma monitor names to push tokens |
+| `TESTER_KUMA_URL` | with `TESTER_KUMA_TOKEN_FILE` | The Uptime Kuma base URL, such as `http://kuma.example.org:3001`. Both Kuma variables are optional, but together: set neither and the nightly run pushes nothing (one line in the log); set only one and it refuses to start |
 | `TESTER_LIVE_HOSTS` | yes | The live server's host names and addresses, comma-separated, which the tester must never touch (above) |
 | `TESTER_MACHINE` | no | The machine name in run folders and the history; default `nightly` |
 | `MODE` | no | `full` (the default) or `quick` |

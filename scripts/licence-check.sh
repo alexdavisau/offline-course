@@ -65,7 +65,8 @@ def acceptable(expr):
         ok = t in ALLOWED
         if peek() == "WITH":
             take()
-            ok = ok and take() in EXCEPTIONS
+            exc = take()
+            ok = ok and exc in EXCEPTIONS
         return ok
 
     def conjunction():
@@ -93,7 +94,8 @@ if os.environ.get("LICENCE_SELFTEST"):
         "Apache-2.0 WITH LLVM-exception": True, "Apache-2.0 WITH Other": False,
         "(MIT OR Apache-2.0) AND Unicode-3.0": True,
         "GPL-3.0 AND (MIT OR Apache-2.0)": False, "(MIT OR Apache-2.0) AND GPL-3.0": False,
-        "GPL-3.0 OR MIT": True, "GPL-3.0": False,
+        "GPL-3.0 OR MIT": True, "GPL-2.0 WITH Classpath-exception-2.0 OR MIT": True,
+        "GPL-2.0 WITH Classpath-exception-2.0": False, "GPL-3.0": False,
         "(MIT": None, "MIT Apache-2.0": None, "MIT AND": None, ")": None,
     }
     for e, want in cases.items():

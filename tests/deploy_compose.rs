@@ -1,5 +1,5 @@
 //! `deploy/compose.yml` is what `deploy/render-compose.sh` writes for the
-//! deployed capacity (8 slots, a 3g floor), so the two can't drift; the
+//! default capacity (8 slots, a 3g floor, 2 CPUs, the placeholder origin), so the two can't drift; the
 //! script sizes everything from the one number; and `deploy/compose.prev.yml`
 //! is the stack it replaces (Plan 2d's), for rollback.
 
@@ -27,12 +27,25 @@ fn render(env: &[(&str, &str)]) -> Output {
     cmd.env_remove("TRAINER_IMAGE");
     cmd.env_remove("TRAINER_PUBLIC_ORIGINS");
     cmd.env_remove("TRAINER_TRUSTED_PROXY");
+    cmd.env_remove("TRAINER_CPUS");
     cmd.envs(env.iter().copied());
     cmd.output().expect("bash runs")
 }
 
+/// The placeholder origin the committed example is rendered with.
+const PLACEHOLDER: &str = "https://trainer.example.org";
+
+/// `render`, with the placeholder origin unless the test gives its own.
+fn render_with_origin(env: &[(&str, &str)]) -> Output {
+    let mut all = env.to_vec();
+    if !all.iter().any(|(k, _)| *k == "TRAINER_PUBLIC_ORIGINS") {
+        all.push(("TRAINER_PUBLIC_ORIGINS", PLACEHOLDER));
+    }
+    render(&all)
+}
+
 fn rendered(env: &[(&str, &str)]) -> String {
-    let out = render(env);
+    let out = render_with_origin(env);
     assert!(
         out.status.success(),
         "{}",
@@ -69,8 +82,9 @@ fn committed_compose_is_the_rendered_one_for_eight_slots() {
         committed,
         "deploy/compose.yml has drifted: run deploy/render-compose.sh"
     );
-    // With nothing set, the defaults are the same 8 slots and 3g.
+    // With only the origin set, the defaults are the same 8 slots, 3g and 2 CPUs.
     assert_eq!(rendered(&[]), committed);
+    assert!(committed.contains("    cpus: \"2\"\n"), "{committed}");
     // 8 slots deploy with the approved 3g, the floor above the formula.
     assert!(formula(8, 256, 24) < 3072);
     assert!(committed.contains("    mem_limit: 3g\n"), "{committed}");
@@ -88,7 +102,7 @@ fn committed_compose_is_the_rendered_one_for_eight_slots() {
 }
 
 /// The origins and proxy are the deployer's: given, they become the flags in
-/// that order; not given, the file carries the placeholder and no proxy.
+/// that order; no proxy given, none is trusted. The origin is required.
 #[test]
 fn origins_and_proxy_come_from_the_environment() {
     let text = rendered(&[
@@ -129,11 +143,38 @@ fn origins_and_proxy_come_from_the_environment() {
     );
     assert_eq!(text.matches("--public-origin").count(), 1, "{text}");
     assert!(!text.contains("- --trusted-proxy"), "{text}");
-    assert!(
-        text.contains("TRAINER_PUBLIC_ORIGINS was not set"),
-        "{text}"
-    );
     assert!(text.contains("TRAINER_TRUSTED_PROXY was not set"), "{text}");
+}
+
+/// No silent placeholder: a render without the origins stops with a message.
+#[test]
+fn rendering_without_the_origins_fails_loudly() {
+    for value in [None, Some(""), Some("  \t ")] {
+        let env: Vec<(&str, &str)> = value
+            .map(|v| ("TRAINER_PUBLIC_ORIGINS", v))
+            .into_iter()
+            .collect();
+        let out = render(&env);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{value:?}");
+        assert!(err.contains("TRAINER_PUBLIC_ORIGINS is not set"), "{err}");
+        assert!(out.stdout.is_empty(), "{value:?}");
+    }
+}
+
+/// The CPU limit is a setting, so a small host can lower it and the live
+/// server can keep 6.
+#[test]
+fn cpus_is_a_setting() {
+    assert!(rendered(&[("TRAINER_CPUS", "6")]).contains("    cpus: \"6\"\n"));
+    assert!(rendered(&[("TRAINER_CPUS", "0.5")]).contains("    cpus: \"0.5\"\n"));
+    for v in ["0", "0.0", "lots", "-1", "2; x", "1e3"] {
+        let out = render_with_origin(&[("TRAINER_CPUS", v)]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "TRAINER_CPUS={v:?}");
+        assert!(err.contains("TRAINER_CPUS"), "{v:?}: {err}");
+        assert!(out.stdout.is_empty(), "{v:?}");
+    }
 }
 
 /// Anything that is not an origin or an address is refused before it can
@@ -145,7 +186,7 @@ fn bad_origins_and_proxies_are_refused() {
         ("TRAINER_PUBLIC_ORIGINS", "https://x.example.org\n - --evil"),
         ("TRAINER_TRUSTED_PROXY", "proxy; rm -rf /"),
     ] {
-        let out = render(&[(k, v)]);
+        let out = render_with_origin(&[(k, v)]);
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{k}={v}");
         assert!(err.contains(k), "{k}={v}: {err}");
@@ -297,7 +338,7 @@ fn bad_capacity_numbers_are_refused() {
             "must be from 16 to 1024",
         ),
     ] {
-        let out = render(&[(k, v)]);
+        let out = render_with_origin(&[(k, v)]);
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{k}={v}");
         assert!(err.contains(k) && err.contains(why), "{k}={v}: {err}");

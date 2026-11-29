@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - Go public (Phase 19): the repository is prepared for strangers.
-  - Home-network names, addresses and hostnames are gone from tests, scripts, compose files and comments; `deploy/render-compose.sh` reads `TRAINER_PUBLIC_ORIGINS` and optional `TRAINER_TRUSTED_PROXY`, and writes placeholders when they are unset. The nightly tester needs `TESTER_LIVE_HOSTS` (it refuses to run against a remote host without it); `TESTER_MACHINE` is optional.
+  - Home-network names, addresses and hostnames are gone from tests, scripts, compose files and comments; `deploy/render-compose.sh` requires `TRAINER_PUBLIC_ORIGINS` (it stops without it), reads optional `TRAINER_TRUSTED_PROXY`, and has a `TRAINER_CPUS` setting (default 2). The nightly tester needs `TESTER_LIVE_HOSTS` (it refuses to run against a remote host without it); `TESTER_MACHINE` is optional.
   - New README (with screenshots), roadmap, code of conduct, security policy, contributing guide, issue templates and deploy docs written for people who have never seen the project.
   - CI: a gitleaks secret scan over the full history, a crate licence check (`scripts/licence-check.sh`, with a self-test), and Linux gates on every push.
   - Course packs ship with the server image, so the Docker host needs no Rust toolchain.

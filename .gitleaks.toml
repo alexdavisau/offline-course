@@ -7,13 +7,18 @@ title = "Trainersaurus gitleaks config"
 [extend]
 useDefault = true
 
-# The Security Practitioner lessons teach people to find leaked secrets, so their lessons, check
-# data, shell fixtures and solutions carry made-up keys, JWTs and a leaky demo repo on purpose.
+# The Security Practitioner lessons teach people to find leaked secrets, so a handful of lesson
+# files carry made-up keys, JWTs and a leaky demo repo on purpose. Each entry names the lesson
+# folders (or files) that hold them, not the whole module: a real key anywhere else in
+# modules/security-practitioner-N/ still fails the scan.
 [[allowlists]]
-description = "Security Practitioner lessons and the shell-check fixtures built from them"
+description = "Security Practitioner lessons that hold deliberate fake secrets, their solutions and the shell-check fixtures built from them"
 paths = [
-  '''^modules/security-practitioner-\d/''',
-  '''^tests/fixtures_shell_variants/''',
+  '''^modules/security-practitioner-1/(solutions/)?02-hashes-salts-and-macs/(09-hmac-a-message|10-encoding-is-not-encryption)/''',
+  '''^modules/security-practitioner-1/05-weaknesses-and-attack-surfaces/08-find-hardcoded-secrets/''',
+  '''^modules/security-practitioner-3/01-hardening-and-containment/06-canary-hunt/''',
+  '''^modules/security-practitioner-3/(solutions/)?06-identity-and-access/03-decode-a-token/''',
+  '''^tests/fixtures_shell_variants/security-practitioner-1/05-weaknesses-and-attack-surfaces/08-find-hardcoded-secrets/''',
 ]
 
 # Self-signed TLS keys for tests only (CN=trainer.test and CN=api.github.com, both "test-only").

@@ -11,7 +11,7 @@ front of it for HTTPS. Learners only need a browser.
 scripts/build-python-wasi-ci.sh
 sudo install -d -o 1000 -g 1000 -m 750 /mnt/docker-data/data/trainer
 git archive --format=tar HEAD | docker build -t trainer-local:$(date +%F)-$(git rev-parse --short HEAD) -
-TRAINER_IMAGE=trainer-local:$(date +%F)-$(git rev-parse --short HEAD) TRAINER_PUBLIC_ORIGINS=https://trainer.example.org deploy/render-compose.sh
+TRAINER_IMAGE=trainer-local:$(date +%F)-$(git rev-parse --short HEAD) TRAINER_PUBLIC_ORIGINS=https://trainer.example.org TRAINER_CPUS=2 deploy/render-compose.sh
 docker compose -f deploy/compose.yml up -d
 docker exec -it trainer /trainer serve --data-dir /data --create-admin admin
 ```
@@ -122,7 +122,7 @@ the script, then render again. It holds `restart: unless-stopped`,
 `init: true` (so `docker stop` takes about a second, not the 10 s grace),
 the host data directory `/mnt/docker-data/data/trainer` (owned `1000:1000`,
 mode 750) on `/data`, one scratch tmpfs per sandbox slot, `mem_limit` and
-`cpus: "6"`, and the public origins learners reach it by. It holds no
+`cpus` (2 unless `TRAINER_CPUS` says otherwise), and the public origins learners reach it by. It holds no
 secrets. To keep the data somewhere else, change the host folder in the
 script's template.
 
@@ -131,8 +131,9 @@ The script's settings, all environment variables:
 | Variable | Default | Meaning |
 |---|---|---|
 | `TRAINER_IMAGE` | the image `compose.yml` names now | The image to run, `name:tag` |
-| `TRAINER_PUBLIC_ORIGINS` | the placeholder `https://trainer.example.org` | The addresses learners reach the server by, space-separated, each a plain `http://` or `https://` origin. Each becomes a `--public-origin`, in order. The first `https://` one is the address offered for device sync and printed on event table cards |
+| `TRAINER_PUBLIC_ORIGINS` | none: required, the script stops without it | The addresses learners reach the server by, space-separated, each a plain `http://` or `https://` origin. Each becomes a `--public-origin`, in order. The first `https://` one is the address offered for device sync and printed on event table cards |
 | `TRAINER_TRUSTED_PROXY` | none | The address (or CIDR, such as `172.18.0.1/32`) of your reverse proxy or tunnel as the server sees it. Becomes `--trusted-proxy`, so the server reads the client's address from the proxy's header. Unset, no proxy is trusted |
+| `TRAINER_CPUS` | 2 | The container's `cpus` limit. Docker refuses a value above the host's CPU count, so lower it on a small host; raise it for a busy class (more slots need more CPU) |
 | `TRAINER_SANDBOX_SLOTS` | 8 | Sandbox runs at once (see "Sizing the sandbox") |
 | `TRAINER_SANDBOX_SLOT_MEMORY_MB` | 256 | Each run's memory |
 | `TRAINER_SANDBOX_SLOT_SCRATCH_MB` | 24 | Each slot's tmpfs |
@@ -175,17 +176,21 @@ A check or Run waits up to 10 s for a slot, then gets "The server is busy"
 kernel caps each run's files), and the server refuses to start unless the
 mounts are exactly `/sandbox/0` … `/sandbox/<N-1>`.
 
-To change it, set the number and render the stack, then deploy the result:
+To change it, set the number and render the stack, then deploy the result.
+Pass the same `TRAINER_PUBLIC_ORIGINS` (and `TRAINER_TRUSTED_PROXY`, `TRAINER_CPUS`
+and `TRAINER_IMAGE`, if you set them) as for your deployed stack; the script
+stops without the origins rather than write a stack that refuses real requests:
 
 ```sh
-TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
+TRAINER_PUBLIC_ORIGINS="https://trainer.example.org" TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
 ```
 
 The script writes `compose.yml` with one tmpfs line per slot
 (`/sandbox/<i>:size=24m,mode=0700,uid=1000,gid=1000`), `--sandbox-slots N`
 and the `mem_limit` below. It is idempotent, and `tests/deploy_compose.rs`
-fails if the committed `compose.yml` isn't its output for the deployed
-settings, which are also the script's defaults: 8 slots and a `3g` floor.
+fails if the committed `compose.yml` isn't its output for the defaults
+(8 slots, a `3g` floor, 2 CPUs and the placeholder origin
+`https://trainer.example.org`), so it is an example, not a live stack.
 Two more
 settings, rarely changed, default to today's values:
 `TRAINER_SANDBOX_SLOT_MEMORY_MB` (256, each run's memory) and
@@ -212,7 +217,7 @@ stayed 200.
 | Slots | `mem_limit` | tmpfs lines |
 |---|---|---|
 | 4 | `2g` with `TRAINER_SANDBOX_MEM_LIMIT=2g` (the formula gives 1568 MiB) | `/sandbox/0` … `/sandbox/3` |
-| 8 (deployed) | `3g` (the floor; the formula gives 2752 MiB) | `/sandbox/0` … `/sandbox/7` |
+| 8 | `3g` (the floor; the formula gives 2752 MiB) | `/sandbox/0` … `/sandbox/7` |
 | 12 | `3936m` | `/sandbox/0` … `/sandbox/11` |
 
 A check on a lesson with goals (`criteria`) has one budget for all its

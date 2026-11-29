@@ -47,7 +47,7 @@ sha256() {
     fi
 }
 
-[ $# -eq 0 ] || die "usage: $0 (set PYWASI_HOST to build elsewhere)"
+[ $# -eq 0 ] || die "usage: PYWASI_HOST=user@host $0 (or scripts/build-python-wasi-ci.sh to build with the local Docker)"
 wasm_size=$(field build_wasm_size)
 wasm_sha=$(field build_wasm_sha256)
 lib_sha=$(field build_stdlib_sha256)

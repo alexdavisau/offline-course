@@ -24,7 +24,7 @@ services:
     user: "1000:1000"
     # The floor TRAINER_SANDBOX_MEM_LIMIT=3g; the formula gives 2752 MiB (8 slots × (256 + 24 + 16) + 384).
     mem_limit: 3g
-    cpus: "6"
+    cpus: "2"
     volumes:
       - /mnt/docker-data/data/trainer:/data
     # The sandbox's scratch: its own size-capped tmpfs per slot, so the
@@ -41,8 +41,6 @@ services:
     # Appended to the image's `serve` entrypoint (which already passes
     # `--sandbox-runtime /app/python --sandbox-scratch /sandbox`).
     command:
-      # TRAINER_PUBLIC_ORIGINS was not set: this is a placeholder. Set it to the
-      # origins the server answers on, space-separated, and render again.
       - --public-origin
       - https://trainer.example.org
       # TRAINER_TRUSTED_PROXY was not set: no reverse proxy is trusted.

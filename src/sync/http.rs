@@ -343,6 +343,7 @@ mod tests {
             "http://10.0.0.1",
             "http://[fd00::a]:8747",
             "http://[::ffff:192.0.2.22]",
+            "http://[::ffff:10.0.0.1]",
             "http://0.0.0.0:8747",
             "http://localhost.example.org",
         ] {

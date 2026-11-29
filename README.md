@@ -107,8 +107,10 @@ The server runs as a Docker image behind your reverse proxy or tunnel, with the 
 
    ```sh
    sudo install -d -o 1000 -g 1000 -m 750 /mnt/docker-data/data/trainer
-   TRAINER_IMAGE=trainer-local:mine TRAINER_PUBLIC_ORIGINS=https://trainer.example.org deploy/render-compose.sh
+   TRAINER_IMAGE=trainer-local:mine TRAINER_PUBLIC_ORIGINS=https://trainer.example.org TRAINER_CPUS=2 deploy/render-compose.sh
    ```
+
+   `TRAINER_PUBLIC_ORIGINS` is required. `TRAINER_CPUS` (default 2) must not exceed the host's CPU count; raise it on a bigger host. Settings are listed in [deploy/README.md](deploy/README.md).
 
 3. Start it and make the first admin:
 
@@ -134,6 +136,8 @@ cargo run --release -- validate modules/python
 ```
 
 ## Development
+
+The tests need the Python sandbox runtime. Build it once with `scripts/build-python-wasi-ci.sh` (needs Docker), or point `TRAINER_PYTHON_WASI` at a runtime you already have.
 
 ```sh
 cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check
