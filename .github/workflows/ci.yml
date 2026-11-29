@@ -46,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.90.0
+      - run: LICENCE_SELFTEST=1 scripts/licence-check.sh
       - run: scripts/licence-check.sh
 
   # The sandbox tests need OUR runtime (with _sqlite3). It is untracked and is built with Docker

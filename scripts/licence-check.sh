@@ -31,25 +31,80 @@ with open(os.environ["ALLOW_FILE"]) as f:
             sys.exit(f"deny-licences.txt: '{name.strip()}' has no reason after '#'")
         no_licence_ok[name.strip()] = reason.strip()
 
-def problems(expr):
-    """Licence identifiers in an SPDX expression that are not allowlisted."""
+class Bad(Exception):
+    pass
+
+def acceptable(expr):
+    """True when the SPDX expression can be satisfied with allowlisted
+    licences only: OR needs one side, AND needs both, WITH needs an
+    allowlisted licence and exception. A syntax error raises Bad, so an
+    expression the parser can't read fails closed."""
     # Old crates.io expressions use "/" for OR.
-    expr = expr.replace("/", " OR ")
-    tokens = re.findall(r"[()]|[^\s()]+", expr)
-    bad, i = [], 0
-    while i < len(tokens):
-        t = tokens[i]
-        if t in ("(", ")", "AND", "OR"):
-            i += 1
-        elif t == "WITH":
-            if i + 1 >= len(tokens) or tokens[i + 1] not in EXCEPTIONS:
-                bad.append("WITH " + (tokens[i + 1] if i + 1 < len(tokens) else "?"))
-            i += 2
-        else:
-            if t not in ALLOWED:
-                bad.append(t)
-            i += 1
-    return bad
+    tokens = re.findall(r"[()]|[^\s()]+", expr.replace("/", " OR "))
+    pos = 0
+
+    def peek():
+        return tokens[pos] if pos < len(tokens) else None
+
+    def take():
+        nonlocal pos
+        if pos >= len(tokens):
+            raise Bad("unexpected end")
+        pos += 1
+        return tokens[pos - 1]
+
+    def atom():
+        t = take()
+        if t == "(":
+            v = disjunction()
+            if take() != ")":
+                raise Bad("missing )")
+            return v
+        if t in ("AND", "OR", "WITH", ")"):
+            raise Bad(f"unexpected {t}")
+        ok = t in ALLOWED
+        if peek() == "WITH":
+            take()
+            ok = ok and take() in EXCEPTIONS
+        return ok
+
+    def conjunction():
+        v = atom()
+        while peek() == "AND":
+            take()
+            v = atom() and v
+        return v
+
+    def disjunction():
+        v = conjunction()
+        while peek() == "OR":
+            take()
+            v = conjunction() or v
+        return v
+
+    v = disjunction()
+    if pos != len(tokens):
+        raise Bad(f"unexpected {tokens[pos]}")
+    return v
+
+if os.environ.get("LICENCE_SELFTEST"):
+    cases = {
+        "MIT": True, "MIT OR Apache-2.0": True, "MIT/Apache-2.0": True,
+        "Apache-2.0 WITH LLVM-exception": True, "Apache-2.0 WITH Other": False,
+        "(MIT OR Apache-2.0) AND Unicode-3.0": True,
+        "GPL-3.0 AND (MIT OR Apache-2.0)": False, "(MIT OR Apache-2.0) AND GPL-3.0": False,
+        "GPL-3.0 OR MIT": True, "GPL-3.0": False,
+        "(MIT": None, "MIT Apache-2.0": None, "MIT AND": None, ")": None,
+    }
+    for e, want in cases.items():
+        try:
+            got = acceptable(e)
+        except Bad:
+            got = None
+        if got != want:
+            sys.exit(f"selftest: {e!r} gave {got}, want {want}")
+    print("selftest ok")
+    sys.exit(0)
 
 with open(os.environ["META_FILE"]) as f:
     packages = json.load(f)["packages"]
@@ -62,14 +117,13 @@ for p in sorted(packages, key=lambda p: (p["name"], p["version"])):
             continue
         failures.append(f"{label}: no license field (licence_file={p.get('license_file')})")
         continue
-    bad = problems(lic)
-    # An OR expression passes if at least one alternative is wholly allowlisted.
-    if bad and " OR " in lic.replace("/", " OR "):
-        alts = [a.strip(" ()") for a in re.split(r"\s+OR\s+", lic.replace("/", " OR "))]
-        if any(not problems(a) for a in alts):
-            continue
-    if bad:
-        failures.append(f"{label}: {lic}  (not allowlisted: {', '.join(bad)})")
+    try:
+        ok = acceptable(lic)
+    except Bad as e:
+        failures.append(f"{label}: {lic}  (unreadable expression: {e})")
+        continue
+    if not ok:
+        failures.append(f"{label}: {lic}  (not allowlisted)")
 
 print(f"checked {len(packages)} packages")
 if failures:
