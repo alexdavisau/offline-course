@@ -734,7 +734,7 @@ pub fn encode(s: &str) -> String {
 }
 
 /// One push through [`https::get`]: plain TCP for an `http://` URL (Kuma
-/// on Josie is `http://…:3001`), TLS on port 443 for `https://`, within
+/// push URLs are often `http://…:3001`), TLS on port 443 for `https://`, within
 /// [`PUSH_TIMEOUT`]. Kuma answers `{"ok": true}`; anything else fails.
 async fn push_to(url: &Secret, status: &str, msg: &str, tls: &dyn Connector) -> Result<(), String> {
     let target = push_target(url.expose()).map_err(str::to_string)?;
@@ -1036,9 +1036,8 @@ mod tests {
 
     #[test]
     fn push_targets() {
-        let t =
-            push_target("http://192.168.1.12:3001/api/push/abc?status=up&msg=OK&ping=").unwrap();
-        assert_eq!(t.origin.origin(), "http://192.168.1.12:3001");
+        let t = push_target("http://192.0.2.12:3001/api/push/abc?status=up&msg=OK&ping=").unwrap();
+        assert_eq!(t.origin.origin(), "http://192.0.2.12:3001");
         assert_eq!(t.path, "/api/push/abc");
         let t = push_target("HTTPS://Kuma.Example.org/api/push/x").unwrap();
         assert_eq!(t.origin.host, "kuma.example.org");

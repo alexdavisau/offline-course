@@ -1388,8 +1388,8 @@ mod tests {
         let o: PublicOrigin = "HTTPS://Trainer.Example.org:443/".parse().unwrap();
         assert_eq!(o.host_header(), "trainer.example.org");
         assert_eq!(o.origin(), "https://trainer.example.org");
-        let o: PublicOrigin = "http://192.168.1.22:8747".parse().unwrap();
-        assert_eq!(o.host_header(), "192.168.1.22:8747");
+        let o: PublicOrigin = "http://192.0.2.22:8747".parse().unwrap();
+        assert_eq!(o.host_header(), "192.0.2.22:8747");
         let o: PublicOrigin = "http://[::1]:8080".parse().unwrap();
         assert_eq!(o.origin(), "http://[::1]:8080");
         let o: PublicOrigin = "http://[0:0::1]:8080".parse().unwrap();

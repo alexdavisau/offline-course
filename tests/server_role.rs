@@ -16,8 +16,8 @@ use trainer::progress::EventKind;
 use trainer::server::{CookieSecure, IpNet, PublicOrigin, ServeArgs, ServerConfig};
 use trainer::web::{app, AppRole, AppState, SharedModules};
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 const LOCAL_ONLY: &str = "Do this in the local app";
 
 const BODY: &str =
@@ -694,7 +694,7 @@ async fn server_guard_allows_configured_origins_only() {
     // The local app's names are not this server's.
     for (host, origin) in [
         (HOST, "http://127.0.0.1:8747"),
-        (HOST, "https://192.168.1.22:8747"),
+        (HOST, "https://192.0.2.22:8747"),
         ("localhost:8747", ORIGIN),
     ] {
         let mut req = hint();
@@ -718,7 +718,7 @@ fn server_config_reads_public_origins_and_trusted_proxies() {
     std::fs::write(
         data.path().join("config.toml"),
         "[theme]\nactive = \"default\"\n\n[server]\n\
-         public_origins = [\"http://192.168.1.22:8747\", \"https://trainer.herpaderpa.cc\"]\n\
+         public_origins = [\"http://192.0.2.22:8747\", \"https://trainer.example.org\"]\n\
          trusted_proxies = [\"172.18.0.0/16\", \"192.168.1.10\"]\n\
          cookie_secure = \"always\"\n",
     )
@@ -727,7 +727,7 @@ fn server_config_reads_public_origins_and_trusted_proxies() {
     let origins: Vec<String> = c.public_origins.iter().map(PublicOrigin::origin).collect();
     assert_eq!(
         origins,
-        ["http://192.168.1.22:8747", "https://trainer.herpaderpa.cc"]
+        ["http://192.0.2.22:8747", "https://trainer.example.org"]
     );
     assert_eq!(c.trusted_proxies.len(), 2);
     assert_eq!(c.cookie_secure, CookieSecure::Always);
@@ -761,9 +761,9 @@ fn server_config_reads_public_origins_and_trusted_proxies() {
     assert_eq!(c.public_origins.len(), 2);
 
     for bad in [
-        "http://192.168.1.22:8747/app",
-        "http://192.168.1.22:8747/?x=1",
-        "ftp://192.168.1.22",
+        "http://192.0.2.22:8747/app",
+        "http://192.0.2.22:8747/?x=1",
+        "ftp://192.0.2.22",
     ] {
         assert!(bad.parse::<PublicOrigin>().is_err(), "{bad}");
         let args = ServeArgs {
@@ -789,7 +789,7 @@ fn server_config_reads_public_origins_and_trusted_proxies() {
 
 #[tokio::test]
 async fn server_guard_accepts_https_public_origin() {
-    let s = server_with(&[ORIGIN, "https://trainer.herpaderpa.cc"]);
+    let s = server_with(&[ORIGIN, "https://trainer.example.org"]);
     let hint = |host: &str, origin: &str| {
         Request::post("/api/lessons/srv/01-answer/hint")
             .header("host", host)
@@ -797,20 +797,21 @@ async fn server_guard_accepts_https_public_origin() {
             .body(Body::empty())
             .unwrap()
     };
-    let ok = hint("trainer.herpaderpa.cc", "https://trainer.herpaderpa.cc");
+    let ok = hint("trainer.example.org", "https://trainer.example.org");
     assert_eq!(send(&s.app, ok).await.0, StatusCode::NO_CONTENT);
-    let wrong_scheme = hint("trainer.herpaderpa.cc", "http://trainer.herpaderpa.cc");
+    let wrong_scheme = hint("trainer.example.org", "http://trainer.example.org");
     assert_eq!(send(&s.app, wrong_scheme).await.0, StatusCode::FORBIDDEN);
-    let wrong_port = hint(
-        "trainer.herpaderpa.cc:8747",
-        "https://trainer.herpaderpa.cc",
-    );
+    let wrong_port = hint("trainer.example.org:8747", "https://trainer.example.org");
     assert_eq!(send(&s.app, wrong_port).await.0, StatusCode::FORBIDDEN);
     // Host names are case-insensitive; the Origin is matched as sent.
-    let upper = hint("TRAINER.herpaderpa.cc", "https://trainer.herpaderpa.cc");
+    let upper = hint("TRAINER.example.org", "https://trainer.example.org");
     assert_eq!(send(&s.app, upper).await.0, StatusCode::NO_CONTENT);
-    let other = hint("TRAINER.example.org", "https://trainer.herpaderpa.cc");
-    assert_eq!(send(&s.app, other).await.0, StatusCode::FORBIDDEN);
+    // A Host that is not an allowed name is refused, whatever the Origin.
+    let other_host = hint("other.example.org", "https://trainer.example.org");
+    assert_eq!(send(&s.app, other_host).await.0, StatusCode::FORBIDDEN);
+    // An Origin that is not an allowed one is refused too.
+    let other_origin = hint("TRAINER.example.org", "https://other.example.org");
+    assert_eq!(send(&s.app, other_origin).await.0, StatusCode::FORBIDDEN);
 }
 
 #[cfg(unix)]

@@ -2,8 +2,8 @@
 # its WebAssembly sandbox (Plan 2c); the PTY, Run commands and command checks
 # are compiled out.
 #
-# Build on Pinky from a commit, streamed over ssh, with the classic builder:
-#   git archive --format=tar <commit> | ssh alex@192.168.1.22 "docker build -t trainer-local:<YYYY-MM-DD>-<short commit> -"
+# Build on the Docker host from a commit, streamed over ssh, with the classic builder:
+#   git archive --format=tar <commit> | ssh <build-host> "docker build -t trainer-local:<YYYY-MM-DD>-<short commit> -"
 # The Python runtime comes from the local image python-wasi-build:3.15.0
 # (scripts/build-python-wasi.sh), which must already be on the host.
 # Base images are pinned by digest (approvals A5 and B2b); see deploy/README.md.
@@ -29,7 +29,7 @@ RUN set -eu; \
     [ -z "$odd" ] || { echo "the runtime's lib/ holds more than plain files and folders: $odd" >&2; exit 1; }; \
     chmod -R a+rX,go-w /runtime
 # The server role with the sandbox: no PTY, Run commands or command checks.
-# No BuildKit cache mount: Pinky's Docker has no buildx, so the classic builder runs this.
+# No BuildKit cache mount: the classic builder (a Docker without buildx) runs this.
 RUN cargo build --release --locked --bin trainer --no-default-features --features sandbox \
     && mkdir /data
 

@@ -1,9 +1,10 @@
-# Mirrors scripts/gates10.sh on three OSes. Manual or measurement-tag only until Alex sets the trigger
-# (Plan 10 Task 12 Step 2): dispatch needs this file on the default branch; a tag push `ci-measure-*`
-# or `ci-linux-*` runs it from any branch.
+# Mirrors scripts/gates10.sh on three OSes. The Linux gates and the licence check run on every push
+# to main and every pull request; the macOS and Windows jobs run only on a `ci-measure-*` tag (or a
+# manual dispatch), to save minutes. A tag push `ci-measure-*` or `ci-linux-*` runs from any branch.
 name: CI
 
-# Tags, as GitHub Actions minutes are limited (macOS bills 10x Linux, Windows 2x):
+# Triggers, as GitHub Actions minutes are limited (macOS bills 10x Linux, Windows 2x):
+#   push to main, pull_request   the gates on Linux only, plus the licence check.
 #   ci-linux-*    in-between checks: the gates on Linux only.
 #   ci-measure-*  all three OSes (CI here, and the Package workflow), once per monthly app release.
 on:
@@ -14,7 +15,9 @@ on:
         type: boolean
         default: false
   push:
+    branches: [main]
     tags: ['ci-measure-*', 'ci-linux-*']
+  pull_request:
 
 permissions:
   contents: read
@@ -26,14 +29,26 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: "1"
-  # No debug info, as Pinky's own gates build (CARGO_PROFILE_DEV_DEBUG=0 there): ci-measure-2's
+  # No debug info, as the build host's own gates run (CARGO_PROFILE_DEV_DEBUG=0 there): ci-measure-2's
   # Linux job ran out of disk linking ~100 test binaries per feature set and ld died with SIGBUS
-  # writing its memory-mapped output. Measured on Pinky, one test binary (tests/health.rs) is
+  # writing its memory-mapped output. Measured on the build host, one test binary (tests/health.rs) is
   # 449 MB with full debug info, 179 MB with line tables only and 85 MB with none. Panic messages
   # still name file and line (that comes from the panic location, not debug info).
   CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
+  # Every crate in Cargo.lock (all platforms) must carry an allowlisted licence; see
+  # scripts/licence-check.sh and deny-licences.txt.
+  licence:
+    name: crate licences
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+      - run: LICENCE_SELFTEST=1 scripts/licence-check.sh
+      - run: scripts/licence-check.sh
+
   # The sandbox tests need OUR runtime (with _sqlite3). It is untracked and is built with Docker
   # from deploy/python-wasi.Dockerfile; cached on the files that define it, then handed to the
   # test jobs as one tarball (keeps file times, which the precompiled .pyc files check).
@@ -74,8 +89,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A ci-linux-* tag runs Linux alone; anything else runs all three OSes.
-        os: ${{ fromJSON(startsWith(github.ref_name, 'ci-linux-') && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        # A push to main, a pull request or a ci-linux-* tag runs Linux alone; a ci-measure-* tag
+        # or a manual dispatch runs all three OSes.
+        os: ${{ fromJSON(((github.event_name == 'push' && github.ref_type == 'branch') || github.event_name == 'pull_request' || startsWith(github.ref_name, 'ci-linux-')) && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     defaults:
       run:
         shell: bash

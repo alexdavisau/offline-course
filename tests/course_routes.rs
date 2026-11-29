@@ -32,8 +32,8 @@ use trainer::web::roles::COURSE_ROUTES;
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 use zips::*;
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 const COURSES: &str = "/api/manage/courses";
 
 /// `notes` at `version`, with a second chapter: an event plays the first

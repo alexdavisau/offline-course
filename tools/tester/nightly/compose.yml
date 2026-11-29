@@ -1,4 +1,4 @@
-# The course tester's nightly run on Pinky: a scratch trainer from the image
+# The course tester's nightly run: a scratch trainer from the image
 # the live `trainer` container runs, with its own throwaway data, and the
 # tester playing every course against it over a private network. Started by
 # run-nightly.sh, which sets TRAINER_IMAGE, RESULTS_DIR, NIGHTLY_ENV_FILE (a
@@ -94,7 +94,8 @@ services:
     env_file: ${NIGHTLY_ENV_FILE:?set NIGHTLY_ENV_FILE}
     environment:
       TESTER_ADMIN_USER: nightly-admin
-    command: ["--mode", "${MODE:-full}", "--target", "http://trainer:8800", "--allow-remote-target", "--results", "/results", "--machine", "pinky-nightly"]
+      TESTER_LIVE_HOSTS: ${TESTER_LIVE_HOSTS:?set TESTER_LIVE_HOSTS}
+    command: ["--mode", "${MODE:-full}", "--target", "http://trainer:8800", "--allow-remote-target", "--results", "/results", "--machine", "${TESTER_MACHINE:-nightly}"]
     # Owned by pwuser's uid in the image, 1001 (run-nightly.sh sees to it).
     volumes:
       - ${RESULTS_DIR:?set RESULTS_DIR}:/results
@@ -117,6 +118,7 @@ services:
     env_file: ${NIGHTLY_ENV_FILE:?set NIGHTLY_ENV_FILE}
     environment:
       TESTER_ADMIN_USER: nightly-admin
+      TESTER_LIVE_HOSTS: ${TESTER_LIVE_HOSTS:?set TESTER_LIVE_HOSTS}
       PWA_TARGET: http://trainer:8800
       PWA_ALLOW_REMOTE: "1"
       PWA_COURSE_ZIP: /tmp/pwa-phone.zip
@@ -144,6 +146,7 @@ services:
     env_file: ${NIGHTLY_ENV_FILE:?set NIGHTLY_ENV_FILE}
     environment:
       TESTER_ADMIN_USER: nightly-admin
+      TESTER_LIVE_HOSTS: ${TESTER_LIVE_HOSTS:?set TESTER_LIVE_HOSTS}
       HEADER_TARGET: http://trainer:8800
       PWA_ALLOW_REMOTE: "1"
       PWA_COURSE_ZIP: /tmp/pwa-phone.zip

@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 pub const INTERIM_OPT_IN: &str = "TRAINER_SANDBOX_INTERIM";
 
 /// How to get our runtime, as one command.
-pub const BUILD_OURS: &str = "run scripts/build-python-wasi.sh to build and install ours";
+pub const BUILD_OURS: &str = "run scripts/build-python-wasi-ci.sh (needs Docker) to build and install ours, or set TRAINER_PYTHON_WASI to a runtime you have";
 
 /// The recorded runtimes.
 #[derive(Clone, Copy, Debug, PartialEq)]

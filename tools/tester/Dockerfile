@@ -1,4 +1,4 @@
-# The course tester in a container, for the nightly run on Pinky
+# The course tester in a container, for the nightly run
 # (nightly/compose.yml, nightly/run-nightly.sh). Build with the repo root as
 # the context:
 #   docker build -f tools/tester/Dockerfile --build-arg TRAINER_IMAGE=trainer-local:<tag> .

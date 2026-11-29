@@ -436,8 +436,8 @@ async fn story_route_refuses_other_lessons() {
 
 // ---- the server: the path is a stored file, in progress.db -------------
 
-const S_HOST: &str = "192.168.1.22:8747";
-const S_ORIGIN: &str = "http://192.168.1.22:8747";
+const S_HOST: &str = "192.0.2.22:8747";
+const S_ORIGIN: &str = "http://192.0.2.22:8747";
 
 struct Server {
     app: Router,

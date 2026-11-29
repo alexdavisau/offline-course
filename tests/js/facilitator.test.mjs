@@ -107,7 +107,7 @@ test("qr_payload_is_plain_event_url", () => {
   assert.equal(cardUrl(origin, "e1", "t9"), "https://course.example.net/#/event/e1/t/t9");
   // Only the origin of what it's given: no path, query or fragment rides along.
   assert.equal(cardUrl("https://course.example.net/some/path?x=1#y", "e1", "t9"), "https://course.example.net/#/event/e1/t/t9");
-  assert.equal(cardUrl("http://192.168.1.22:8747/", "e1"), "http://192.168.1.22:8747/#/event/e1");
+  assert.equal(cardUrl("http://192.0.2.22:8747/", "e1"), "http://192.0.2.22:8747/#/event/e1");
   // Ids are encoded, so one can't add a query or another path.
   const odd = cardUrl(origin, "e?1&x=2", "t/../u");
   assert.ok(!odd.includes("?"), odd);

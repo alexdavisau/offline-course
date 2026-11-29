@@ -16,8 +16,8 @@ use trainer::module::load_modules;
 use trainer::server::{CookieSecure, ServerConfig};
 use trainer::web::{app, AppState, SharedModules};
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 const KB: usize = 1024;
 
 fn now() -> i64 {

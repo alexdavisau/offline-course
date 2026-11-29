@@ -36,8 +36,8 @@ use trainer::web::roles::{
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 use zips::*;
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 /// The imported course and its title: neither may reach someone it's
 /// hidden from.
 const ID: &str = "larch";

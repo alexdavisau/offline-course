@@ -2,7 +2,7 @@
 
 This is the format reference for writing a course module, for people and for AI. With only this file and a topic, you should be able to write a module that passes `trainer validate`.
 
-Everything here is checked against the code (`src/module.rs`, `src/frontmatter.rs`, `src/check/`, `src/validate.rs`, `src/courses/`, `src/web/`) and the bundled modules in `modules/`. The design behind it is sections 3.1, 3.2, 3.3 and 3.7 of `Framework_Design.md` in the Nexus (`12_Personal_Projects/Offline_Course/`).
+Everything here is checked against the code (`src/module.rs`, `src/frontmatter.rs`, `src/check/`, `src/validate.rs`, `src/courses/`, `src/web/`) and the bundled modules in `modules/`.
 
 Contents:
 
@@ -1017,7 +1017,7 @@ end
 
 It also changes `width` in a temporary copy and runs that, so a typed-in `4` fails. Test every value the task says to compute that way.
 
-**Plugins: first-party only.** A plugin the lesson ships is written for the course, with a one-line header comment saying so (`-- greet: a tiny plugin written for this course.`). A third-party plugin needs Alex's approval first, and a vendored one carries its LICENSE file inside its own folder (`data/nvim/site/pack/vendor/opt/<name>/LICENSE`, listed in `editable` like its other files). No plugin manager: the course is offline.
+**Plugins: first-party only.** A plugin the lesson ships is written for the course, with a one-line header comment saying so (`-- greet: a tiny plugin written for this course.`). A third-party plugin needs the maintainer's approval first, and a vendored one carries its LICENSE file inside its own folder (`data/nvim/site/pack/vendor/opt/<name>/LICENSE`, listed in `editable` like its other files). No plugin manager: the course is offline.
 
 **Key replays in lesson mode** (section 13). Replay the keys inside the sandbox form, never with `--clean`, because `--clean` skips the config being tested (F2):
 
@@ -1241,7 +1241,7 @@ Only a bare number or string counts as "typed in" (`total = -29` counts as calcu
 
 ### On the server
 
-On a server started with the sandbox (`trainer serve --sandbox-runtime DIR --sandbox-scratch DIR`), a `python` check runs inside it (Plan 2c), a WebAssembly build of the same CPython version, and sees only what it needs. A server started without it runs no learner code at all: its Python and SQL lessons stay in the local app (section 8.3), and `/healthz` says `"sandbox": "off"`. With it, `/healthz` says `"sandbox": "ok"` only while the sandbox's self-test (Python and an in-memory `sqlite3` query, at start-up and every 5 minutes) passes. The check sees:
+On a server started with the sandbox (`trainer serve --sandbox-runtime DIR --sandbox-scratch DIR`), a `python` check runs inside it, a WebAssembly build of the same CPython version, and sees only what it needs. A server started without it runs no learner code at all: its Python and SQL lessons stay in the local app (section 8.3), and `/healthz` says `"sandbox": "off"`. With it, `/healthz` says `"sandbox": "ok"` only while the sandbox's self-test (Python and an in-memory `sqlite3` query, at start-up and every 5 minutes) passes. The check sees:
 
 - `/work`: the learner's editable files, as last saved, or their starters for files they never touched. A file they deleted isn't there, as in a working copy, until a reset brings its starter back. The script runs there, and `WORK_DIR` is `/work`.
 - `/module`, read-only: the module's `_lib/` and `_data/`, the plain files of the lesson's chapter folder (`_chapter.md`) and the lesson's own folder. `MODULE_DIR` is `/module` and `LESSON_DIR` is `/module/<chapter>/<lesson>`. Nothing else of the module is there: no `solutions/`, no `assets/`, no other lesson and no file at the module root. Hidden names and `__pycache__` are left out, a symbolic link anywhere in those folders fails the check, and the module part may be at most 4 MiB and the run's files at most 256 in all.
@@ -1258,11 +1258,11 @@ The deadline is `timeout_secs`, at most 15 s for a check and 10 s for a **Run** 
 - afterwards `sys.modules`, `sys.path`, `sys.argv`, the standard streams, the import hooks, the trace and recursion settings, `builtins` and `checkkit`'s own names are put back; `atexit` functions it registers run at the end of a `run_script` run (and are dropped by the loaders), and `sys.addaudithook` does nothing;
 - `report` writes the fail lines without `json` or `print`, which the learner's code could rebind, and if the check's stdout was closed or replaced (`os.close(1)`, `os.dup2`, `sys.__stdout__.close()`) the check crashes with `checkkit.OutputTampered: main.py closed or replaced the check's output`, so it fails rather than pass on output nobody saw. Rebinding `sys.stdout` is simply undone.
 
-Deliberate tampering beyond that (frames, `gc`, the internals of shared standard-library modules) is out of reach of an in-process run. These lessons are **self-paced practice only; scored events need isolated runs (Plan 2d).**
+Deliberate tampering beyond that (frames, `gc`, the internals of shared standard-library modules) is out of reach of an in-process run. These lessons are **self-paced practice only; scored events need isolated runs.**
 
 The timeout message names the deadline the check actually got: on a server, `timeout_secs` capped at 15 s.
 
-The sandbox's Python is our own WASI build of CPython 3.15.0 with `sqlite3` (SQLite 3.54.1), so `sqlcheck` and `casecheck` lessons run there. **Some standard-library modules are missing from it:** `zlib`, `bz2` and `lzma` (their C libraries aren't built for WASI), so `gzip`, `zipfile` with compression, `tarfile` with compression and the like fail with `ModuleNotFoundError`; and `_decimal`, so `decimal` falls back to the pure-Python `_pydecimal`, which gives the same results, only slower. Lesson code (checks, starters, solutions) and the code a lesson asks learners to write must not need `zlib`, `bz2` or `lzma`. Check scripts run in this sandbox in the local app too (Plan 10), so a check that imports them fails everywhere; learner code that needs them works under **Run** in the local app (the learner's own Python) but fails when the server checks it. `tests/sandbox_checks.rs` (`missing_modules_in_sandbox`) pins this list.
+The sandbox's Python is our own WASI build of CPython 3.15.0 with `sqlite3` (SQLite 3.54.1), so `sqlcheck` and `casecheck` lessons run there. **Some standard-library modules are missing from it:** `zlib`, `bz2` and `lzma` (their C libraries aren't built for WASI), so `gzip`, `zipfile` with compression, `tarfile` with compression and the like fail with `ModuleNotFoundError`; and `_decimal`, so `decimal` falls back to the pure-Python `_pydecimal`, which gives the same results, only slower. Lesson code (checks, starters, solutions) and the code a lesson asks learners to write must not need `zlib`, `bz2` or `lzma`. Check scripts run in this sandbox in the local app too, so a check that imports them fails everywhere; learner code that needs them works under **Run** in the local app (the learner's own Python) but fails when the server checks it. `tests/sandbox_checks.rs` (`missing_modules_in_sandbox`) pins this list.
 
 ### sqlcheck.py
 
@@ -1327,7 +1327,7 @@ The engine is the **same file in every case module**: `tests/lib_copies.rs` fail
 
 ### Cases in event mode
 
-A case module can be played as a scored team event on the server (README, "Event mode") without any change to the module. The event reads what is already there:
+A case module can be played as a scored team event on the server ([REFERENCE.md](REFERENCE.md), "Event mode") without any change to the module. The event reads what is already there:
 - **The accusation** is the play chapter's `project = true` lesson. Keep one per chapter that can be played.
 - **The hint** is the lesson's `## Hint` section. In an event it unlocks for a table only after N wrong answers on that lesson (the facilitator's setting, default 2), and an `answer` check's `hint` text is held back until then. Write hints that help without giving the answer away.
 - **The debrief** is, by default, the module's last chapter, locked until the facilitator triggers the reveal.
@@ -1336,7 +1336,7 @@ A case module can be played as a scored team event on the server (README, "Event
 
 ## 11. The lesson standard
 
-The rules every lesson follows (design section 3.7). The loader enforces the headings and `validate` enforces projects; the rest is for you and the reviewer.
+The rules every lesson follows. The loader enforces the headings and `validate` enforces projects; the rest is for you and the reviewer.
 
 - **One new idea per lesson.** If it needs two Concept sections, split it.
 - **Assume no knowledge beyond earlier lessons.** Explain each new term the first time it appears. Anything an earlier lesson taught is assumed and not taught again. A lesson may use only ideas from earlier lessons in the module, or ideas its own Concept explains.
@@ -2224,7 +2224,7 @@ A package with a course over its own cap, or over the package's caps in all, is 
 
 An adventure is a choose-your-own-adventure lesson. The learner reads a scene, picks one of two to four choices, and learns facts as they go (a notebook called **What you know**). Wrong turns can end in a **fatal ending**: the story says what happened, names the decision that sealed it, and offers a better move. A **good ending** unlocks one final question, an ordinary `answer` check; a correct answer passes the lesson. Then a path review shows the learner's path against the best path.
 
-An adventure is a lesson with `work_area = "story"`, so it has progress, a pass, sync, assignments and a library card like any other lesson (design: `Adventure_Design.md` in the Nexus, `12_Personal_Projects/Offline_Course/`). A module of adventures has `kind = "adventure"` (section 2); a story lesson may sit in a module of any kind. A story pass earns 150 XP, the same as a project (section 11).
+An adventure is a lesson with `work_area = "story"`, so it has progress, a pass, sync, assignments and a library card like any other lesson. A module of adventures has `kind = "adventure"` (section 2); a story lesson may sit in a module of any kind. A story pass earns 150 XP, the same as a project (section 11).
 
 ### 15.1 The lesson folder
 
@@ -2346,7 +2346,7 @@ The final question is validated like any `answer` lesson: its check must pass on
 
 ### 15.9 Writing rules
 
-These are the standard for every adventure (design section 3.7). The loader and `validate` can't check them.
+These are the standard for every adventure. The loader and `validate` can't check them.
 
 - **Brand-neutral.** No real companies or products. The story teaches what a data catalogue does (trusted sources, a glossary, lineage, owners, impact) without naming one.
 - **Two to four choices a step.** One choice isn't a decision. More than four isn't readable on a phone.

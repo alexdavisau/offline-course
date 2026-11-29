@@ -14,7 +14,7 @@ use tower::ServiceExt;
 use trainer::server::{CookieSecure, ServerConfig};
 use trainer::web::{app, AppState, SharedModules};
 
-const SERVER_HOST: &str = "192.168.1.22:8747";
+const SERVER_HOST: &str = "192.0.2.22:8747";
 
 fn modules() -> Arc<SharedModules> {
     Arc::new(SharedModules::new(vec![], vec![]))

@@ -36,8 +36,8 @@ use trainer::web::roles::{
 };
 use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
-const LAN: &str = "192.168.1.22:8747";
-const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
+const LAN: &str = "192.0.2.22:8747";
+const LAN_ORIGIN: &str = "http://192.0.2.22:8747";
 const LOCAL_PORT: u16 = 4800;
 const LOCAL: &str = "127.0.0.1:4800";
 const LOCAL_ORIGIN: &str = "http://127.0.0.1:4800";

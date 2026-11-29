@@ -3,14 +3,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertScratchTarget } from "../lib/guard.mjs";
 
+// The live hosts are the deployer's: the tester reads them from the environment.
+process.env.TESTER_LIVE_HOSTS = "trainer.example.org, 192.0.2.22";
+
 for (const url of [
-  "http://192.168.1.22:18747",
-  "https://trainer.herpaderpa.cc",
+  "http://192.0.2.22:18747",
+  "https://trainer.example.org",
   "http://127.0.0.1:8747",
   "http://localhost:4747",
-  "http://TRAINER.herpaderpa.cc:80/x",
-  "https://trainer.herpaderpa.cc./",
-  "http://192.168.1.22.:80",
+  "http://TRAINER.example.org:80/x",
+  "https://trainer.example.org./",
+  "http://192.0.2.22.:80",
   "not a url",
 ]) {
   test(`refuses ${url}`, () => {
@@ -27,7 +30,7 @@ test("refuses live ports on https defaults", () => {
 });
 
 // A1 hardening: off loopback is refused unless allowRemote; the live list always.
-for (const url of ["http://[::ffff:192.168.1.22]:443", "http://[::ffff:c0a8:116]:18747", "http://[::192.168.1.22]:18747", "http://[::ffff:0:c0a8:116]/"]) {
+for (const url of ["http://[::ffff:192.0.2.22]:443", "http://[::ffff:c000:216]:18747", "http://[::192.0.2.22]:18747", "http://[::ffff:0:c000:216]/"]) {
   test(`refuses the live address in IPv6 form ${url}, even with allowRemote`, () => {
     assert.throws(() => assertScratchTarget(url), /refusing .*live address/);
     assert.throws(() => assertScratchTarget(url, { allowRemote: true }), /refusing .*live address/);
@@ -41,8 +44,22 @@ test("a remote scratch server is refused without allowRemote, accepted with it",
   }
 });
 
+test("allowRemote with no TESTER_LIVE_HOSTS fails closed, naming the variable", () => {
+  const saved = process.env.TESTER_LIVE_HOSTS;
+  try {
+    for (const v of [undefined, "", " , "]) {
+      if (v === undefined) delete process.env.TESTER_LIVE_HOSTS; else process.env.TESTER_LIVE_HOSTS = v;
+      assert.throws(() => assertScratchTarget("http://tester-scratch:18747", { allowRemote: true }), /TESTER_LIVE_HOSTS/);
+      // Without allowRemote the loopback rule still decides.
+      assert.doesNotThrow(() => assertScratchTarget("http://127.0.0.1:18799"));
+    }
+  } finally {
+    process.env.TESTER_LIVE_HOSTS = saved;
+  }
+});
+
 test("the live list is refused even with allowRemote", () => {
-  for (const url of ["http://192.168.1.22:18747", "https://trainer.herpaderpa.cc", "http://10.0.0.5:8747"]) {
+  for (const url of ["http://192.0.2.22:18747", "https://trainer.example.org", "http://10.0.0.5:8747"]) {
     assert.throws(() => assertScratchTarget(url, { allowRemote: true }), /refusing/, url);
   }
 });

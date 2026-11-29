@@ -1,0 +1,47 @@
+# Trainersaurus secret-scan config. Extends the default gitleaks rules and allowlists only the
+# known, deliberate fakes below (audited 2026-11-28: every one of the 625 history hits was a
+# false positive). Anything else still fails CI. Keep each entry narrow: a path or an exact value.
+
+title = "Trainersaurus gitleaks config"
+
+[extend]
+useDefault = true
+
+# The Security Practitioner lessons teach people to find leaked secrets, so a handful of lesson
+# files carry made-up keys, JWTs and a leaky demo repo on purpose. Each entry names the lesson
+# folders (or files) that hold them, not the whole module: a real key anywhere else in
+# modules/security-practitioner-N/ still fails the scan.
+[[allowlists]]
+description = "Security Practitioner lessons that hold deliberate fake secrets, their solutions and the shell-check fixtures built from them"
+paths = [
+  '''^modules/security-practitioner-1/(solutions/)?02-hashes-salts-and-macs/(09-hmac-a-message|10-encoding-is-not-encryption)/''',
+  '''^modules/security-practitioner-1/05-weaknesses-and-attack-surfaces/08-find-hardcoded-secrets/''',
+  '''^modules/security-practitioner-3/01-hardening-and-containment/06-canary-hunt/''',
+  '''^modules/security-practitioner-3/(solutions/)?06-identity-and-access/03-decode-a-token/''',
+  '''^tests/fixtures_shell_variants/security-practitioner-1/05-weaknesses-and-attack-surfaces/08-find-hardcoded-secrets/''',
+]
+
+# Self-signed TLS keys for tests only (CN=trainer.test and CN=api.github.com, both "test-only").
+[[allowlists]]
+description = "Test-only TLS private keys"
+paths = [
+  '''^tests/fixtures_courses/tls/''',
+  '''^tests/fixtures_sync/_tls/''',
+]
+
+# Vendored minified xterm.js: "TwoKeyMap" and friends trip the generic key rule.
+[[allowlists]]
+description = "Vendored xterm.js"
+paths = ['''^web/vendor/xterm\.js$''']
+
+# RFC 6455 section 1.3 sample Sec-WebSocket-Key, used by the WebSocket tests.
+[[allowlists]]
+description = "RFC 6455 sample Sec-WebSocket-Key"
+regexTarget = "secret"
+regexes = ['''^dGhlIHNhbXBsZSBub25jZQ==$''']
+
+# The fake honeytoken key quoted in CHANGELOG.md and the variant generator.
+[[allowlists]]
+description = "Fake honeytoken key from the canary-hunt lesson"
+regexTarget = "secret"
+regexes = ['''^lsk_test_EUHwhk9mT7xOGp6NBzH8nGVH$''']

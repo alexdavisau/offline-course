@@ -5,7 +5,7 @@
 # and the licence texts.
 #
 # Build it with scripts/build-python-wasi.sh, which streams the context to
-# Pinky (classic builder, no BuildKit) and the tree back. The context is this
+# the build host (classic builder, no BuildKit) and the tree back. The context is this
 # file and sources.txt, the `cpython_`, `sqlite_` and `wasi_sdk_` lines of
 # third_party/python-wasi/VERSIONS.txt: every download is checked against the
 # SHA-256 recorded there.
@@ -94,11 +94,11 @@ RUN set -eu; \
     test -f python.wasm
 
 # 4. The runtime tree: python.wasm, the standard library without the parts
-#    a sandboxed learner can't use (Plan 2c Q7), the build's sysconfig data,
+#    a sandboxed learner can't use, the build's sysconfig data,
 #    an empty lib-dynload (getpath's exec_prefix landmark) and .pyc files
 #    compiled with the guest's paths. cp -p keeps the source mtimes the
 #    .pyc headers record. Two things keep lib/ (and build_stdlib_sha256)
-#    the same on every rebuild (Plan 10 CI fix 1):
+#    the same on every rebuild:
 #    - _sysconfigdata__wasi_wasm32-wasi.py is made by the build, so its
 #      mtime (recorded in its .pyc header) was the build's clock; it is
 #      stamped with SOURCE_DATE_EPOCH;

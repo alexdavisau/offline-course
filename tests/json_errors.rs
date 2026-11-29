@@ -57,7 +57,7 @@ fn server() -> App {
     let data = tempfile::tempdir().unwrap();
     let config = ServerConfig {
         bind: "0.0.0.0:8747".parse().unwrap(),
-        public_origins: vec!["http://192.168.1.22:8747".parse().unwrap()],
+        public_origins: vec!["http://192.0.2.22:8747".parse().unwrap()],
         trusted_proxies: vec![],
         cookie_secure: Default::default(),
         data_dir: data.path().to_path_buf(),
@@ -75,8 +75,8 @@ fn server() -> App {
     let (secret, _) = srv.sessions.create(&sam.id).unwrap();
     App {
         app: app(state).layer(MockConnectInfo(peer())),
-        host: "192.168.1.22:8747",
-        origin: "http://192.168.1.22:8747",
+        host: "192.0.2.22:8747",
+        origin: "http://192.0.2.22:8747",
         cookie: format!("{SESSION_COOKIE}={secret}"),
         server: true,
         _data: data,

@@ -28,7 +28,7 @@ use crate::module::{Lesson, Module};
 use crate::sandbox::{LessonInputs, RunOutcome, Sandbox, SandboxConfig, SandboxExec, FETCH_HINT};
 
 /// What a `python` check says when the app has no built-in Python.
-pub const MISSING_RUNTIME: &str = "the built-in Python is missing: reinstall the app";
+pub const MISSING_RUNTIME: &str = "the built-in Python is missing: reinstall the app, or for a build from source set TRAINER_PYTHON_WASI (see the README)";
 
 /// How a `python` check starts when the built-in Python is there but its
 /// sandbox couldn't start; the reason follows.

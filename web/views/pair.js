@@ -58,7 +58,7 @@ function statusCard(s, refresh) {
 }
 
 function pairForm(refresh) {
-  const url = h("input", { id: "pair-url", name: "server_url", type: "url", placeholder: "https://trainer.herpaderpa.cc", required: true, autocomplete: "url" });
+  const url = h("input", { id: "pair-url", name: "server_url", type: "url", placeholder: "https://trainer.example.org", required: true, autocomplete: "url" });
   const key = h("input", { id: "pair-key", name: "key", required: true, autocomplete: "off", spellcheck: false });
   const msg = h("p", { class: "error", role: "alert", hidden: true });
   const button = h("button", { type: "submit", class: "primary" }, "Pair");

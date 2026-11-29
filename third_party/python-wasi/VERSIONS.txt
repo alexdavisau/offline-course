@@ -21,7 +21,7 @@ interim_wasm_sha256: 9f58ad347987d0a23def7eefa5aa5e8ffaef529fba26979350c44376d6b
 interim_stdlib: lib/python3.15
 
 ## Our own build (B2 option b, B3): CPython 3.15.0 for WASI with _sqlite3
-# deploy/python-wasi.Dockerfile, run by scripts/build-python-wasi.sh on Pinky
+# deploy/python-wasi.Dockerfile, run by scripts/build-python-wasi.sh on the build host
 # (Plan 2c Task 4b, 2026-10-19). The build checks each source below against its
 # SHA-256; the script checks the built python.wasm against build_wasm_*.
 # Licence texts shipped: LICENSE-CPython.txt, LICENSE-SQLite.txt (the public-
@@ -41,7 +41,7 @@ wasi_sdk_url: https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk
 wasi_sdk_licence: Apache-2.0 WITH LLVM-exception
 wasi_sdk_size: 193563606
 wasi_sdk_sha256: 0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce
-build_image: python-wasi-build:3.15.0 (on Pinky), FROM debian:bookworm-slim@sha256:67b30a61dc87758f0caf819646104f29ecbda97d920aaf5edc834128ac8493d3
+build_image: python-wasi-build:3.15.0 (on the build host), FROM debian:bookworm-slim@sha256:67b30a61dc87758f0caf819646104f29ecbda97d920aaf5edc834128ac8493d3
 build_options: wasi-sdk 33, wasm32-wasip1, --disable-test-modules; SQLite -O2 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_ENABLE_MATH_FUNCTIONS
 build_wasm_size: 31267478
 build_wasm_sha256: 46e657bfe43ea739a1c540d0418e43b2375dd9fc2cbb3bb09d7196925d6bd870
@@ -51,7 +51,7 @@ build_stdlib: lib/python3.15 (pruned: test, idlelib, tkinter, ensurepip, lib2to3
 # sha256sum manifest of every regular file under lib/, sorted by path bytes.
 # From inside lib/: find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
 # Measured 2026-10-19 on the Mac's installed tree and in python-wasi-build:3.15.0
-# on Pinky (1,218 files). `trainer serve` refuses a runtime whose python.wasm or
+# on the build host (1,218 files). `trainer serve` refuses a runtime whose python.wasm or
 # lib/ differs from build_wasm_sha256 and build_stdlib_sha256.
 # Re-recorded 2026-10-31 (Plan 10 CI fix 1): the 2026-10-19 value
 # (36bd6164dba50c9be2a6b1ea709a87e0036272160401b4f02d4ea87823ac54bb) did not
@@ -59,7 +59,7 @@ build_stdlib: lib/python3.15 (pruned: test, idlelib, tkinter, ensurepip, lib2to3
 # _sysconfigdata .py carried the build's clock into its .pyc header, and a
 # parallel compileall made three .pyc files depend on worker scheduling. The
 # Dockerfile now stamps that file with SOURCE_DATE_EPOCH and compiles in one
-# process; three rebuilds from the cached step-3 layer on Pinky gave the value
+# process; three rebuilds from the cached step-3 layer on the build host gave the value
 # below. A runtime built before 2026-10-31 is refused: rebuild it.
 build_stdlib_files: 1218
 build_stdlib_sha256: 858d2f76c9ef4d7ccf8733835d74e35dc85717e21f899908bcf627406db36f9a

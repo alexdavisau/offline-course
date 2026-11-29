@@ -23,10 +23,10 @@ use trainer::web::auth::invite_url;
 use trainer::web::roles::{FACILITATOR_ROUTES, LEARNER_MUTATIONS, SYNC_ROUTES};
 use trainer::web::{app, AppState, SharedModules};
 
-const LAN: &str = "192.168.1.22:8747";
-const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
-const TUNNEL: &str = "trainer.herpaderpa.cc";
-const TUNNEL_ORIGIN: &str = "https://trainer.herpaderpa.cc";
+const LAN: &str = "192.0.2.22:8747";
+const LAN_ORIGIN: &str = "http://192.0.2.22:8747";
+const TUNNEL: &str = "trainer.example.org";
+const TUNNEL_ORIGIN: &str = "https://trainer.example.org";
 const GONE: StatusCode = StatusCode::GONE;
 
 fn generated() -> String {
@@ -628,13 +628,13 @@ async fn invite_url_uses_request_origin() {
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     let url = r.body["invite_url"].as_str().unwrap();
-    assert!(url.starts_with("https://trainer.herpaderpa.cc/#/invite/"));
+    assert!(url.starts_with("https://trainer.example.org/#/invite/"));
 
     let r = s
         .post("/api/admin/users", Some(&s.admin_cookie), body("kim"))
         .await;
     let url = r.body["invite_url"].as_str().unwrap();
-    assert!(url.starts_with("http://192.168.1.22:8747/#/invite/"));
+    assert!(url.starts_with("http://192.0.2.22:8747/#/invite/"));
     let id = r.body["user"]["id"].as_str().unwrap();
     let r = s
         .call(
@@ -648,7 +648,7 @@ async fn invite_url_uses_request_origin() {
     assert!(r.body["url"]
         .as_str()
         .unwrap()
-        .starts_with("https://trainer.herpaderpa.cc/#/invite/"));
+        .starts_with("https://trainer.example.org/#/invite/"));
 
     // Without an Origin (or with one not configured): the first https
     // public origin, else the first public origin.
@@ -656,20 +656,20 @@ async fn invite_url_uses_request_origin() {
     let both = config(d, d, &[LAN_ORIGIN, TUNNEL_ORIGIN]);
     assert_eq!(
         invite_url(&both, None, "abc"),
-        "https://trainer.herpaderpa.cc/#/invite/abc"
+        "https://trainer.example.org/#/invite/abc"
     );
     assert_eq!(
         invite_url(&both, Some("https://evil.example"), "abc"),
-        "https://trainer.herpaderpa.cc/#/invite/abc"
+        "https://trainer.example.org/#/invite/abc"
     );
     assert_eq!(
         invite_url(&both, Some(LAN_ORIGIN), "abc"),
-        "http://192.168.1.22:8747/#/invite/abc"
+        "http://192.0.2.22:8747/#/invite/abc"
     );
-    let lan_only = config(d, d, &[LAN_ORIGIN, "http://pinky.lan:8747"]);
+    let lan_only = config(d, d, &[LAN_ORIGIN, "http://trainer.lan:8747"]);
     assert_eq!(
         invite_url(&lan_only, None, "abc"),
-        "http://192.168.1.22:8747/#/invite/abc"
+        "http://192.0.2.22:8747/#/invite/abc"
     );
 }
 

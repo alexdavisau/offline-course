@@ -24,10 +24,10 @@ use trainer::web::auth::ip_bucket;
 use trainer::web::client_ip::client_ip;
 use trainer::web::{app, AppState, SharedModules};
 
-const LAN: &str = "192.168.1.22:8747";
-const LAN_ORIGIN: &str = "http://192.168.1.22:8747";
-const TUNNEL: &str = "trainer.herpaderpa.cc";
-const TUNNEL_ORIGIN: &str = "https://trainer.herpaderpa.cc";
+const LAN: &str = "192.0.2.22:8747";
+const LAN_ORIGIN: &str = "http://192.0.2.22:8747";
+const TUNNEL: &str = "trainer.example.org";
+const TUNNEL_ORIGIN: &str = "https://trainer.example.org";
 const PROXY_NET: &str = "172.18.0.0/16";
 /// The cloudflared container, a trusted proxy.
 const PROXY: &str = "172.18.0.1";

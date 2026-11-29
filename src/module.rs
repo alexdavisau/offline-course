@@ -544,15 +544,23 @@ fn headings(md: &str) -> Vec<Heading> {
 
 /// Text of the first `#` heading.
 fn first_heading(md: &str) -> Option<String> {
-    headings(md)
-        .into_iter()
-        .find(|h| h.level == 1)
-        .map(|h| h.text)
+    first_heading_in(&headings(md))
+}
+
+/// `first_heading` over headings already parsed by `headings`.
+fn first_heading_in(hs: &[Heading]) -> Option<String> {
+    hs.iter().find(|h| h.level == 1).map(|h| h.text.clone())
 }
 
 /// Whether there is a `## <text>` heading.
+#[cfg(test)]
 fn has_heading(md: &str, text: &str) -> bool {
-    headings(md).iter().any(|h| h.level == 2 && h.text == text)
+    has_heading_in(&headings(md), text)
+}
+
+/// `has_heading` over headings already parsed by `headings`.
+fn has_heading_in(hs: &[Heading], text: &str) -> bool {
+    hs.iter().any(|h| h.level == 2 && h.text == text)
 }
 
 fn load_lesson(
@@ -700,7 +708,9 @@ fn load_lesson(
     }
 
     let body_line = fm.toml_first_line + fm.toml.lines().count() + 1;
-    let title = first_heading(&fm.body);
+    // One Markdown parse serves the title and every required-heading check.
+    let body_headings = headings(&fm.body);
+    let title = first_heading_in(&body_headings);
     if title.is_none() {
         diags.push(diag(&file, Some(body_line), "missing `# ` title heading"));
     }
@@ -715,7 +725,7 @@ fn load_lesson(
         _ => &["Concept", "Example", "Try it", "Check"],
     };
     for h in required.iter().copied() {
-        if !has_heading(&fm.body, h) {
+        if !has_heading_in(&body_headings, h) {
             diags.push(diag(
                 &file,
                 Some(body_line),
@@ -1785,6 +1795,25 @@ mod tests {
             super::first_heading("~~~\n# Not\n~~~\n\n# Real\n").as_deref(),
             Some("Real")
         );
+    }
+
+    #[test]
+    fn parsed_once_headings_match_the_per_call_helpers() {
+        let docs = [
+            "# Title\n\n## Concept\n\nx\n\n## Check\n",
+            "## Concept\n\nno title here\n",
+            "~~~\n# Not\n## Check\n~~~\n\n```\n# Nor\n```\n\n# Real\n",
+            "",
+        ];
+        for md in docs {
+            let hs = super::headings(md);
+            assert_eq!(super::first_heading_in(&hs), super::first_heading(md));
+            for t in ["Concept", "Check", "Example"] {
+                assert_eq!(super::has_heading_in(&hs, t), super::has_heading(md, t));
+            }
+        }
+        assert_eq!(super::first_heading_in(&super::headings(docs[1])), None);
+        assert!(!super::has_heading_in(&super::headings(docs[2]), "Check"));
     }
 
     #[test]

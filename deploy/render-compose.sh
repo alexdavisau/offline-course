@@ -4,14 +4,21 @@
 # `mem_limit` from the sizing formula in deploy/README.md ("Sizing the
 # sandbox"). Change the number, run this, deploy the result:
 #
-#   TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
+#   TRAINER_PUBLIC_ORIGINS=https://trainer.example.org TRAINER_SANDBOX_SLOTS=8 deploy/render-compose.sh
 #
-# TRAINER_SANDBOX_SLOTS defaults to the deployed 8 (Alex, 2026-10-20).
+# TRAINER_SANDBOX_SLOTS defaults to 8. TRAINER_CPUS (default 2) is the
+# container's `cpus` limit: Docker refuses a value above the host's CPU count.
 # Optional: TRAINER_SANDBOX_SLOT_MEMORY_MB (default 256),
 # TRAINER_SANDBOX_SLOT_SCRATCH_MB (default 24), TRAINER_SANDBOX_MEM_LIMIT
-# (a floor for mem_limit, default 3g, Alex-approved for 8 slots on
-# 2026-10-20: the rendered mem_limit is the larger of it and the formula)
-# and TRAINER_IMAGE (default: the image compose.yml names now). `--stdout` prints the file
+# (a floor for mem_limit, default 3g, chosen for 8 slots: the rendered
+# mem_limit is the larger of it and the formula)
+# and TRAINER_IMAGE (default: the image compose.yml names now).
+# TRAINER_PUBLIC_ORIGINS: the origins the server answers on, space-separated
+# (each becomes a `--public-origin`). It is required: unset or empty, the
+# script stops, because a stack with the wrong origin refuses every real
+# request. TRAINER_TRUSTED_PROXY: the reverse proxy's
+# address as the server sees it, such as 172.18.0.1/32 (becomes
+# `--trusted-proxy`); unset, no proxy is trusted. `--stdout` prints the file
 # instead of writing it. Same input, same output: running it twice changes
 # nothing. compose.yml is generated: change this script or its inputs,
 # never the file.
@@ -25,7 +32,7 @@ die() {
     exit 1
 }
 
-# The server's own memory, measured on Pinky (Plan 2c Task 9, 2026-10-19):
+# The server's own memory, measured on the build host (2026-10-19):
 # 226-244 MiB at its start-up peak (compiling python.wasm), at most 281 MiB
 # through a 60-learner class and 358 MiB held after a worst-case fill,
 # rounded up. See deploy/README.md.
@@ -40,8 +47,16 @@ stdout=false
 case "${1:-}" in
 "") ;;
 --stdout) stdout=true ;;
-*) die "usage: [TRAINER_SANDBOX_SLOTS=N] $0 [--stdout]" ;;
+*) die "usage: TRAINER_PUBLIC_ORIGINS="https://..." [TRAINER_SANDBOX_SLOTS=N] $0 [--stdout]" ;;
 esac
+
+# A positive number, whole or with a decimal part, such as 2 or 0.5.
+cpus_value() {
+    local value=$1
+    [[ $value =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ ]] || die "TRAINER_CPUS is \"$value\", not a positive number such as 2 or 0.5"
+    [[ $value =~ ^[0.]*$ ]] && die "TRAINER_CPUS is \"$value\"; it must be above 0"
+    echo "$value"
+}
 
 # The same bounds `trainer serve` enforces.
 number() {
@@ -55,6 +70,8 @@ slots=$(number TRAINER_SANDBOX_SLOTS "${TRAINER_SANDBOX_SLOTS:-8}" 1 64)
 memory_mb=$(number TRAINER_SANDBOX_SLOT_MEMORY_MB "${TRAINER_SANDBOX_SLOT_MEMORY_MB:-256}" 64 4096)
 scratch_mb=$(number TRAINER_SANDBOX_SLOT_SCRATCH_MB "${TRAINER_SANDBOX_SLOT_SCRATCH_MB:-24}" 16 1024)
 
+cpus=$(cpus_value "${TRAINER_CPUS:-2}")
+
 image=${TRAINER_IMAGE:-}
 if [ -z "$image" ]; then
     [ -f "$compose" ] || die "no $compose to read the image from: set TRAINER_IMAGE"
@@ -63,6 +80,20 @@ if [ -z "$image" ]; then
 fi
 # Only a plain image reference goes into the YAML.
 [[ $image =~ ^[a-z0-9._/-]+:[A-Za-z0-9._-]+$ ]] || die "TRAINER_IMAGE is \"$image\", not an image name:tag"
+
+# Origins: whitespace-separated, each a plain http(s) origin, so nothing
+# else can reach the YAML.
+origins=${TRAINER_PUBLIC_ORIGINS:-}
+[ -n "${origins//[[:space:]]/}" ] || die "TRAINER_PUBLIC_ORIGINS is not set: give the origins the server answers on, space-separated, such as https://trainer.example.org (a stack with the wrong origin refuses every real request)"
+origin_re='^https?://[][A-Za-z0-9._:-]+$'
+set -f # the origins are split on spaces, never globbed ("[" is legal in an IPv6 origin)
+for o in $origins; do
+    [[ $o =~ $origin_re ]] || die "TRAINER_PUBLIC_ORIGINS has \"$o\", not an origin such as https://trainer.example.org"
+done
+proxy=${TRAINER_TRUSTED_PROXY:-}
+if [ -n "$proxy" ]; then
+    [[ $proxy =~ ^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$ ]] || die "TRAINER_TRUSTED_PROXY is \"$proxy\", not an address or CIDR such as 172.18.0.1/32"
+fi
 
 floor=${TRAINER_SANDBOX_MEM_LIMIT:-3g}
 [[ $floor =~ ^([0-9]{1,6})([mg]?)$ ]] || die "TRAINER_SANDBOX_MEM_LIMIT is \"$floor\", not a size such as 2g or 2048m"
@@ -83,7 +114,7 @@ fi
 
 render() {
     cat <<EOF
-# The trainer server on Pinky. No secrets here: the admin account is made
+# The trainer server. No secrets here: the admin account is made
 # with \`--create-admin\` inside the container, and everything else is flags.
 #
 # Written by deploy/render-compose.sh for TRAINER_SANDBOX_SLOTS=$slots
@@ -92,7 +123,7 @@ render() {
 # and run it again (deploy/README.md, "Sizing the sandbox").
 services:
   trainer:
-    # Built on Pinky from a commit (\`trainer-local:<date>-<short commit>\`);
+    # Built on the Docker host from a commit (\`trainer-local:<date>-<short commit>\`);
     # see deploy/README.md. Rolling back is not a tag swap: an older image
     # may not know this file's flags. Put back the previous image and its
     # compose together (deploy/compose.prev.yml; deploy/README.md, "Rollback").
@@ -109,7 +140,7 @@ services:
     user: "1000:1000"
     # $mem_why.
     mem_limit: $mem_limit
-    cpus: "6"
+    cpus: "$cpus"
     volumes:
       - /mnt/docker-data/data/trainer:/data
     # The sandbox's scratch: its own size-capped tmpfs per slot, so the
@@ -123,16 +154,19 @@ EOF
     # Appended to the image's \`serve\` entrypoint (which already passes
     # \`--sandbox-runtime /app/python --sandbox-scratch /sandbox\`).
     command:
-      - --public-origin
-      - http://192.168.1.22:8747
-      - --public-origin
-      - http://pinky.local:8747
-      - --public-origin
-      - https://trainer.herpaderpa.cc
-      # The tunnel's peer as the trainer sees it, measured 2026-10-18 (a Docker
-      # bridge gateway; see trainer.md for the caveat).
-      - --trusted-proxy
-      - 192.168.80.1/32
+EOF
+    for o in $origins; do
+        echo "      - --public-origin"
+        echo "      - $o"
+    done
+    if [ -n "$proxy" ]; then
+        echo "      # The reverse proxy's address as the trainer sees it (TRAINER_TRUSTED_PROXY)."
+        echo "      - --trusted-proxy"
+        echo "      - $proxy"
+    else
+        echo "      # TRAINER_TRUSTED_PROXY was not set: no reverse proxy is trusted."
+    fi
+    cat <<EOF
       # "Get the app": the packages for this server's version, in
       # /data/downloads/<version>/ with their SHA256SUMS (deploy/README.md).
       - --downloads-dir

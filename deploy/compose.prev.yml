@@ -1,4 +1,4 @@
-# The trainer server on Pinky. No secrets here: the admin account is made
+# The trainer server. No secrets here: the admin account is made
 # with `--create-admin` inside the container, and everything else is flags.
 #
 # Written by deploy/render-compose.sh for TRAINER_SANDBOX_SLOTS=8
@@ -7,7 +7,7 @@
 # and run it again (deploy/README.md, "Sizing the sandbox").
 services:
   trainer:
-    # Built on Pinky from a commit (`trainer-local:<date>-<short commit>`);
+    # Built on the Docker host from a commit (`trainer-local:<date>-<short commit>`);
     # see deploy/README.md. Rolling back is not a tag swap: an older image
     # may not know this file's flags. Put back the previous image and its
     # compose together (deploy/compose.prev.yml; deploy/README.md, "Rollback").
@@ -24,7 +24,7 @@ services:
     user: "1000:1000"
     # The floor TRAINER_SANDBOX_MEM_LIMIT=3g; the formula gives 2752 MiB (8 slots × (256 + 24 + 16) + 384).
     mem_limit: 3g
-    cpus: "6"
+    cpus: "2"
     volumes:
       - /mnt/docker-data/data/trainer:/data
     # The sandbox's scratch: its own size-capped tmpfs per slot, so the
@@ -42,15 +42,8 @@ services:
     # `--sandbox-runtime /app/python --sandbox-scratch /sandbox`).
     command:
       - --public-origin
-      - http://192.168.1.22:8747
-      - --public-origin
-      - http://pinky.local:8747
-      - --public-origin
-      - https://trainer.herpaderpa.cc
-      # The tunnel's peer as the trainer sees it, measured 2026-10-18 (a Docker
-      # bridge gateway; see trainer.md for the caveat).
-      - --trusted-proxy
-      - 192.168.80.1/32
+      - https://trainer.example.org
+      # TRAINER_TRUSTED_PROXY was not set: no reverse proxy is trusted.
       # "Get the app": the packages for this server's version, in
       # /data/downloads/<version>/ with their SHA256SUMS (deploy/README.md).
       - --downloads-dir

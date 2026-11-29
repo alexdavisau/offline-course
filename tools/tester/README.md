@@ -2,7 +2,7 @@
 
 A learner robot for every course. It plays each course in a real browser the way a learner does, once cleanly and once making mistakes, and reports what broke and how long each step took. Use it before a deploy: one command says "every course finished, no problems, nothing slower than usual", or names what broke, where, with a replay.
 
-It is a Node script driving Playwright (a dev-only dependency, never shipped in the server image). On the Mac it uses the installed Chrome, so no browser download. The design is in the Nexus, `12_Personal_Projects/Offline_Course/Tester_Design.md`.
+It is a Node script driving Playwright (a dev-only dependency, never shipped in the server image). On a desktop it uses the installed Chrome, so no browser download.
 
 ## Running it
 
@@ -24,7 +24,7 @@ node run.mjs --course sql         # one course, while working on it (repeatable)
 
 | Flag | Meaning |
 | --- | --- |
-| `--mode quick` | The default and the deploy check: every playable lesson clean once, then the messy pass. No monkey. Timings are reported, not added to the history. About 20 minutes on the Mac. |
+| `--mode quick` | The default and the deploy check: every playable lesson clean once, then the messy pass. No monkey. Timings are reported, not added to the history. About 20 minutes on a recent laptop. |
 | `--mode full` | Clean three times (the history takes the middle value of each step), messy, then the monkey at desktop width and again at 390 px. The only mode whose clean timings enter `history.db`. Much longer than quick: three clean passes, and 30 seconds per monkey screen at each width. |
 | `--mode clean`, `messy`, `monkey` | One pass only, for working on the tester. |
 | `--course ID` | Only this course. Give it more than once for several. |
@@ -34,7 +34,7 @@ node run.mjs --course sql         # one course, while working on it (repeatable)
 | `--modules DIR` | Another modules folder (the tests use `tests/fixtures_courses`). Default: the repo's `modules/`. |
 | `--headed` | Show the browser. |
 | `--target URL` | Use an already running scratch server instead of building one (see below). |
-| `--allow-remote-target` | With `--target`: let it be off this machine's loopback, for a scratch container on a private network. The live addresses are still refused. |
+| `--allow-remote-target` | With `--target`: let it be off this machine's loopback, for a scratch container on a private network. Needs `TESTER_LIVE_HOSTS` set (below); the live addresses are still refused. |
 
 Exit codes: `0` no problems; `1` problems found (including the server dying mid-run); `2` the harness itself failed (bad arguments, build, server start, setup) or the run was interrupted.
 
@@ -79,7 +79,7 @@ A Check turned away by the per-learner run limit (429) is waited out and tried a
 ~/.local/share/trainer-tester/
   history.db                         one row per step per full run's clean pass (SQLite)
   runs/
-    2026-10-27T04-52-40Z-Alexs-MBP/  one folder per run, UTC start time and machine
+    2026-10-27T04-52-40Z-my-laptop/  one folder per run, UTC start time and machine
       summary.json                   status, seed, commit, courses, problems, steps, waits
       report.html                    problems, run-limit waits, comparison, trend charts
       artifacts/                     a screenshot and trace for each step with a problem
@@ -95,23 +95,47 @@ A full run's clean steps are compared with the median of the last 5 full runs **
 
 ## Never the live server
 
-The tester refuses, before any request, any target on port `8747` or `4747`, or on `trainer.herpaderpa.cc` or `192.168.1.22` (also written as IPv6, such as `[::ffff:192.168.1.22]`), and exits 2 (`lib/guard.mjs`). It also refuses any address that isn't this machine's loopback (`127.0.0.0/8`, `::1`, `localhost`) unless `--allow-remote-target` is given; the live addresses are refused even then. The setup client and the browser's address both go through that check. It only ever plays against a scratch server with its own data, so nobody's progress or Insights are touched.
+The tester refuses, before any request, any target on port `8747` or `4747` (the server's and the local app's ports), or on a host listed in `TESTER_LIVE_HOSTS`, and exits 2 (`lib/guard.mjs`).
 
-`--target URL` is for an already running scratch server. On loopback it needs nothing more; a scratch container on a private network (the Pinky container, later) needs `--allow-remote-target` as well. Another name for a live server behind a proxy can't be told apart, so only point a remote target at a scratch server. `--target` skips the build and the server start, and still imports the courses, so it needs the target's admin in `TESTER_ADMIN_USER` and `TESTER_ADMIN_PASSWORD`, and a `trainer` binary to pack with (`TRAINER_BIN`, else `target/tester/debug/trainer`).
+- **`TESTER_LIVE_HOSTS`**: the hosts the tester must never touch, comma-separated host names or IPv4 addresses, such as `trainer.example.org,192.0.2.22`. An IPv4 is refused in its IPv6 spellings too, such as `[::ffff:192.0.2.22]`. It is read at each check.
+- It also refuses any address that isn't this machine's loopback (`127.0.0.0/8`, `::1`, `localhost`) unless `--allow-remote-target` is given; the live hosts are refused even then.
+- **It fails closed.** With `--allow-remote-target`, the tester refuses to run at all unless `TESTER_LIVE_HOSTS` is set and not empty, so a remote run can't start without knowing what to avoid.
 
-## Nightly on Pinky
+The setup client and the browser's address both go through that check. It only ever plays against a scratch server with its own data, so nobody's progress or Insights are touched.
 
-`nightly/run-nightly.sh` runs on Pinky from cron. It tests the image the live `trainer` container runs (`docker container inspect`), never the live container itself: the `trainer-nightly` compose project (`nightly/compose.yml`) starts a scratch trainer from that image on port 8800, with its own volume, the live service's limits and sandbox slots, no published ports and a private network. An `init` service creates the admin `nightly-admin` with a random password, kept only in a 0600 file under `$XDG_RUNTIME_DIR` that is deleted at the end. The tester image (`Dockerfile`: Playwright's `v1.64.0-noble` image, the trainer binary from the image under test, `modules/` and this folder) then runs a full run against `http://trainer:8800` as machine `pinky-nightly`. Every run starts and ends with `docker compose -p trainer-nightly down -v`, so nothing is left behind.
+`--target URL` is for an already running scratch server. On loopback it needs nothing more; a scratch container on a private network (such as the nightly's) needs `--allow-remote-target` and `TESTER_LIVE_HOSTS` as well. Another name for a live server behind a proxy can't be told apart, so only point a remote target at a scratch server. `--target` skips the build and the server start, and still imports the courses, so it needs the target's admin in `TESTER_ADMIN_USER` and `TESTER_ADMIN_PASSWORD`, and a `trainer` binary to pack with (`TRAINER_BIN`, else `target/tester/debug/trainer`).
 
-- Results: `/home/alex/trainer-tester/` (run folders under `runs/`, plus `history.db`), owned by the image's `pwuser` (uid 1001). On Pinky uid 1001 is also the host account `gemini-viewer`, so `ls -l` shows that name; alex can read the runs but not delete them without docker. The tester keeps the last 30 itself.
-- The phone app's offline scenario, `test/pwa_offline.test.mjs`, runs after a clean tester run as the `pwa` service in `nightly/compose.yml`, on the same scratch trainer (restarted for it, since the tester's `up` stops the stack). It uses the same `nightly-admin` and password file, packs `test/fixtures/pwa-phone` with the image's `trainer`, makes its own scratch learner, and drives a phone-sized Chromium (service worker, sync, offline passes, sync back). `PWA_ALLOW_REMOTE=1` lets it use `http://trainer:8800` and marks that origin secure for the browser. A failure fails the nightly run (the push says `failed at pwa_offline`); `PWA_TIMEOUT` (default 20m) bounds it. Screenshots go under `/home/alex/trainer-tester/pwa/`. By hand against a loopback scratch server, see the header of the test file.
-- Every role's header, `test/header_roles.test.mjs`, runs after a clean `pwa_offline` as the `header` service, on the same scratch trainer. With the same `nightly-admin` it makes four scratch accounts (learner, facilitator, admin, admin and facilitator), packs `test/fixtures/pwa-phone` and `test/fixtures/header-event`, and checks each role's top links, Admin tabs, old links and profile at 1280 px, 390 px and as the installed app, in light and dark: nothing the server refuses, the header within 390 px, and Admin, Help and the profile saying they need signal offline. A failure fails the nightly run (`failed at header_roles`); `HEADER_TIMEOUT` (default 20m) bounds it. Screenshots go under `/home/alex/trainer-tester/header/`.
+## Nightly
+
+`nightly/run-nightly.sh` runs on a Docker host from cron. It tests the image the live `trainer` container runs (`docker container inspect`), never the live container itself: the `trainer-nightly` compose project (`nightly/compose.yml`) starts a scratch trainer from that image on port 8800, with its own volume, the live service's limits and sandbox slots, no published ports and a private network. An `init` service creates the admin `nightly-admin` with a random password, kept only in a 0600 file under `$XDG_RUNTIME_DIR` that is deleted at the end. The tester image (`Dockerfile`: Playwright's `v1.64.0-noble` image, the trainer binary from the image under test, `modules/` and this folder) then runs a full run against `http://trainer:8800` under the machine name from `TESTER_MACHINE` (default `nightly`). Every run starts and ends with `docker compose -p trainer-nightly down -v`, so nothing is left behind.
+
+It needs these set in the environment (cron or its wrapper sets them). Without any of the required ones it says which are missing and exits 2, doing nothing:
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `TESTER_RESULTS_DIR` | yes | Where run folders (`runs/`) and `history.db` go |
+| `TESTER_KUMA_TOKEN_FILE` | with `TESTER_KUMA_URL` | A JSON file mapping Uptime Kuma monitor names to push tokens |
+| `TESTER_KUMA_URL` | with `TESTER_KUMA_TOKEN_FILE` | The Uptime Kuma base URL, such as `http://kuma.example.org:3001`. Both Kuma variables are optional, but together: set neither and the nightly run pushes nothing (one line in the log); set only one and it refuses to start |
+| `TESTER_LIVE_HOSTS` | yes | The live server's host names and addresses, comma-separated, which the tester must never touch (above) |
+| `TESTER_MACHINE` | no | The machine name in run folders and the history; default `nightly` |
+| `MODE` | no | `full` (the default) or `quick` |
+| `NIGHTLY_TIMEOUT` | no | How long before the tester is stopped (below) |
+
+A crontab line, for example:
+
+```sh
+0 2 * * * TESTER_RESULTS_DIR=$HOME/trainer-tester TESTER_KUMA_TOKEN_FILE=$HOME/.config/kuma-tokens.json TESTER_KUMA_URL=http://kuma.example.org:3001 TESTER_LIVE_HOSTS=trainer.example.org,192.0.2.22 /path/to/offline-course/tools/tester/nightly/run-nightly.sh
+```
+
+- Results: under `TESTER_RESULTS_DIR` (run folders under `runs/`, plus `history.db`), owned by the image's `pwuser` (uid 1001). If uid 1001 is another account on the host, `ls -l` shows that name; you can read the runs but not delete them without docker. The tester keeps the last 30 itself.
+- The phone app's offline scenario, `test/pwa_offline.test.mjs`, runs after a clean tester run as the `pwa` service in `nightly/compose.yml`, on the same scratch trainer (restarted for it, since the tester's `up` stops the stack). It uses the same `nightly-admin` and password file, packs `test/fixtures/pwa-phone` with the image's `trainer`, makes its own scratch learner, and drives a phone-sized Chromium (service worker, sync, offline passes, sync back). `PWA_ALLOW_REMOTE=1` lets it use `http://trainer:8800` and marks that origin secure for the browser. A failure fails the nightly run (the push says `failed at pwa_offline`); `PWA_TIMEOUT` (default 20m) bounds it. Screenshots go under `pwa/` in `TESTER_RESULTS_DIR`. By hand against a loopback scratch server, see the header of the test file.
+- Every role's header, `test/header_roles.test.mjs`, runs after a clean `pwa_offline` as the `header` service, on the same scratch trainer. With the same `nightly-admin` it makes four scratch accounts (learner, facilitator, admin, admin and facilitator), packs `test/fixtures/pwa-phone` and `test/fixtures/header-event`, and checks each role's top links, Admin tabs, old links and profile at 1280 px, 390 px and as the installed app, in light and dark: nothing the server refuses, the header within 390 px, and Admin, Help and the profile saying they need signal offline. A failure fails the nightly run (`failed at header_roles`); `HEADER_TIMEOUT` (default 20m) bounds it. Screenshots go under `header/` in `TESTER_RESULTS_DIR`.
 
 - Log: `~/.local/state/trainer-nightly.log`, cut to its last 50 000 lines once it passes 10 MB.
 - One run at a time: a second run while one holds `~/.local/state/trainer-nightly.lock` logs "another run is already running" and exits 75 without touching anything. The tester is stopped after 90 minutes (quick) or 6 hours (full; `NIGHTLY_TIMEOUT` overrides) and reported down, exit 124.
-- Kuma: the push monitor "Trainer: course tester nightly" gets `up` with the tester's summary line, or `down` with the exit code and the report path. Without its token in `/home/alex/n8n/state/kuma_push_tokens.json` the push is skipped and logged.
+- Uptime Kuma: the push monitor "Trainer: course tester nightly" gets `up` with the tester's summary line, or `down` with the exit code and the report path. Without its token in `TESTER_KUMA_TOKEN_FILE` the push is skipped and logged.
 
-By hand, from a checkout on Pinky (about 20 minutes; the summary's commit is that checkout's):
+By hand, from a checkout on the Docker host, with the variables above set (about 20 minutes; the summary's commit is that checkout's):
 
 ```sh
 MODE=quick tools/tester/nightly/run-nightly.sh

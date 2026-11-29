@@ -15,7 +15,7 @@ use trainer::accounts::UserRole;
 use trainer::server::{CookieSecure, ServerConfig};
 use trainer::web::{app, AppState, SharedModules};
 
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TAR: &[u8] = b"pretend this is a tarball";
 const DEB: &[u8] = b"pretend this is a deb";

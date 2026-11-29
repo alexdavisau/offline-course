@@ -26,8 +26,8 @@ use trainer::web::{app, AppState, LibrarySource, SharedModules};
 
 use super::zips::*;
 
-const HOST: &str = "192.168.1.22:8747";
-const ORIGIN: &str = "http://192.168.1.22:8747";
+const HOST: &str = "192.0.2.22:8747";
+const ORIGIN: &str = "http://192.0.2.22:8747";
 
 /// `larch` at `version`, whose `colour` lesson expects `colour`.
 pub fn larch(version: &str, colour: &str) -> Files {
