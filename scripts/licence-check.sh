@@ -14,7 +14,7 @@ import json, os, re, sys
 
 ALLOWED = {
     "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Unicode-3.0",
-    "Unicode-DFS-2016", "Zlib", "CC0-1.0", "MPL-2.0", "BSL-1.0",
+    "Unicode-DFS-2016", "Zlib", "CC0-1.0", "MPL-2.0", "BSL-1.0", "CDLA-Permissive-2.0",
 }
 # An exception may follow a licence only as `<allowed> WITH LLVM-exception`.
 EXCEPTIONS = {"LLVM-exception"}
