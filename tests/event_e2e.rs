@@ -1788,6 +1788,32 @@ async fn case_fixtures_untouched() {
     // stay pinned: any other edit to them trips the guard. Chapter 6 (its
     // folder, and its solutions folder with the `.modes` lists in it) follows
     // on the same branch, on the same terms, and so do chapters 7 and 8.
+    // Go public prep 2: vendor-neutral Foundations 0.1.1 and the Case 0 seed-customer rename.
+    const P19_PUBLIC: [&str; 23] = [
+        "modules/case-0/02-without-sql/03-counted-twice/lesson.md",
+        "modules/case-0/_data/boardpack.sql",
+        "modules/foundations/02-metrics-and-data-products/02-one-name-one-definition/lesson.md",
+        "modules/foundations/02-metrics-and-data-products/03-definition-fields/lesson.md",
+        "modules/foundations/02-metrics-and-data-products/04-what-is-a-data-product/lesson.md",
+        "modules/foundations/02-metrics-and-data-products/05-product-contract/lesson.md",
+        "modules/foundations/02-metrics-and-data-products/06-product-scope/lesson.md",
+        "modules/foundations/03-metadata-and-the-catalogue/03-what-a-catalogue-does/lesson.md",
+        "modules/foundations/03-metadata-and-the-catalogue/04-owner-steward-custodian/lesson.md",
+        "modules/foundations/03-metadata-and-the-catalogue/05-term-vs-column/lesson.md",
+        "modules/foundations/03-metadata-and-the-catalogue/07-trust-flags/lesson.md",
+        "modules/foundations/04-lineage/01-what-is-lineage/lesson.md",
+        "modules/foundations/04-lineage/02-upstream-downstream/lesson.md",
+        "modules/foundations/04-lineage/03-table-vs-column/lesson.md",
+        "modules/foundations/04-lineage/05-impact-analysis/lesson.md",
+        "modules/foundations/04-lineage/06-root-cause/lesson.md",
+        "modules/foundations/04-lineage/07-lineage-gaps/lesson.md",
+        "modules/foundations/05-data-quality/08-rule-and-threshold/lesson.md",
+        "modules/foundations/05-data-quality/09-monitor-owner-schedule/lesson.md",
+        "modules/foundations/06-governance/01-policy-and-standard/lesson.md",
+        "modules/foundations/06-governance/04-critical-data-elements/lesson.md",
+        "modules/foundations/06-governance/05-domains/lesson.md",
+        "modules/foundations/module.toml",
+    ];
     const P16_SHELL: [&str; 3] = [
         "modules/shell/_lib/make_fixtures.py",
         "modules/shell/_lib/shellcheck.sh",
@@ -1846,11 +1872,12 @@ async fn case_fixtures_untouched() {
             .filter(|l| !P10_CI2.contains(l))
             .filter(|l| !V0_10_1.contains(l))
             .filter(|l| !P16_SHELL.contains(l))
+            .filter(|l| !P19_PUBLIC.contains(l))
             .filter(|l| !P16_SHELL_NEW.iter().any(|p| l.starts_with(p)))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1 and Phase 16 shell: {changed:?}"
+            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1, Phase 16 shell and Go public prep 2: {changed:?}"
         );
     }
 }

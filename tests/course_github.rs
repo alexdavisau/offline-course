@@ -1234,9 +1234,8 @@ async fn tls_connector_refuses_an_untrusted_cert() {
 /// The private repository's token, from the environment; the live tests
 /// fail (never skip) without it.
 fn live_token() -> String {
-    std::env::var("TRAINER_GITHUB_TOKEN_TRAINERSAURUS_PRIVATE").expect(
-        "set TRAINER_GITHUB_TOKEN_TRAINERSAURUS_PRIVATE to run the live tests",
-    )
+    std::env::var("TRAINER_GITHUB_TOKEN_TRAINERSAURUS_PRIVATE")
+        .expect("set TRAINER_GITHUB_TOKEN_TRAINERSAURUS_PRIVATE to run the live tests")
 }
 
 #[tokio::test(flavor = "multi_thread")]
