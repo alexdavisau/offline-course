@@ -606,10 +606,11 @@ mod tests {
             s.set("arcade", true, true, &unapprove, "ada", 2),
             Err(AccessError::Default(_))
         ));
+        // An empty "only" list means everyone, so only a real list restricts.
         let restrict = AccessChange {
             approved: None,
             visibility: Some(Visibility {
-                mode: Mode::Only(vec![]),
+                mode: Mode::Only(vec![Target::User("u1".into())]),
             }),
         };
         assert!(matches!(
