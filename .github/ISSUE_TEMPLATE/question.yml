@@ -4,7 +4,7 @@ labels: [question]
 body:
   - type: markdown
     attributes:
-      value: "Quick questions are often answered faster on Discord: https://discord.com/channels/1562238953594298560/1562292563606765568"
+      value: "Open-ended questions and ideas also fit GitHub Discussions: https://github.com/alexdavisau/offline-course/discussions"
   - type: textarea
     id: question
     attributes:

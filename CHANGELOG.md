@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Course packs ship with the server image, so the Docker host needs no Rust toolchain.
   - Loading modules parses each lesson's markdown once, so the first library request is faster (about 0.65 s to 0.44 s on a fresh run).
   - Not changed on purpose: the macOS bundle id `au.alexdavis.offline-course` and the Windows registry key `AlexDavis\OfflineCourse`, so upgrades keep working. The installers still say "Offline Course".
+- Feedback moves from Discord to GitHub: questions and ideas go in GitHub Discussions, bugs in issues. Conduct reports and security contact start with an issue that has no details, and the maintainer follows up privately.
 
 ### Fixed
 

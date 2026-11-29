@@ -1,6 +1,6 @@
 # Roadmap
 
-Where Trainersaurus is heading. Plans change, so treat this as direction, not a promise. Ideas and votes are welcome on Discord or as a GitHub issue (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+Where Trainersaurus is heading. Plans change, so treat this as direction, not a promise. Ideas and votes are welcome in GitHub Discussions or as a GitHub issue (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## A principle that doesn't change: not a compliance tool
 

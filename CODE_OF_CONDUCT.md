@@ -61,10 +61,9 @@ representative at an online or offline event.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement:
 
-* **Conduct reports** go to the maintainer, by direct message on the project's
-  Discord server ([chat about Trainersaurus](https://discord.com/channels/1562238953594298560/1562292563606765568)).
-  If you can't use Discord, open a GitHub issue titled "Conduct" asking the
-  maintainer to contact you, without the details.
+* **Conduct reports** go to the maintainer privately. Open a GitHub issue
+  titled "Conduct" asking the maintainer to contact you, without any details,
+  and the maintainer will arrange a private conversation.
 * **Security problems** are not conduct reports: report them privately through
   GitHub's "Report a vulnerability" (see [SECURITY.md](SECURITY.md)).
 
