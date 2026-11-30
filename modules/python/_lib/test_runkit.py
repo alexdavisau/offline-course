@@ -150,6 +150,30 @@ class RunKit(unittest.TestCase):
                          ["share(1) doesn't fit share's parameters: it takes total, people"])
         self.assertEqual(stopped(runkit.call_raises, m, "leave"), ["leave() called exit() — remove it"])
 
+    def test_swap_function(self):
+        p = self.path(
+            "import unittest\n\n"
+            "def double(n):\n    return n * 2\n\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_double(self):\n        self.assertEqual(double(5), 10)\n\n"
+            "if __name__ == '__main__':\n    unittest.main()\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            good = runkit.swap_function(p, "double", "def double(n):\n    return n + n\n", tmp)
+            self.assertEqual(os.path.basename(good), "main.py")
+            self.assertEqual(self.both(lambda: runkit.run_result(good)[0]), 0)
+            bad = runkit.swap_function(p, "double", "def double(n):\n    return n + 2\n", tmp)
+            self.assertEqual(self.both(lambda: runkit.run_result(bad)[0]), 1)
+            with open(bad, encoding="utf-8") as f:
+                self.assertIn("return n + 2", f.read())
+        q = self.path("print(double(4))\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(runkit.run_script(runkit.swap_function(q, "double", "def double(n):\n    return 2 * n\n", tmp)), "8\n")
+        broken = self.path("def double(n)\n    return n\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(stopped(runkit.swap_function, broken, "double", "def double(n):\n    pass\n", tmp),
+                             ["main.py has a syntax error on line 1: expected ':'"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,12 +6,15 @@ module needs lives here, built on checkkit:
 - run_script(path, args, timeout): checkkit.run_script, with command-line arguments;
 - run_result(path, args, timeout): (exit code, stdout, stderr), whatever the exit code;
 - call_raises(module, name, args, kwargs, label): checkkit.call, but an exception the
-  function raises is handed back instead of failing the check.
+  function raises is handed back instead of failing the check;
+- swap_function(path, name, source, folder): a copy of the learner's file with one top-level
+  function replaced, for testing the learner's tests against seeded bugs.
 
 Like checkkit, each one runs the learner's file in the check's own process on WASI (the
 server's sandbox has no processes) and as a child process everywhere else, with the same verdict.
 """
 
+import ast
 import inspect
 import os
 import subprocess
@@ -109,3 +112,30 @@ def call_raises(module, name, args=(), kwargs=None, label=None):
     value, printed = checkkit.call(holder, name, args, kwargs, label)
     return value, printed, (caught[0] if caught else None)
 
+
+
+def swap_function(path, name, source, folder):
+    """Write a copy of the learner's file to `folder`/main.py with its top-level `def name`
+    replaced by the def in `source` (another version of the function), and return its path.
+
+    For testing lessons: the learner's tests run against the right version and against seeded
+    buggy ones. Every top-level def of that name is replaced (the last is the one Python uses);
+    a file with none gets the new def at the top. A syntax error in the learner's file stops the
+    script with checkkit's usual line."""
+    tree = checkkit._parse(path)
+    new = ast.parse(source).body
+    body, done = [], False
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+            if not done:
+                body.extend(new)
+                done = True
+            continue
+        body.append(node)
+    if not done:
+        body = new + body
+    tree.body = body
+    out = os.path.join(folder, "main.py")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(ast.unparse(ast.fix_missing_locations(tree)) + "\n")
+    return out
