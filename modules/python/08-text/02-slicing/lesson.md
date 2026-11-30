@@ -25,10 +25,10 @@ A slice is new text: the original isn't changed.
 
 ```python
 date = "2026-03-16"
-year = date[:4]
-month = date[5:7]
-day = date[-2:]
-print(day, month, year)
+yyyy = date[:4]
+mm = date[5:7]
+dd = date[-2:]
+print(dd, mm, yyyy)
 ```
 
 Output:

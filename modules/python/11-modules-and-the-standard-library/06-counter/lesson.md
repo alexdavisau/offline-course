@@ -17,9 +17,9 @@ python = "main.py"
 
 Counting how often each value turns up is such a common job that the `collections` module has a type for it. `Counter(values)` counts a list in one step and gives back a kind of dict: each different value is a key, and its count is the value.
 
-- `counts["tea"]` is how many times `"tea"` appeared, and **0** for a value that never did (a plain dict would raise `KeyError`).
-- `counts.most_common(3)` gives the three most common, as a list of `(value, count)` tuples, most common first.
-- `len(counts)` is how many different values there were.
+- `tally["tea"]` is how many times `"tea"` appeared, and **0** for a value that never did (a plain dict would raise `KeyError`).
+- `tally.most_common(3)` gives the three most common, as a list of `(value, count)` tuples, most common first.
+- `len(tally)` is how many different values there were.
 
 ## Example
 
@@ -27,9 +27,9 @@ Counting how often each value turns up is such a common job that the `collection
 from collections import Counter
 
 rolls = [6, 2, 6, 3, 6, 2]
-counts = Counter(rolls)
-print(counts[6], counts[5])
-print(counts.most_common(2))
+tally = Counter(rolls)
+print(tally[6], tally[5])
+print(tally.most_common(2))
 ```
 
 Output:

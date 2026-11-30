@@ -28,8 +28,8 @@ class Jar:
     def __init__(self):
         self.coins = []
 
-    def drop(self, cents):
-        self.coins.append(cents)
+    def drop(self, coin):
+        self.coins.append(coin)
 
     def worth(self):
         return sum(self.coins)
