@@ -170,9 +170,16 @@ test("start_on_computer_card", () => {
   const first = card0({ ...card, phone_ready: 0 });
   assert.match(text(first), /Start on your computer/);
   assert.doesNotMatch(text(first), /ready on this phone/);
-  const some = card0({ ...card, phone_ready: 5 });
-  assert.match(text(some), /5 lessons ready on this phone/);
-  assert.match(text(card0({ ...card, phone_ready: 1 })), /1 lesson ready on this phone/);
+  // Ready on this phone means stored on it: the installed app's copy.
+  const stored = (n) => ({ id: "sh", lessons: Array.from({ length: n }, (_, i) => ({ key: `l${i}`, spec: {} })) });
+  const cardWith = (m, bundle) => moduleCard(m, 0, false, null, null, bundle, SERVER);
+  assert.match(text(cardWith({ ...card, phone_ready: 5 }, stored(5))), /5 lessons ready on this phone/);
+  assert.match(text(cardWith({ ...card, phone_ready: 1 }, stored(1))), /1 lesson ready on this phone/);
+  // Nothing stored (a phone-width browser tab, or the app before its first
+  // sync): no count, though the server would open 5 lessons here.
+  const none = card0({ ...card, phone_ready: 5 });
+  assert.doesNotMatch(text(none), /ready on this phone/);
+  assert.deepEqual(shape(none), shape(card0(card)));
   // No phone window (another person's view, an event): nothing added.
   assert.doesNotMatch(text(card0(card)), /computer|phone/);
 });

@@ -10,6 +10,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - The GitHub repository is now `alexdavisau/trainersaurus` (it was `offline-course`). Old links redirect. The README, contributing and security guides and the issue forms point at the new name.
 
+### Fixed
+
+- On the profile page, a Theme or Preferences save that fails after a later save has already been kept (which carried the same change) now reads "Saved" instead of sticking at "Not saved".
+- On a phone, a lesson passed offline stays shown as done after its answer is sent, even when the rest of that sync (refreshing the course) fails, and also when the answer is sent again after a lost reply.
+- When the server checks a phone's offline pass again and it doesn't pass, the phone's library shows a notice naming the course and lesson, instead of the pass quietly going away. A resent answer's "duplicate" reply now carries the outcome recorded the first time (`passed`), so this works after a lost reply too.
+- A phone's own verdict, recorded for a course version the server doesn't keep, is now refused for a lesson key the loaded course doesn't have or for a lesson that runs code, and is recorded at the revision the phone answered, capped at the server's, so a pass of a question that has changed since doesn't count as current.
+- The server takes a phone's offline answer for any lesson it checks without running code, not only lessons that are offline-ready under its own regex scanner, so a later, stricter scanner can't strand answers phones already made.
+- The profile page's Sign out button keeps saying "Signing out…", disabled, when the page is drawn again while signing out waits.
+- In the installed phone app, a request with no signal no longer says the local app's "Can't reach the training app. Is it still running?". Opening Admin or another server page says "Needs signal. This opens as soon as you're back online."; a save, draft or Check says "Needs signal. Try again when you're back online."
+- Sync my courses on a phone says "The server couldn't take your answers (error N)" (or "couldn't send your courses") when the server answers with an error, instead of "Couldn't reach the server", which now means only that no answer came.
+- Opening the local app while a copy of it is already running but unhealthy (its health check fails, for example a data folder it can no longer write) now says so, with the reason, instead of "another program is using this port". `/healthz`'s 503 answer carries `"app": "trainer"` for this.
+- On a phone, a course card says "N lessons ready on this phone" only for lessons the installed app has stored. A phone-width browser tab, or the app before its first sync, no longer shows a count with nothing saved.
+
 ## [0.17.1] - 2026-11-30
 
 ### Changed

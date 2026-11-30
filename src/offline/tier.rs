@@ -31,21 +31,36 @@ pub fn phone_tier(l: &Lesson, sandbox_on: bool) -> PhoneTier {
 }
 
 /// An `answer` work area whose check is `answer`, `answers`, `choice`, or
-/// `criteria` made only of `answer` checks, with every regex pattern in the
-/// browser's subset.
-fn offline_ready(l: &Lesson) -> bool {
+/// `criteria` made only of `answer` checks: the server checks it without
+/// running any code. Whatever a later version's regex scanner says, an
+/// answer a phone made for such a lesson can be checked here.
+pub fn checks_without_code(l: &Lesson) -> bool {
     if l.work_area != WorkArea::Answer {
         return false;
     }
     match &l.check {
-        CheckSpec::Choice { .. } => true,
+        CheckSpec::Choice { .. } | CheckSpec::Answer { .. } | CheckSpec::Answers { .. } => true,
+        CheckSpec::Criteria { items } => items
+            .iter()
+            .all(|i| matches!(i.check, CheckSpec::Answer { .. })),
+        _ => false,
+    }
+}
+
+/// A lesson [`checks_without_code`] with every regex pattern in the
+/// browser's subset.
+fn offline_ready(l: &Lesson) -> bool {
+    if !checks_without_code(l) {
+        return false;
+    }
+    match &l.check {
         CheckSpec::Criteria { items } => items.iter().all(|i| match &i.check {
             CheckSpec::Answer { expected, mode, .. } => pattern_ok(*mode, expected),
             _ => false,
         }),
         CheckSpec::Answer { expected, mode, .. } => pattern_ok(*mode, expected),
         CheckSpec::Answers { items } => items.iter().all(item_ok),
-        _ => false,
+        _ => true,
     }
 }
 

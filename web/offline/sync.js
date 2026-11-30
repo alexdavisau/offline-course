@@ -186,6 +186,11 @@ export function stillSignedIn(userId, { me, signingOut }) {
  * anything was left undone, `otherUser` when the sync stopped because
  * someone else signed in.
  */
+// An answer the server holds an outcome for: recorded now, or recorded
+// before and resent after a lost reply ("duplicate" carries the outcome
+// stored the first time; M8, M10).
+const checked = (r) => r.status === "recorded" || r.status === "duplicate";
+
 export async function syncNow({ api, store, userId, now = Date.now, caches = globalThis.caches, fetch = globalThis.fetch, manual = false, timeouts = TIMEOUTS, sameUser = () => true }) {
   const state = { ok: true, signIn: false, otherUser: false, problems: [] };
   const still = () => {
@@ -233,16 +238,54 @@ async function sendChanges({ api, store, now, timeouts, still }, state) {
     const mine = results.filter((r) => r && sent.has(r.change_id));
     await store.markSettled(mine);
     await savedDeletedNotices(store, now, notices, mine.filter((r) => r.status === "saved_deleted").map((r) => sent.get(r.change_id)));
+    await serverFailNotices(store, now, mine.filter((r) => checked(r) && r.passed === false && sent.get(r.change_id).phone_passed).map((r) => sent.get(r.change_id)));
+    await keepPasses(store, mine.filter((r) => checked(r) && r.passed === true).map((r) => sent.get(r.change_id)));
   }
   return true;
 }
 
-/** A request that failed: a 401 asks for sign-in; anything else
- * (unreachable, an error, a timeout) is a connection problem. Either way,
- * nothing waiting is touched. */
-function stopped(state, e) {
+/** Marks the lessons of answers the server recorded as passed done in
+ * their stored course (M10). They're no longer waiting, so without this a
+ * sync whose course refresh then fails shows them not done until the next
+ * one; a refreshed course replaces the mark with the server's own. A
+ * failed write only leaves that flicker, so it doesn't stop the sync. */
+async function keepPasses(store, changes) {
+  const byCourse = new Map();
+  for (const c of changes) byCourse.set(c.module_id, [...(byCourse.get(c.module_id) || []), c.lesson_key]);
+  for (const [id, keys] of byCourse) {
+    const kept = await store.course(id);
+    if (!kept || !(kept.lessons || []).some((l) => keys.includes(l.key) && !l.done)) continue;
+    const lessons = kept.lessons.map((l) => (keys.includes(l.key) ? { ...l, done: true } : l));
+    try {
+      await store.putCourse({ ...kept, lessons });
+    } catch (e) {
+      console.error("A passed lesson couldn't be marked done on this phone:", e);
+    }
+  }
+}
+
+/** One notice per answer the phone passed and the server's own check
+ * didn't (M8): the lesson isn't done, and the person should know why. */
+async function serverFailNotices(store, now, changes) {
+  for (const c of changes) {
+    const kept = await store.course(c.module_id);
+    const l = kept && (kept.lessons || []).find((x) => x.key === c.lesson_key);
+    const where = `${(kept && kept.title) || c.module_id}, ${(l && l.title) || c.lesson_key}`;
+    await store.addNotice({ id: `server-fail:${c.change_id}`, kind: "server_fail", module_id: c.module_id, at: now(), text: `${where}: the server checked your answer again and it didn't pass. Open the lesson to try again.` });
+  }
+}
+
+/** A request that failed: a 401 asks for sign-in; an error status says
+ * the server failed, with its number (it was reached); anything else (no
+ * answer, a timeout, a reply that can't be read) is a connection problem.
+ * `step` is "answers" (sending them) or "courses" (the listing). Either
+ * way, nothing waiting is touched. */
+function stopped(state, e, step = "answers") {
   state.ok = false;
-  if (e && e.status === 401) state.signIn = true;
+  const status = e && e.status;
+  if (status === 401) state.signIn = true;
+  else if (status > 0 && step === "courses") state.problems.push(`The server couldn't send your courses (error ${status}). Try again later.`);
+  else if (status > 0) state.problems.push(`The server couldn't take your answers (error ${status}). They're kept on this phone and go next time.`);
   else state.problems.push("Couldn't reach the server. Your answers are kept on this phone and go next time.");
 }
 
@@ -287,7 +330,7 @@ async function refreshCourses({ api, store, caches, fetch, timeouts, cacheName, 
   try {
     listing = (await timed(timeouts.listing, (timeoutMs) => api.offlineCourses({ timeoutMs }))).courses || [];
   } catch (e) {
-    if (still()) stopped(state, e);
+    if (still()) stopped(state, e, "courses");
     return;
   }
   if (!still()) return;

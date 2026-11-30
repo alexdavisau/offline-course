@@ -14,7 +14,7 @@ import { certificateView } from "./views/certificate.js";
 import { settingsView } from "./views/settings.js";
 import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
-import { accountView, confirmSignOut, endSession, markSigningOut } from "./views/account.js";
+import { accountView, confirmSignOut, endSession, markSigningOut, redrawAfterRefusedSignOut } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
 import { siteNameView } from "./views/admin_site.js";
 import { profilesView } from "./views/profiles.js";
@@ -564,7 +564,12 @@ async function signOut(ev) {
     signingOut = false;
     if (!ended) restore();
   }
-  if (!ended) return;
+  if (!ended) {
+    // The profile was drawn again meanwhile, with its button at "Signing
+    // out…": draw it once more, as it is now (only if it's still showing).
+    if (redrawAfterRefusedSignOut(button, location.hash)) route();
+    return;
+  }
   // Nothing typed is sent, or kept, once the person chose to leave (N4).
   discardOpenDrafts();
   afterLogin = null;
@@ -764,7 +769,7 @@ async function route() {
       show(await progressView({}, ctx));
     } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
       setNav(null);
-      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved, summary, game: !!theme.game, theme: siteTheme, phone: standalone() && me.id ? { store: () => phoneStoreFor(me.id), ctx } : null }));
+      show(accountView({ me, onSignOut: signOut, signingOut, prefs, onPrefs: prefsSaved, summary, game: !!theme.game, theme: siteTheme, phone: standalone() && me.id ? { store: () => phoneStoreFor(me.id), ctx } : null }));
     } else if (parts[0] === "get-app" && parts.length === 1 && isServer() && me.id) {
       setNav("get-app");
       show(await getAppView({ prefs }));
@@ -805,7 +810,7 @@ async function route() {
       const two = parts.length === 2;
       // The installed app with no signal: Admin is the server's, so it says
       // so as other server-only pages do, rather than a form that can't save.
-      if (standalone() && navigator.onLine === false) show(h("section", { class: "page manage-page" }, h("h1", {}, "Admin"), adminNav(tab, me), errorBox(new Error(api.UNREACHABLE))));
+      if (standalone() && navigator.onLine === false) show(h("section", { class: "page manage-page" }, h("h1", {}, "Admin"), adminNav(tab, me), errorBox(new Error(api.NEEDS_SIGNAL))));
       else if (tab === "site" && two) show(siteNameView(ctx));
       else if (tab === "themes" && two) show(await settingsView({ name: params.get("name"), base: "#/admin/themes" }, ctx));
       else if (tab === "users" && two) show(await adminUsersView({}, ctx));

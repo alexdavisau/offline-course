@@ -154,6 +154,39 @@ fn a_busy_port_held_by_something_else_is_still_an_error() {
     assert!(!stdout.contains("already running"), "{stdout}");
 }
 
+/// This app on the port, unhealthy (its `/healthz` answers 503, such as a
+/// data folder it can no longer write): a second launch says so, instead of
+/// blaming another program.
+#[test]
+fn a_busy_port_held_by_an_unhealthy_copy_of_this_app_says_so() {
+    let data = tempfile::tempdir().unwrap();
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = other.local_addr().unwrap().port();
+    // Answers as this app does when a health probe fails.
+    std::thread::spawn(move || {
+        let body = br#"{"ok":false,"app":"trainer","reason":"data directory not writable"}"#;
+        for mut s in other.incoming().flatten() {
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let head = format!(
+                "HTTP/1.1 503 Service Unavailable\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(body);
+        }
+    });
+    let out = local(port, data.path(), &[]).output().unwrap();
+    let (stdout, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stdout}\n{stderr}");
+    assert!(
+        stderr.contains("Training is already running on this port but isn't healthy")
+            && stderr.contains("data directory not writable"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("another program"), "{stderr}");
+}
+
 /// With `--open` the browser is opened on the running app: a stand-in
 /// `xdg-open` on PATH records what it was given.
 #[cfg(target_os = "linux")]
