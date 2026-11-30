@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 import sys
 
@@ -762,6 +763,19 @@ class StateCheck(unittest.TestCase):
                 out = subprocess.run([sys.executable, "-I", "-c", script, arg], env=env, capture_output=True, text=True)
                 self.assertEqual(out.stdout, want, out.stderr)
                 self.assertEqual(out.returncode, 0)
+
+
+class StateProbes(unittest.TestCase):
+    def test_a_probe_that_errors_fails_even_negated(self):
+        goal = {"tests": [{"rows": "SELECT COUNT(*) FROM nope", "want": [(0,)], "negate": True, "fail": "make nope"}]}
+        self.assertEqual(state("SELECT 1;", goal), "make nope")
+
+    def test_a_slow_view_stops_the_probe(self):
+        goal = {"tests": [{"rows": "SELECT COUNT(*) FROM v", "want": [(1,)], "fail": "count v"}]}
+        forever = "CREATE VIEW v AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n;"
+        started = time.monotonic()
+        self.assertEqual(state(forever, goal), sqlcheck.STATE_PROBE_SLOW)
+        self.assertLess(time.monotonic() - started, sqlcheck.STATE_DEADLINE_SECS + 3)
 
 
 class StateErrors(unittest.TestCase):

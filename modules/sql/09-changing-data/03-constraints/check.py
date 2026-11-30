@@ -15,6 +15,10 @@ import sqlcheck  # noqa: E402
 
 INSERT = "INSERT INTO staff (staff_id, name, email, hourly_rate) VALUES "
 
+# The probe rows use ids and emails no learner would type, so a good row the learner inserted
+# (to try the table out) never clashes with them.
+GOOD = "(91, 'Probe One', 'probe.one@example.invalid', 28.5)"
+
 GOALS = {
     "q1": {
         "tests": [
@@ -24,27 +28,29 @@ GOALS = {
                 "fail": "there's no table called staff yet: CREATE TABLE staff (...)",
             },
             {
-                "accepts": INSERT + "(1, 'Ben Ito', 'ben@example.com', 28.5)",
-                "fail": "staff refused a good row (1, 'Ben Ito', 'ben@example.com', 28.5): check the column names and that each rule only refuses bad rows",
+                "accepts": INSERT + GOOD,
+                "fail": "staff refused a good row (staff_id, name, email and a rate above 0): check the column names "
+                "and that each rule only refuses bad rows",
             },
             {
-                "accepts": INSERT + "(1, 'Ben Ito', 'ben@example.com', 28.5), (2, 'Ana Costa', 'ana@example.com', 30)",
+                "accepts": INSERT + GOOD + ", (92, 'Probe Two', 'probe.two@example.invalid', 30)",
                 "fail": "staff refused two staff with different emails: UNIQUE only refuses a repeated value",
             },
             {
-                "rejects": INSERT + "(1, NULL, 'ben@example.com', 28.5)",
+                "rejects": INSERT + "(93, NULL, 'probe.three@example.invalid', 28.5)",
                 "fail": "staff took a row with no name: every staff member must have one",
             },
             {
-                "rejects": INSERT + "(1, 'Ben Ito', 'same@example.com', 28.5), (2, 'Ana Costa', 'same@example.com', 30)",
+                "rejects": INSERT
+                + "(94, 'Probe Four', 'probe.same@example.invalid', 28.5), (95, 'Probe Five', 'probe.same@example.invalid', 30)",
                 "fail": "staff took two rows with the same email: no two staff may share one",
             },
             {
-                "rejects": INSERT + "(1, 'Ben Ito', 'ben@example.com', 0)",
+                "rejects": INSERT + "(96, 'Probe Six', 'probe.six@example.invalid', 0)",
                 "fail": "staff took an hourly_rate of 0: the rate must be more than 0, so 0 itself is refused too",
             },
             {
-                "rejects": INSERT + "(1, 'Ben Ito', 'ben@example.com', -5)",
+                "rejects": INSERT + "(97, 'Probe Seven', 'probe.seven@example.invalid', -5)",
                 "fail": "staff took a negative hourly_rate: the rate must be more than 0",
             },
         ]

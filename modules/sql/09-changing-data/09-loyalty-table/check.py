@@ -10,6 +10,7 @@ Prints one {"fail": "..."} line per problem (none means the goal is met) and alw
 """
 
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -65,6 +66,10 @@ ERRORS = [
 
 INSERT = "INSERT INTO loyalty (customer_id, points, tier) VALUES "
 
+# Members with an email: the ones step 5 keeps. The points and tiers goals look only at them, so
+# they hold whether or not step 5 has been written yet.
+WITH_EMAIL = " WHERE customer_id IN (SELECT customer_id FROM customers WHERE email IS NOT NULL)"
+
 GOALS = {
     "table": {
         "errors": ERRORS,
@@ -100,6 +105,11 @@ GOALS = {
         "errors": ERRORS,
         "tests": [
             {
+                "rows": "SELECT COUNT(*) FROM loyalty WHERE customer_id IS NULL",
+                "want": [(0,)],
+                "fail": "loyalty has a member with no customer_id: walk-in orders have no customer, so leave them out of step 2 (WHERE customer_id IS NOT NULL)",
+            },
+            {
                 "rows": "SELECT COUNT(*) FROM loyalty WHERE customer_id NOT IN (SELECT customer_id FROM customers)",
                 "want": [(0,)],
                 "fail": "loyalty has a row whose customer_id isn't a customer: walk-in orders have no customer_id, so leave them out of step 2",
@@ -127,7 +137,7 @@ GOALS = {
         "errors": ERRORS,
         "tests": [
             {
-                "rows": "SELECT customer_id, points FROM loyalty",
+                "rows": "SELECT customer_id, points FROM loyalty" + WITH_EMAIL,
                 "want": [(m[0], m[1]) for m in MEMBERS],
                 "fail": "each member's points should be 10 for every dollar they've spent, a line's cost being quantity times price (only their own orders count)",
             },
@@ -154,7 +164,7 @@ GOALS = {
                 "fail": "gold starts at 900 points, so a member on exactly 900 is gold: check >= rather than >",
             },
             {
-                "rows": "SELECT customer_id, tier FROM loyalty",
+                "rows": "SELECT customer_id, tier FROM loyalty" + WITH_EMAIL,
                 "want": [(m[0], m[2]) for m in MEMBERS],
                 "fail": "check the tiers: gold for 900 points or more, silver for 500 to 899, bronze below 500 (set them after the points are awarded)",
             },
@@ -189,12 +199,38 @@ GOALS = {
             }
         ],
     },
-    "transaction": {
-        "tests": [
-            {"text": r"\bbegin\b", "fail": "start a transaction with BEGIN before step 2"},
-            {"text": r"\b(commit|end)\b", "fail": "finish the transaction with COMMIT after step 5"},
-        ],
-    },
 }
+
+DATA_CHANGE = re.compile(r"^\s*(insert|update|delete|replace)\b", re.IGNORECASE)
+BEGIN = re.compile(r"^\s*begin\b", re.IGNORECASE)
+END = re.compile(r"^\s*(commit|end)\b", re.IGNORECASE)
+
+
+def transaction_failure(text):
+    """The fail line for the stretch goal, or None: a BEGIN ... COMMIT (or END) that has at least
+    one INSERT, UPDATE or DELETE inside it."""
+    inside, changes, seen_begin = False, 0, False
+    for sql in sqlcheck.statements(text):
+        sql = sqlcheck.strip_comments(sql)
+        if BEGIN.match(sql):
+            inside, changes, seen_begin = True, 0, True
+        elif END.match(sql) and inside:
+            if changes:
+                return None
+            inside = False
+        elif inside and DATA_CHANGE.match(sql):
+            changes += 1
+    if not seen_begin:
+        return "start a transaction with BEGIN before step 2"
+    if inside:
+        return "finish the transaction with COMMIT after step 5"
+    return "the transaction should hold steps 2 to 5: put BEGIN before step 2's INSERT and COMMIT after step 5's DELETE"
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "transaction":
+    text, failure = sqlcheck.read_work("loyalty.sql")
+    if text is not None:
+        failure = sqlcheck.state_goal({"tests": []}, text, sqlcheck.read_seed("cafe.sql")) or transaction_failure(text)
+    sqlcheck.finish(failure)
 
 sqlcheck.main_state("loyalty.sql", "cafe.sql", GOALS)

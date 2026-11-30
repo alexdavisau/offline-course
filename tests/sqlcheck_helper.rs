@@ -65,3 +65,76 @@ fn text_null_reaches_the_row_advice_in_bundled_checks() {
         );
     }
 }
+
+/// Content Wave 6 review: the loyalty project's goals hold as each step is
+/// written, walk-ins loaded as NULL ids and an empty transaction fail, and
+/// the constraints lesson accepts constraints with the learner's own good
+/// row left in.
+#[test]
+fn wave6_state_checks_follow_the_learner() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let module = root.join("modules/sql");
+    let run = |lesson: &str, file: &str, text: &str, goal: &str| {
+        let work = tempfile::tempdir().unwrap();
+        std::fs::write(work.path().join(file), text).unwrap();
+        let out = Command::new("python3")
+            .args(["-I", "-B"])
+            .arg(module.join(lesson).join("check.py"))
+            .arg(goal)
+            .env("MODULE_DIR", &module)
+            .env("WORK_DIR", work.path())
+            .output()
+            .expect("python3 should run");
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let loyalty = "09-changing-data/09-loyalty-table";
+    let sol = std::fs::read_to_string(
+        module.join("solutions/09-changing-data/09-loyalty-table/loyalty.sql"),
+    )
+    .unwrap();
+    // Checked after step 4, without the stretch goal's BEGIN: steps 1 to 4 pass.
+    let before_5 = sol[..sol.find("-- Step 5").unwrap()].replace("BEGIN;", "");
+    for goal in ["table", "loaded", "points", "tiers"] {
+        assert_eq!(run(loyalty, "loyalty.sql", &before_5, goal), "", "{goal}");
+    }
+    assert!(run(loyalty, "loyalty.sql", &before_5, "removed").contains("still in loyalty"));
+    for goal in [
+        "table",
+        "loaded",
+        "points",
+        "tiers",
+        "removed",
+        "transaction",
+    ] {
+        assert_eq!(run(loyalty, "loyalty.sql", &sol, goal), "", "{goal}");
+    }
+    // A key that allows NULL lets the walk-ins in as one NULL member.
+    let null_ids = sol
+        .replace(
+            "customer_id INTEGER PRIMARY KEY",
+            "customer_id INT PRIMARY KEY",
+        )
+        .replace(
+            "FROM orders\nWHERE customer_id IS NOT NULL;",
+            "FROM orders;",
+        );
+    assert!(
+        run(loyalty, "loyalty.sql", &null_ids, "loaded").contains("walk-in"),
+        "{}",
+        run(loyalty, "loyalty.sql", &null_ids, "loaded")
+    );
+    // An empty transaction, away from the steps, isn't the stretch goal.
+    let empty = sol.replace("BEGIN;", "").replace("COMMIT;", "") + "\nBEGIN;\nCOMMIT;\n";
+    assert!(run(loyalty, "loyalty.sql", &empty, "transaction").contains("{\"fail\""));
+
+    let constraints = "09-changing-data/03-constraints";
+    let sol = std::fs::read_to_string(
+        module.join("solutions/09-changing-data/03-constraints/script.sql"),
+    )
+    .unwrap();
+    let with_row = format!(
+        "{sol}\nINSERT INTO staff (staff_id, name, email, hourly_rate) VALUES (1, 'Ben Ito', 'ben@example.com', 28.5);\n"
+    );
+    assert_eq!(run(constraints, "script.sql", &with_row, "q1"), "");
+}

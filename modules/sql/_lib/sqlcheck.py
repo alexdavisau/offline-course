@@ -581,8 +581,10 @@ def main_query(query_file, seed, q):
 #     text     a regex (any case) the learner's file, comments removed, must match
 #     shown    a regex some cell of the learner's own results (any statement) must match
 # plus fail, the line printed when it doesn't hold, and optional negate (True: the test must
-# not hold, for a text the file must not contain). A rows probe that fails to run (no such
-# table) fails the test. A variant, {"before": "<SQL>", "tests": [...], "fail": "..."}, runs the
+# not hold, for a text the file must not contain). A rows or plan probe that fails to run (no such
+# table) fails the test, negate or not. The probes get a deadline of their own, and one that runs
+# past it (a learner's view that never stops) fails the goal with STATE_PROBE_SLOW. A variant,
+# {"before": "<SQL>", "tests": [...], "fail": "..."}, runs the
 # learner's file again on the seed with before applied first (a new order, a changed price) and
 # fails with its own fail line unless its tests hold: a statement that works its result out from
 # the data moves with it, typed-in values don't. Choose a before that the reference solution
@@ -596,6 +598,14 @@ STATE_OPEN = (
 )
 STATE_SLOW = "your statements took too long — does a recursive query never stop?"
 STATE_REFUSED = "ATTACH, DETACH and VACUUM aren't used in this course: take that statement out"
+STATE_PROBE_SLOW = (
+    "checking what your statements made took too long: does a view (or a table's rule) use a "
+    "recursive query that never stops?"
+)
+
+
+class _ProbeTooSlow(Exception):
+    """A test's query on the learner's database ran past its deadline."""
 
 
 def _deny_attach(action, *_):
@@ -648,20 +658,29 @@ def _in_savepoint(db, sql):
     try:
         db.execute(sql)
         return True
-    except sqlite3.Error:
+    except sqlite3.Error as e:
+        _probe_error(e)
         return False
     finally:
         db.execute("ROLLBACK TO probe")
         db.execute("RELEASE probe")
 
 
+def _probe_error(e):
+    """A probe's error: too slow (the deadline's interrupt) is raised, anything else fails it."""
+    if isinstance(e, sqlite3.OperationalError) and "interrupted" in str(e):
+        raise _ProbeTooSlow() from e
+
+
 def state_holds(db, test, text, results):
-    """True when one test holds on the database the learner's statements left."""
+    """True when one test holds on the database the learner's statements left. A probe that
+    fails to run fails the test, negate or not; one that runs out of time raises _ProbeTooSlow."""
     if "rows" in test:
         try:
             got = [tuple(cell(v) for v in r) for r in db.execute(test["rows"]).fetchall()]
-        except sqlite3.Error:
-            ok = False
+        except sqlite3.Error as e:
+            _probe_error(e)
+            return False
         else:
             want = [tuple(cell(v) for v in r) for r in test["want"]]
             ok = same(got, want, test.get("ordered", False))
@@ -672,8 +691,9 @@ def state_holds(db, test, text, results):
     elif "plan" in test:
         try:
             detail = "\n".join(str(r[-1]) for r in db.execute("EXPLAIN QUERY PLAN " + test["plan"]))
-        except sqlite3.Error:
-            ok = False
+        except sqlite3.Error as e:
+            _probe_error(e)
+            return False
         else:
             ok = re.search(test["match"], detail, re.IGNORECASE) is not None
     elif "text" in test:
@@ -685,6 +705,13 @@ def state_holds(db, test, text, results):
     return not ok if test.get("negate") else ok
 
 
+def _probe_deadline(db):
+    """Give the tests' own queries on the learner's database a deadline of their own: a view the
+    learner made can loop forever when a test reads it."""
+    deadline = time.monotonic() + STATE_DEADLINE_SECS
+    db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
+
+
 def state_goal(goal, text, seed_sql):
     """The fail line for one goal of a main_state check, or None when it holds."""
     db, results, failure = run_script(text, seed_sql)
@@ -694,17 +721,25 @@ def state_goal(goal, text, seed_sql):
                 if failure.startswith("statement") and re.search(pattern, failure, re.IGNORECASE):
                     return f"{failure}: {nudge}"
             return failure
+        _probe_deadline(db)
         for test in goal["tests"]:
             if not state_holds(db, test, text, results):
                 return test["fail"]
+    except _ProbeTooSlow:
+        return STATE_PROBE_SLOW
     finally:
         if db is not None:
             db.close()
     for variant in goal.get("also", ()):
         db, results, failure = run_script(text, seed_sql, variant["before"])
         try:
-            if failure or not all(state_holds(db, t, text, results) for t in variant["tests"]):
+            if failure:
                 return variant["fail"]
+            _probe_deadline(db)
+            if not all(state_holds(db, t, text, results) for t in variant["tests"]):
+                return variant["fail"]
+        except _ProbeTooSlow:
+            return STATE_PROBE_SLOW
         finally:
             if db is not None:
                 db.close()
