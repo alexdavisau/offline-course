@@ -428,6 +428,13 @@ export function markSigningOut(button) {
   };
 }
 
+/** Whether a refused sign-out should draw the page again: its `button`
+ * was replaced by a redraw meanwhile, and the page at `hash` is still the
+ * profile. Anywhere else a redraw would reset what the person opened. */
+export function redrawAfterRefusedSignOut(button, hash) {
+  return !!button && !button.isConnected && String(hash || "").split("?")[0] === "#/account";
+}
+
 /** Shown, and nothing cleared, when signing out can't reach the server. */
 export const SIGN_OUT_NEEDS_SIGNAL = "Signing out needs signal.";
 

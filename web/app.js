@@ -14,7 +14,7 @@ import { certificateView } from "./views/certificate.js";
 import { settingsView } from "./views/settings.js";
 import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
-import { accountView, confirmSignOut, endSession, markSigningOut } from "./views/account.js";
+import { accountView, confirmSignOut, endSession, markSigningOut, redrawAfterRefusedSignOut } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
 import { siteNameView } from "./views/admin_site.js";
 import { profilesView } from "./views/profiles.js";
@@ -565,9 +565,9 @@ async function signOut(ev) {
     if (!ended) restore();
   }
   if (!ended) {
-    // The page was drawn again meanwhile, with its button at "Signing
-    // out…": draw it once more, as it is now.
-    if (button && !button.isConnected) route();
+    // The profile was drawn again meanwhile, with its button at "Signing
+    // out…": draw it once more, as it is now (only if it's still showing).
+    if (redrawAfterRefusedSignOut(button, location.hash)) route();
     return;
   }
   // Nothing typed is sent, or kept, once the person chose to leave (N4).

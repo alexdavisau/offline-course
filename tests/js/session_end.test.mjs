@@ -150,3 +150,17 @@ test("a profile page drawn while signing out keeps Signing out… disabled (re-r
   assert.equal(after.textContent, "Sign out");
   assert.equal(after.disabled, false);
 });
+
+test("a refused sign-out redraws only the profile page it replaced (PR #62 review)", async () => {
+  const { redrawAfterRefusedSignOut } = await import("../../web/views/account.js");
+  const detached = { isConnected: false };
+  const shown = { isConnected: true };
+  // Still on the profile page, its button replaced meanwhile: draw it again.
+  assert.equal(redrawAfterRefusedSignOut(detached, "#/account"), true);
+  assert.equal(redrawAfterRefusedSignOut(detached, "#/account?x=1"), true);
+  // The person went to a lesson meanwhile: leave it alone (a redraw resets it).
+  assert.equal(redrawAfterRefusedSignOut(detached, "#/m/shell/l/hello"), false);
+  // The same button still on screen, or none: restore() did the job.
+  assert.equal(redrawAfterRefusedSignOut(shown, "#/account"), false);
+  assert.equal(redrawAfterRefusedSignOut(null, "#/account"), false);
+});
