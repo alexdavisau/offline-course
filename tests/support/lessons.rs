@@ -42,12 +42,17 @@ struct Shared {
     _scratch: tempfile::TempDir,
 }
 
-/// The sandbox the tests share: the plan's defaults (4 slots).
+/// The sandbox the tests share: 4 slots, with a long slot wait (see below).
 pub fn shared() -> &'static Arc<Sandbox> {
     static S: OnceLock<Shared> = OnceLock::new();
     &S.get_or_init(|| {
         let scratch = tempfile::tempdir().unwrap();
-        let sandbox = Sandbox::new(dev_cfg(scratch.path())).unwrap();
+        let mut cfg = dev_cfg(scratch.path());
+        // Several tests in one binary sweep every bundled lesson through these
+        // 4 slots at once; on a loaded machine the server's 10 s default reads
+        // as "server is busy". The tests check verdicts, not queueing.
+        cfg.slot_wait = std::time::Duration::from_secs(120);
+        let sandbox = Sandbox::new(cfg).unwrap();
         Shared {
             sandbox,
             _scratch: scratch,

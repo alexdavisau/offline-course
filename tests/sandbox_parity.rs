@@ -62,8 +62,8 @@ fn parity_lessons(ms: &[Module]) -> Vec<(&Module, &Lesson)> {
         .collect()
 }
 
-/// The bundled course's shape, from `modules/*`: 167
-/// lessons the oracle covers, 116 with a `python` check (Regex chapter 1's
+/// The bundled course's shape, from `modules/*`: 213
+/// lessons the oracle covers, 162 with a `python` check (Regex chapter 1's
 /// seven pattern lessons, chapter 2's eight, chapter 3's seven and chapter
 /// 4's three, Security practitioner part 1's eight crypto lessons, part
 /// 3's two sshd_config lessons, two function lessons and three identity
@@ -103,7 +103,7 @@ fn parity_covers_every_python_and_sql_lesson() {
     );
     let python = ls.iter().filter(|(_, l)| has_python(&l.check)).count();
     let sql = ls.iter().filter(|(_, l)| has_sql_rows(&l.check)).count();
-    assert_eq!((ls.len(), python, sql), (167, 116, 51));
+    assert_eq!((ls.len(), python, sql), (213, 162, 51));
     // Every one can be done on a server with the sandbox on, so every one
     // must give the local verdict there.
     let refused: Vec<String> = ls
@@ -258,6 +258,27 @@ fn case_inputs(m: &Module, l: &Lesson, rows: &[case_mistakes::Row]) -> Vec<(Stri
         .collect()
 }
 
+/// Wrong answers that must fail both ways: (lesson key, input name, file,
+/// text in the solution, what replaces it). Content Wave 5's review: the
+/// sandbox once wrote only an error's last line, so a check looking for
+/// "Traceback" passed a crash there that it failed natively.
+const KNOWN_MISTAKES: [(&str, &str, &str, &str, &str); 2] = [
+    (
+        "exit-codes",
+        "known:int-without-try",
+        "main.py",
+        "try:\n    people = int(args[0])\nexcept ValueError:\n    sys.exit(\"people must be a whole number, 1 or more\")\n",
+        "people = int(args[0])\n",
+    ),
+    (
+        "splitbill-cli",
+        "known:no-file-not-found-catch",
+        "main.py",
+        "    try:\n        with open(args.orders, encoding=\"utf-8\", newline=\"\") as f:\n            rows = list(csv.reader(f))\n    except FileNotFoundError:\n        sys.exit(f\"splitbill: can't find {args.orders}\")\n",
+        "    with open(args.orders, encoding=\"utf-8\", newline=\"\") as f:\n        rows = list(csv.reader(f))\n",
+    ),
+];
+
 /// Every input of the run: starters, solutions, then the variants.
 fn inputs<'a>(ls: &[(&'a Module, &'a Lesson)], full: bool) -> Vec<Input<'a>> {
     let rows = case_mistakes::all();
@@ -299,6 +320,17 @@ fn inputs<'a>(ls: &[(&'a Module, &'a Lesson)], full: bool) -> Vec<Input<'a>> {
         } else if !variants.is_empty() {
             let (name, files) = variants[i % variants.len()].clone();
             add(name, files);
+        }
+        for (key, name, file, was, now) in KNOWN_MISTAKES {
+            if m.id == "python" && l.key == key {
+                let text = sol
+                    .iter()
+                    .find(|(n, _)| n == file)
+                    .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
+                    .expect("the solution has the file");
+                assert!(text.contains(was), "{key}: the solution changed");
+                add(name.into(), with_file(&sol, file, &text.replace(was, now)));
+            }
         }
     }
     out
@@ -378,6 +410,7 @@ fn sandbox_parity() {
     let mutant_count = count(&|n| n.starts_with("mutant:"));
     let case_count = count(&|n| n.starts_with("case:"));
     let missing_count = count(&|n| n.starts_with("missing:"));
+    let known_count = count(&|n| n.starts_with("known:"));
     let passed = results.iter().filter(|(n, _)| n.passed).count();
     let mut mismatches = String::new();
     let mut differences = String::new();
@@ -435,29 +468,37 @@ fn sandbox_parity() {
     fs::write(&path, &report).unwrap();
     eprintln!("{summary}report: {}", path.display());
     assert_eq!(n_mismatch, 0, "verdicts differ:\n{mismatches}");
+    // The known mistakes fail, natively and (no mismatch above) in the sandbox.
+    for (i, (native, _)) in inputs.iter().zip(&results) {
+        if i.name.starts_with("known:") {
+            assert!(!native.passed, "{} {} passed", i.lesson.key, i.name);
+        }
+    }
 
     // The inputs, derived from `modules/*` and pinned, so the oracle can't
     // quietly shrink to starters and solutions. Every lesson has a starter
-    // and a solution, every `python` lesson a missing-file input (116).
-    // Default: one variant per lesson (167). PARITY_FULL=1: every variant
-    // (818) and every distinct case mistake (156), 1380 inputs in all.
+    // and a solution, every `python` lesson a missing-file input (162).
+    // Default: one variant per lesson (213). PARITY_FULL=1: every variant
+    // (818) and every distinct case mistake (156), 1380 inputs in all. Both
+    // modes add the known mistakes.
     let lessons = ls.len();
     assert_eq!(count(&|n| n == "starter"), lessons);
     assert_eq!(count(&|n| n == "solution"), lessons);
-    assert_eq!(missing_count, 116, "missing-file inputs");
+    assert_eq!(missing_count, 162, "missing-file inputs");
+    assert_eq!(known_count, KNOWN_MISTAKES.len(), "known mistakes");
     if full {
         assert_eq!(
             (mutant_count, case_count),
             (818, 156),
             "variants, case mistakes"
         );
-        assert_eq!(inputs.len(), 1380);
+        assert_eq!(inputs.len(), 1380 + KNOWN_MISTAKES.len());
     } else {
         assert_eq!(
             (mutant_count, case_count),
             (lessons, 0),
             "variants, case mistakes"
         );
-        assert_eq!(inputs.len(), 3 * lessons + 116);
+        assert_eq!(inputs.len(), 3 * lessons + 162 + KNOWN_MISTAKES.len());
     }
 }

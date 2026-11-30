@@ -78,7 +78,7 @@ fn uses_run_script(l: &Lesson) -> bool {
 fn python_lesson_checks_in_sandbox() {
     let m = module("python");
     let lessons = python_lessons(&m);
-    assert_eq!(lessons.len(), 37, "the Python module's code lessons");
+    assert_eq!(lessons.len(), 83, "the Python module's code lessons");
     assert!(lessons.iter().any(|l| l.key == "arithmetic"));
     let problems: Vec<String> = par(&lessons, |l| {
         let mut p = Vec::new();
@@ -664,7 +664,15 @@ fn ran(stderr: &str) -> Option<usize> {
 #[test]
 fn checkkit_unit_tests_pass_in_sandbox() {
     let lib = "modules/python/_lib";
-    let o = unit_tests_in_sandbox(lib, &["checkkit.py", "test_checkkit.py"]);
+    let o = unit_tests_in_sandbox(
+        lib,
+        &[
+            "checkkit.py",
+            "test_checkkit.py",
+            "runkit.py",
+            "test_runkit.py",
+        ],
+    );
     assert_eq!(o.exit_code, Some(0), "{o:?}");
     // One test is skipped on WASI only: it needs a process of its own.
     assert!(
@@ -970,7 +978,7 @@ fn validate_sandbox_cli_names_skipped_lessons() {
             "note: vim: move-the-section skipped in the sandbox: this lesson uses a terminal on your computer",
             "note: vim: tidy-the-settings skipped in the sandbox: this lesson uses a terminal on your computer",
             "ok: vim — 61 lessons",
-            "ok: python — 56 lessons",
+            "ok: python — 114 lessons",
         ]
     );
 }

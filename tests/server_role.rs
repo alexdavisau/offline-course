@@ -1088,10 +1088,11 @@ async fn sandbox_off_keeps_code_local() {
     // and its chapter 17's three Python lessons (decode-a-token, totp and
     // breached-password-check) and two SQL lessons (access-review-query and
     // the quarterly-access-audit project), and part 4's chapter 18's Python
-    // lesson (hash-the-evidence) and script lesson (build-a-timeline), and
+    // lesson (hash-the-evidence) and script lesson (build-a-timeline), Python's
+    // Content Wave 5 chapters, and
     // SQL's Content Wave 6 chapters: Changing data's seven editor lessons,
     // Window functions' six, and Modelling and performance's three.
-    assert_eq!(seen, 184, "editor lessons");
+    assert_eq!(seen, 230, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 
