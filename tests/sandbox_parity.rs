@@ -458,6 +458,6 @@ fn sandbox_parity() {
             (lessons, 0),
             "variants, case mistakes"
         );
-        assert_eq!(inputs.len(), 3 * lessons + 104);
+        assert_eq!(inputs.len(), 3 * lessons + 116);
     }
 }
