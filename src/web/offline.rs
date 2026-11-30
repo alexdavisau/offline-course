@@ -775,7 +775,8 @@ fn record_checked(
 /// Records the phone's own verdict on `c`, whose version this server
 /// doesn't keep: the attempt, and a pass when the phone said passed. The
 /// lesson must be in `loaded` (the version this server has) and be one
-/// checked without code, and the revision recorded is `loaded`'s.
+/// checked without code, and the revision recorded is the phone's, capped
+/// at `loaded`'s.
 fn record_phone_verdict(
     state: &AppState,
     learner_id: &str,
@@ -795,7 +796,9 @@ fn record_phone_verdict(
             c.module_id, c.lesson_key
         )));
     }
-    let revision = l.revision;
+    // The revision the phone answered, but never newer than the loaded
+    // lesson's: an older one shows the question has changed since.
+    let revision = c.revision.min(l.revision);
     let g = Gate::own(learner_id);
     let lesson_id = format!("{}/{}", c.module_id, c.lesson_key);
     let detail = json!({

@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - On the profile page, a Theme or Preferences save that fails after a later save has already been kept (which carried the same change) now reads "Saved" instead of sticking at "Not saved".
 - On a phone, a lesson passed offline stays shown as done after its answer is sent, even when the rest of that sync (refreshing the course) fails.
 - When the server checks a phone's offline pass again and it doesn't pass, the phone's library shows a notice naming the course and lesson, instead of the pass quietly going away.
-- A phone's own verdict, recorded for a course version the server doesn't keep, is now refused for a lesson key the loaded course doesn't have or for a lesson that runs code, and is recorded at the server's revision of the lesson rather than the one the phone sent.
+- A phone's own verdict, recorded for a course version the server doesn't keep, is now refused for a lesson key the loaded course doesn't have or for a lesson that runs code, and is recorded at the revision the phone answered, capped at the server's, so a pass of a question that has changed since doesn't count as current.
 - The server takes a phone's offline answer for any lesson it checks without running code, not only lessons that are offline-ready under its own regex scanner, so a later, stricter scanner can't strand answers phones already made.
 - The profile page's Sign out button keeps saying "Signing out…", disabled, when the page is drawn again while signing out waits.
 - In the installed phone app, Admin and other server pages with no signal say "Needs signal. This opens as soon as you're back online." instead of the local app's "Can't reach the training app. Is it still running?".

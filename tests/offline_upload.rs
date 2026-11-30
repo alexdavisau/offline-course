@@ -587,3 +587,28 @@ async fn offline_upload_phone_verdict_checked_against_the_loaded_course() {
     let attempt = events.iter().find(|e| e.event_id == "f3").unwrap();
     assert_eq!(attempt.detail["revision"], 1);
 }
+
+/// A phone's verdict made at an older revision than the loaded lesson's
+/// keeps that older revision, so it doesn't count as a pass of the changed
+/// question (PR #62 review). A phone claiming a newer one gets the server's.
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_phone_verdict_keeps_an_older_revision() {
+    let env = Env::with_bundled();
+    let c = json!({
+        "change_id": "r1", "module_id": "fir", "module_version": "0.5.0",
+        "lesson_key": "redo", "revision": 1, "given": "red", "phone_passed": true,
+        "at": now() - 60,
+    });
+    let results = env.statuses(&env.lee, json!([c])).await;
+    assert_eq!(status_of(&results), ["recorded"], "{results:?}");
+    let pass = env.passes(&env.lee);
+    assert_eq!(pass.len(), 1);
+    assert_eq!(pass[0].lesson_id, "fir/redo");
+    assert_eq!(
+        pass[0].detail["revision"], 1,
+        "the revision the phone answered"
+    );
+    let events = env.events(&env.lee);
+    let attempt = events.iter().find(|e| e.event_id == "r1").unwrap();
+    assert_eq!(attempt.detail["revision"], 1);
+}
