@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- On a phone, a lesson passed offline stays shown as done after its answer is sent, even when the rest of that sync (refreshing the course) fails.
 - When the server checks a phone's offline pass again and it doesn't pass, the phone's library shows a notice naming the course and lesson, instead of the pass quietly going away.
 - A phone's own verdict, recorded for a course version the server doesn't keep, is now refused for a lesson key the loaded course doesn't have or for a lesson that runs code, and is recorded at the server's revision of the lesson rather than the one the phone sent.
 - The server takes a phone's offline answer for any lesson it checks without running code, not only lessons that are offline-ready under its own regex scanner, so a later, stricter scanner can't strand answers phones already made.

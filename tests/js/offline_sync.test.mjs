@@ -751,3 +751,26 @@ test("server_fail_of_a_phone_pass_adds_notice", async () => {
   await run();
   assert.equal((await store.notices()).length, 1);
 });
+
+// Phase 17 review M10: an answer the server recorded as passed stays
+// passed on the phone when the rest of the sync (the course refresh)
+// fails, rather than flickering back to not done until the next sync.
+test("settled_pass_kept_when_the_refresh_fails", async () => {
+  const m1 = course("m1");
+  const { store, api, run } = setup({
+    courses: [m1],
+    answers: (changes) => ({ results: changes.map((c) => ({ change_id: c.change_id, status: "recorded", passed: c.phone_passed })) }),
+  });
+  await run();
+  assert.equal((await store.course("m1")).lessons[0].done, false);
+  await store.saveChange(change("a")); // l1, passed on the phone and the server
+  await store.saveChange(change("b", { lesson_key: "l2", phone_passed: false }));
+  api.offlineCourses = async () => {
+    throw Object.assign(new Error("request failed (502)"), { status: 502 });
+  };
+  const r = await run();
+  assert.equal(r.ok, false);
+  assert.equal(r.waiting, 0, "both answers settled");
+  const kept = await store.course("m1");
+  assert.deepEqual(kept.lessons.map((l) => [l.key, l.done]), [["l1", true], ["l2", false]]);
+});

@@ -234,8 +234,29 @@ async function sendChanges({ api, store, now, timeouts, still }, state) {
     await store.markSettled(mine);
     await savedDeletedNotices(store, now, notices, mine.filter((r) => r.status === "saved_deleted").map((r) => sent.get(r.change_id)));
     await serverFailNotices(store, now, mine.filter((r) => r.status === "recorded" && r.passed === false && sent.get(r.change_id).phone_passed).map((r) => sent.get(r.change_id)));
+    await keepPasses(store, mine.filter((r) => r.status === "recorded" && r.passed === true).map((r) => sent.get(r.change_id)));
   }
   return true;
+}
+
+/** Marks the lessons of answers the server recorded as passed done in
+ * their stored course (M10). They're no longer waiting, so without this a
+ * sync whose course refresh then fails shows them not done until the next
+ * one; a refreshed course replaces the mark with the server's own. A
+ * failed write only leaves that flicker, so it doesn't stop the sync. */
+async function keepPasses(store, changes) {
+  const byCourse = new Map();
+  for (const c of changes) byCourse.set(c.module_id, [...(byCourse.get(c.module_id) || []), c.lesson_key]);
+  for (const [id, keys] of byCourse) {
+    const kept = await store.course(id);
+    if (!kept || !(kept.lessons || []).some((l) => keys.includes(l.key) && !l.done)) continue;
+    const lessons = kept.lessons.map((l) => (keys.includes(l.key) ? { ...l, done: true } : l));
+    try {
+      await store.putCourse({ ...kept, lessons });
+    } catch (e) {
+      console.error("A passed lesson couldn't be marked done on this phone:", e);
+    }
+  }
 }
 
 /** One notice per answer the phone passed and the server's own check
