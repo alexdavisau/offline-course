@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - Content Wave 6: three SQL chapters and five Vim chapters, each ending in a project.
-  - SQL 0.2.0: Changing data (CREATE TABLE, constraints, INSERT, INSERT ... SELECT, UPDATE, DELETE, transactions; the loyalty-table project), Window functions (ROW_NUMBER, RANK, running totals, PARTITION BY, LAG and LEAD; daily trends) and Modelling and performance (normalisation, facts and dimensions, views, indexes, query plans; the reporting layer). `sqlcheck.main_state` grades lessons that change the database: it runs the learner's statements on a fresh copy of the seed and tests what they leave behind, including the query plan.
+  - SQL 0.2.0: Changing data (CREATE TABLE, constraints, INSERT, INSERT ... SELECT, UPDATE, DELETE, transactions; the loyalty-table project), Window functions (ROW_NUMBER, RANK, running totals, PARTITION BY, LAG and LEAD; daily trends) and Modelling and performance (normalisation, facts and dimensions, views, indexes, query plans; the reporting layer). `sqlcheck.main_state` grades lessons that change the database: it runs the learner's statements on a fresh copy of the seed and tests what they leave behind, including the query plan. A probe that errors fails its test, and the probes have their own time limit. Authoring notes are in `docs/AUTHORING.md`.
   - Vim 0.3.0: Copy, paste and Visual mode; Search and substitute; Repeat and macros; Jumps, buffers and windows; Formatting and Ex power.
 
 ### Changed
