@@ -27,17 +27,20 @@ const offlineReady = (bundle) => (bundle.lessons || []).filter((l) => l.spec != 
  * with a phone window (`phone_ready`, the lessons open on a phone now),
  * either "Start on your computer" or how many lessons are ready on this
  * phone. `bundle` is the installed app's stored copy of the course, if
- * any: its lessons are the ones ready with no signal. `me` (/api/me):
- * the phone rules are the server role's only (phoneRules). Null elsewhere.
+ * any: its lessons are the ones ready with no signal, and with none
+ * stored (a browser tab, or the app before its first sync) no count shows.
+ * `me` (/api/me): the phone rules are the server role's only (phoneRules).
+ * Null elsewhere.
  */
 export function phoneLines(m, bundle = null, me = null) {
   if (!phoneRules(me) || typeof m.phone_ready !== "number") return null;
   if (m.phone_ready === 0 && m.total > 0) {
     return { tag: h("span", { class: "tag phone-tag-calm" }, "Start on your computer"), lines: [h("p", { class: "where phone-calm" }, icon("laptop"), "The first lesson needs your computer. Once it's done there, the next lessons open here.")] };
   }
-  const ready = bundle ? offlineReady(bundle) : m.phone_ready;
+  if (!bundle) return null;
+  const ready = offlineReady(bundle);
   const lines = [h("p", { class: "where phone-ready" }, icon("phone"), `${lessonsWord(ready)} ready on this phone`)];
-  if (bundle && m.phone_ready > ready) lines.push(h("p", { class: "where phone-calm" }, icon("cloud"), "The rest work here with signal"));
+  if (m.phone_ready > ready) lines.push(h("p", { class: "where phone-calm" }, icon("cloud"), "The rest work here with signal"));
   return { tag: null, lines };
 }
 

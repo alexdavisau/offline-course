@@ -1,0 +1,6 @@
+// settings
+let width = 640;
+let height = 480;
+let title = "Snaps";
+let dark = true;
+let zoom = 2;

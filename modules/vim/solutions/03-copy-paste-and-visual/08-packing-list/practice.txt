@@ -1,0 +1,12 @@
+# packing list
+## clothes
+- socks
+- socks
+- jumper
+## toiletries
+- toothbrush
+- toothpaste
+- sunscreen
+## documents
+- passport
+- tickets

@@ -36,6 +36,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 MODULE = os.path.join(ROOT, "modules", "shell")
 HERE = os.path.join(ROOT, "tests", "fixtures_shell_variants")
 
+# 2026-11-03 00:00:00 UTC: every starter file's time when the commands run.
+FIXED_TIME = 1793664000
+
 C3 = "03-reading-and-redirecting"
 C4 = "04-pipes-and-filters"
 C5 = "05-finding-things"
@@ -1749,9 +1752,15 @@ def build(lesson, name, base, commands, expect):
             os.chmod(dst, 0o664 if base == "starter664" else 0o644)
         if base == "solution":
             overlay_solution(lesson, work)
+        # Fixed file times and time zone, so output that shows them (such as
+        # diff -u's header) is the same on every run.
+        for dirpath, _, files in os.walk(work):
+            for f in files:
+                os.utime(os.path.join(dirpath, f), (FIXED_TIME, FIXED_TIME))
         before = snapshot(work)
         modes_before = file_modes(work)
-        subprocess.run(["sh", "-c", commands], cwd=work, capture_output=True, timeout=60)
+        env = dict(os.environ, TZ="UTC")
+        subprocess.run(["sh", "-c", commands], cwd=work, env=env, capture_output=True, timeout=60)
         after = snapshot(work)
         out = os.path.join(HERE, lesson, name)
         shutil.rmtree(out, ignore_errors=True)

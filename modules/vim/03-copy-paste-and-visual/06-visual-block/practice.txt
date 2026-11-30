@@ -1,0 +1,5 @@
+[x] milk
+[ ] bread
+[x] eggs
+[ ] tea
+[x] oats

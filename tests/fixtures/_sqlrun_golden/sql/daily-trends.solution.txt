@@ -1,0 +1,98 @@
+-- Trends for the monthly pack:
+-- three questions, one query each.
+-- Write each query under its
+-- question; end it with ;
+-- Keep the three "-- Question"
+-- lines: the check uses them.
+
+-- Question 1: day-on-day change.
+-- day, takings and change (today's
+-- takings minus the day before's).
+WITH daily AS (
+  SELECT date(o.ordered_at) AS day,
+    SUM(o.quantity * i.price) AS takings
+  FROM orders AS o
+  JOIN items AS i ON o.item_id = i.item_id
+  GROUP BY date(o.ordered_at)
+)
+SELECT day, takings,
+  takings - LAG(takings) OVER (ORDER BY day) AS change
+FROM daily;
+   day      takings  change
+----------  -------  ------
+2026-03-02     99.5  NULL
+2026-03-03     94.0    -5.5
+2026-03-04     70.0   -24.0
+2026-03-05     65.0    -5.0
+2026-03-06     93.5    28.5
+2026-03-07    109.0    15.5
+2026-03-08     85.0   -24.0
+2026-03-09    127.5    42.5
+2026-03-10    101.5   -26.0
+2026-03-11     92.0    -9.5
+2026-03-12     74.0   -18.0
+2026-03-13     99.0    25.0
+2026-03-14     73.0   -26.0
+2026-03-15    101.0    28.0
+
+-- Question 2: the best seller in
+-- each category.
+-- category, name and units of the
+-- item with the most units sold.
+WITH item_units AS (
+  SELECT i.category, i.name, SUM(o.quantity) AS units
+  FROM orders AS o
+  JOIN items AS i ON o.item_id = i.item_id
+  GROUP BY i.item_id
+),
+ranked AS (
+  SELECT category, name, units,
+    RANK() OVER (PARTITION BY category ORDER BY units DESC) AS place
+  FROM item_units
+)
+SELECT category, name, units
+FROM ranked
+WHERE place = 1;
+ category           name         units
+-----------  ------------------  -----
+coffee       Flat white             34
+cold drinks  Fresh orange juice      7
+food         Nan's banana bread     15
+tea          Chai latte             15
+
+-- Question 3: the top two spenders
+-- in each suburb.
+-- suburb, name, spend and place
+-- (1 or 2).
+WITH spend AS (
+  SELECT c.suburb, c.name, SUM(o.quantity * i.price) AS spend
+  FROM orders AS o
+  JOIN customers AS c ON o.customer_id = c.customer_id
+  JOIN items AS i ON o.item_id = i.item_id
+  WHERE c.suburb IS NOT NULL
+  GROUP BY c.customer_id
+),
+ranked AS (
+  SELECT suburb, name, spend,
+    RANK() OVER (PARTITION BY suburb ORDER BY spend DESC) AS place
+  FROM spend
+)
+SELECT suburb, name, spend, place
+FROM ranked
+WHERE place <= 2;
+   suburb          name        spend  place
+------------  ---------------  -----  -----
+Camperdown    Hana Sato         46.0      1
+Camperdown    Lucas Rossi       22.0      2
+Enmore        Aisha Rahman      98.5      1
+Enmore        Zara Ali          38.5      2
+Erskineville  Mateo Garcia      59.5      1
+Erskineville  Noah Williams     15.0      2
+Glebe         Sam Lee           54.5      1
+Glebe         Oliver Nguyen     46.0      2
+Marrickville  Ethan Brown       97.5      1
+Marrickville  Sam Lee           82.0      2
+Newtown       Isla Chen        107.5      1
+Newtown       Mia Thompson      52.5      2
+Stanmore      Hamish Campbell   90.0      1
+Stanmore      Priya Natarajan   84.0      2

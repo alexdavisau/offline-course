@@ -1,0 +1,10 @@
+kai: 34 years
+lena: 29 years
+max: 41 years
+nell: 8 years
+ori: 63 years
+pip: 12 years
+quinn: 55 years
+rosa: 17 years
+sol: 70 years
+tam: 26 years

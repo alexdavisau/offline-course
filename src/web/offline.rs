@@ -30,8 +30,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::api::{
-    attempt_detail, blocking, choice_items, event_time, has_sandbox, internal, module_view,
-    new_event, pass_detail, phone_window_of, render, viewer,
+    attempt_detail, blocking, choice_items, event_time, internal, module_view, new_event,
+    pass_detail, phone_window_of, render, viewer,
 };
 use super::prefs::game_off;
 use super::{error, resolve_learner, ApiError, ApiJson, AppState};
@@ -43,8 +43,11 @@ use crate::game;
 use crate::image::{lesson_image, valid_asset_name, ImageKind};
 use crate::module::{is_identifier, learner_sections, parse_version, Lesson, Module};
 use crate::offline::saved::{SaveOutcome, SavedAnswer};
-use crate::offline::{offline_solution, offline_spec, phone_tier, PhoneTier};
-use crate::progress::{done_keys, event_owner, events_in, insert_event, Event, EventKind, Learner};
+use crate::offline::tier::checks_without_code;
+use crate::offline::{offline_solution, offline_spec};
+use crate::progress::{
+    done_keys, event_detail, event_owner, events_in, insert_event, Event, EventKind, Learner,
+};
 use crate::validate::run_in_with;
 use crate::work_store::DraftContent;
 
@@ -470,7 +473,24 @@ async fn answers(
                     }
                 },
             };
-            results.push(status.json(id.as_deref(), game));
+            let mut result = status.json(id.as_deref(), game);
+            if let (Status::Duplicate, Some(id)) = (&status, id.as_deref()) {
+                // A resend after a lost reply: the outcome stored the first
+                // time, so the phone still keeps a pass or shows a server
+                // fail (M8, M10).
+                let detail = state.store.write(|conn| event_detail(conn, id, &who.id));
+                match detail {
+                    Ok(Some(d)) if d["passed"].is_boolean() => {
+                        result["passed"] = d["passed"].clone()
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        failed = Some(e);
+                        break;
+                    }
+                }
+            }
+            results.push(result);
         }
         // Before any failure is answered: those rows are kept.
         after_saving(&state, &who.id, saved);
@@ -621,8 +641,9 @@ fn take(
             Status::Refused(UNKNOWN_VERSION.into())
         }
         // Claude's call (design section 3.6): the course is here but not
-        // that version, so the phone's own verdict is recorded for it.
-        None => record_phone_verdict(state, learner_id, c, when)?,
+        // that version, so the phone's own verdict is recorded for it,
+        // checked against the version loaded (M4).
+        None => record_phone_verdict(state, learner_id, loaded, c, when)?,
     };
     // A change recorded before is never refused afterwards.
     Ok(match status {
@@ -665,7 +686,7 @@ fn phone_time(state: &AppState, at: i64) -> i64 {
 /// as the check route does, and records the attempt and any pass for
 /// `learner_id` at `when`, under `change_id` and `<change_id>:passed`,
 /// both in one transaction; then saves what was given as the check route
-/// saves a draft. Only a lesson the phone checks offline is taken.
+/// saves a draft. Only a lesson checked without running code is taken.
 fn record_checked(
     state: &AppState,
     learner_id: &str,
@@ -675,7 +696,10 @@ fn record_checked(
     given: &Given,
     when: i64,
 ) -> anyhow::Result<Status> {
-    if phone_tier(l, has_sandbox(state)) != PhoneTier::Offline {
+    // Any lesson checked without running code, not only today's offline
+    // tier: a later, narrower regex scanner mustn't strand answers made
+    // under an earlier one.
+    if !checks_without_code(l) {
         return Ok(Status::Refused(format!(
             "{} {} lesson {} isn't one a phone checks offline",
             m.id, m.version, l.key
@@ -768,20 +792,39 @@ fn record_checked(
 }
 
 /// Records the phone's own verdict on `c`, whose version this server
-/// doesn't keep: the attempt, and a pass when the phone said passed.
+/// doesn't keep: the attempt, and a pass when the phone said passed. The
+/// lesson must be in `loaded` (the version this server has) and be one
+/// checked without code, and the revision recorded is the phone's, capped
+/// at `loaded`'s.
 fn record_phone_verdict(
     state: &AppState,
     learner_id: &str,
+    loaded: &Module,
     c: &Change,
     when: i64,
 ) -> anyhow::Result<Status> {
+    let Some(l) = loaded.lesson(&c.lesson_key) else {
+        return Ok(Status::Refused(format!(
+            "{} has no lesson {}",
+            c.module_id, c.lesson_key
+        )));
+    };
+    if !checks_without_code(l) {
+        return Ok(Status::Refused(format!(
+            "{} lesson {} isn't one a phone checks offline",
+            c.module_id, c.lesson_key
+        )));
+    }
+    // The revision the phone answered, but never newer than the loaded
+    // lesson's: an older one shows the question has changed since.
+    let revision = c.revision.min(l.revision);
     let g = Gate::own(learner_id);
     let lesson_id = format!("{}/{}", c.module_id, c.lesson_key);
     let detail = json!({
         "passed": c.phone_passed,
         "blank": c.given.blank(),
         "fault": false,
-        "revision": c.revision,
+        "revision": revision,
         "failures": [],
         "offline": true,
         "phone_verdict": true,
@@ -805,7 +848,7 @@ fn record_phone_verdict(
             &c.module_version,
             lesson_id,
             EventKind::Passed,
-            json!({"revision": c.revision}),
+            json!({"revision": revision}),
         );
         p.event_id = format!("{}:passed", c.change_id);
         p.at = when;

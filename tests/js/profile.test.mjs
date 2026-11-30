@@ -217,6 +217,35 @@ test("not_saved_clears_when_a_later_save_keeps_it", async () => {
   assert.equal(status(pc), "Saved");
 });
 
+// Admin header follow-up M11: the later save comes back first and is
+// kept, then the earlier one fails. The kept save carried the earlier
+// change, so nothing is unsaved: the card says Saved, not Not saved.
+test("reverse_order_failure_after_a_kept_save_reads_saved", async () => {
+  const puts = stubPrefs();
+  const saver = prefsSaver({}, () => {});
+  const tc = themeCard({ theme: apiTheme(["studio", "brand"]), saver });
+  const pc = prefsCard(saver, undefined, null, null);
+  const status = (card) => all(card, (n) => n.attrs.role === "status").at(-1).textContent;
+  const brand = find(tc, (n) => n.tag === "input" && n.attrs.value === "brand");
+  brand.checked = true;
+  brand.fire("change");
+  const motion = find(pc, (n) => n.attrs.id === "pref-motion");
+  motion.checked = true;
+  motion.fire("change");
+  // The later save (Preferences, carrying the theme too) answers first.
+  puts[1].ok();
+  await settle();
+  // Then the theme's own save fails.
+  puts[0].fail();
+  await settle();
+  delete globalThis.fetch;
+  assert.equal(puts[1].body.theme, "brand");
+  assert.equal(saver.current().theme, "brand");
+  assert.equal(brand.checked, true);
+  assert.equal(status(tc), "Saved");
+  assert.equal(status(pc), "Saved");
+});
+
 test("not_saved_stays_when_a_later_save_lacks_the_change", async () => {
   const puts = stubPrefs();
   const saver = prefsSaver({}, () => {});

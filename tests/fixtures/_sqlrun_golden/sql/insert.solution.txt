@@ -1,0 +1,4 @@
+item_id    name      category    price
+-------  ---------  -----------  -----
+     20  Iced tea   cold drinks    5.5
+     21  Lamington  food           4.5

@@ -80,7 +80,9 @@ pub struct Env {
     pub gus: User,
 }
 
-/// A bundled course (`--modules`): `fir` 1.0.0, one answer lesson.
+/// A bundled course (`--modules`): `fir` 1.0.0: `redo`, an answer lesson at
+/// revision 2, then `say`, an answer lesson, then a `tool` lesson (not one a
+/// phone checks).
 fn fir(modules: &Path) {
     let ch = modules.join("fir/01-ch/01-say");
     std::fs::create_dir_all(&ch).unwrap();
@@ -94,6 +96,24 @@ fn fir(modules: &Path) {
         ch.join("lesson.md"),
         "+++\nkey = \"say\"\nwork_area = \"answer\"\nproject = true\n\n[check]\ntype = \"answer\"\nexpected = \"red\"\n+++\n\
          # Say\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nChecked.\n",
+    )
+    .unwrap();
+    // At revision 2: its question changed since a phone may have seen it.
+    let redo = modules.join("fir/01-ch/00-redo");
+    std::fs::create_dir_all(&redo).unwrap();
+    std::fs::write(
+        redo.join("lesson.md"),
+        "+++\nkey = \"redo\"\nrevision = 2\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\nexpected = \"blue\"\n+++\n\
+         # Redo\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nChecked.\n",
+    )
+    .unwrap();
+    let ver = modules.join("fir/01-ch/02-ver");
+    std::fs::create_dir_all(&ver).unwrap();
+    std::fs::write(
+        ver.join("lesson.md"),
+        "+++\nkey = \"ver\"\nwork_area = \"answer\"\n\n[check]\ntype = \"tool\"\nname = \"Python\"\n\
+         command = [\"python3\", \"--version\"]\nversion = \"(\\\\d+\\\\.\\\\d+)\"\nmin_version = \"3.8\"\n+++\n\
+         # Ver\n\n## Concept\n\nC.\n\n## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nChecked.\n",
     )
     .unwrap();
 }

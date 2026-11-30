@@ -693,10 +693,11 @@ fn sqlcheck_unit_tests_pass_in_sandbox() {
     let o = unit_tests_in_sandbox(lib, &["sqlcheck.py", "test_sqlcheck.py"]);
     assert_eq!(o.exit_code, Some(0), "{o:?}");
     // MainQuery runs sqlcheck in a subprocess, which WASI doesn't have, so
-    // its 3 tests skip there. The lessons' own checks run main_query in the
-    // sandbox end to end.
+    // its 3 tests skip there, as does StateCheck's main_state test. The
+    // lessons' own checks run main_query and main_state in the sandbox end
+    // to end.
     assert!(
-        o.stderr.trim_end().ends_with("OK (skipped=3)"),
+        o.stderr.trim_end().ends_with("OK (skipped=4)"),
         "{}",
         o.stderr
     );
@@ -971,7 +972,12 @@ fn validate_sandbox_cli_names_skipped_lessons() {
         [
             "note: vim: tidy-the-file skipped in the sandbox: this lesson uses a terminal on your computer",
             "note: vim: tidy-the-config skipped in the sandbox: this lesson uses a terminal on your computer",
-            "ok: vim — 24 lessons",
+            "note: vim: packing-list skipped in the sandbox: this lesson uses a terminal on your computer",
+            "note: vim: rename-the-variable skipped in the sandbox: this lesson uses a terminal on your computer",
+            "note: vim: csv-to-sql skipped in the sandbox: this lesson uses a terminal on your computer",
+            "note: vim: move-the-section skipped in the sandbox: this lesson uses a terminal on your computer",
+            "note: vim: tidy-the-settings skipped in the sandbox: this lesson uses a terminal on your computer",
+            "ok: vim — 61 lessons",
             "ok: python — 114 lessons",
         ]
     );

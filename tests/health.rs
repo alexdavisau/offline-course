@@ -134,6 +134,8 @@ async fn healthz_reports_sandbox() {
     let (status, v) = healthz(&app).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{v}");
     assert_eq!(v["reason"], "sandbox: self-test failed", "{v}");
+    // The marker, so a second `trainer local` on this port knows it's us.
+    assert_eq!(v["app"], "trainer", "{v}");
 
     sandbox.refresh_health().await.unwrap();
     let (status, v) = healthz(&app).await;

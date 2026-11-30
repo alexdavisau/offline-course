@@ -190,6 +190,12 @@ test("resend_after_lost_response", async () => {
   assert.equal(r500.ok, false);
   assert.deepEqual(err.api.log, ["answers"]);
   assert.equal(r500.waiting, 1);
+  // It was reached, so it says the server failed, with the error (M9).
+  assert.deepEqual(r500.problems, ["The server couldn't take your answers (error 500). They're kept on this phone and go next time."]);
+  assert.match(first.problems[0], /^Couldn't reach the server/, "no answer at all still reads as unreachable");
+  const listing = setup({});
+  listing.api.offlineCourses = async () => { throw apiError(503); };
+  assert.deepEqual((await listing.run()).problems, ["The server couldn't send your courses (error 503). Try again later."]);
 
   lose = false;
   const second = await run();
@@ -720,4 +726,75 @@ test("idle_waits_for_runs_in_flight_and_queued", async () => {
   gates.shift()();
   await waiting;
   assert.deepEqual(order, ["start", "end", "start", "end"]);
+});
+
+// Phase 17 review M8: the server checks a phone's pass again; when it
+// disagrees, the phone says so instead of the pass quietly vanishing.
+test("server_fail_of_a_phone_pass_adds_notice", async () => {
+  const m1 = course("m1", { title: "Shell basics" });
+  const { store, run } = setup({
+    courses: [m1],
+    answers: (changes) => ({ results: changes.map((c) => ({ change_id: c.change_id, status: "recorded", passed: c.change_id !== "b" })) }),
+  });
+  await run(); // the course is on the phone first
+  await store.saveChange(change("a")); // passed on both
+  await store.saveChange(change("b", { lesson_key: "l2" })); // the server disagrees
+  await store.saveChange(change("c", { phone_passed: false })); // a wrong answer, wrong on both
+  const r = await run();
+  assert.equal(r.waiting, 0);
+  const notices = await store.notices();
+  assert.deepEqual(notices.map((n) => n.text), [
+    "Shell basics, Lesson l2: the server checked your answer again and it didn't pass. Open the lesson to try again.",
+  ]);
+  // Sent again (a lost reply, a duplicate): still one notice.
+  await store.saveChange(change("b", { lesson_key: "l2" }));
+  await run();
+  assert.equal((await store.notices()).length, 1);
+});
+
+// Phase 17 review M10: an answer the server recorded as passed stays
+// passed on the phone when the rest of the sync (the course refresh)
+// fails, rather than flickering back to not done until the next sync.
+test("settled_pass_kept_when_the_refresh_fails", async () => {
+  const m1 = course("m1");
+  const { store, api, run } = setup({
+    courses: [m1],
+    answers: (changes) => ({ results: changes.map((c) => ({ change_id: c.change_id, status: "recorded", passed: c.phone_passed })) }),
+  });
+  await run();
+  assert.equal((await store.course("m1")).lessons[0].done, false);
+  await store.saveChange(change("a")); // l1, passed on the phone and the server
+  await store.saveChange(change("b", { lesson_key: "l2", phone_passed: false }));
+  api.offlineCourses = async () => {
+    throw Object.assign(new Error("request failed (502)"), { status: 502 });
+  };
+  const r = await run();
+  assert.equal(r.ok, false);
+  assert.equal(r.waiting, 0, "both answers settled");
+  const kept = await store.course("m1");
+  assert.deepEqual(kept.lessons.map((l) => [l.key, l.done]), [["l1", true], ["l2", false]]);
+});
+
+// PR #62 review: the first reply was lost, so the resend comes back
+// "duplicate" carrying the outcome stored the first time. It still shows
+// the server's fail (M8) and keeps the pass when the refresh fails (M10).
+test("duplicate_reply_with_its_outcome_still_notices_and_keeps", async () => {
+  const m1 = course("m1", { title: "Shell basics" });
+  const { store, api, run } = setup({
+    courses: [m1],
+    answers: (changes) => ({ results: changes.map((c) => ({ change_id: c.change_id, status: "duplicate", passed: c.change_id === "a" })) }),
+  });
+  await run();
+  await store.saveChange(change("a")); // l1: passed on both
+  await store.saveChange(change("b", { lesson_key: "l2" })); // l2: the server failed it
+  api.offlineCourses = async () => {
+    throw Object.assign(new Error("request failed (502)"), { status: 502 });
+  };
+  const r = await run();
+  assert.equal(r.waiting, 0);
+  assert.deepEqual((await store.notices()).map((n) => n.text), [
+    "Shell basics, Lesson l2: the server checked your answer again and it didn't pass. Open the lesson to try again.",
+  ]);
+  const kept = await store.course("m1");
+  assert.deepEqual(kept.lessons.map((l) => [l.key, l.done]), [["l1", true], ["l2", false]]);
 });

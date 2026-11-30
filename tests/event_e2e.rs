@@ -1856,6 +1856,27 @@ async fn case_fixtures_untouched() {
         "modules/python/_lib/runkit.py",
         "modules/python/_lib/test_runkit.py",
     ];
+    // Content Wave 6: new SQL and Vim chapters and their solutions, which are
+    // new folders (their own content). The edited helper files are in R4;
+    // the chapters already there stay pinned.
+    const CW6_NEW: [&str; 16] = [
+        "modules/sql/09-changing-data/",
+        "modules/sql/10-window-functions/",
+        "modules/sql/11-modelling-and-performance/",
+        "modules/sql/solutions/09-changing-data/",
+        "modules/sql/solutions/10-window-functions/",
+        "modules/sql/solutions/11-modelling-and-performance/",
+        "modules/vim/03-copy-paste-and-visual/",
+        "modules/vim/solutions/03-copy-paste-and-visual/",
+        "modules/vim/04-search-and-substitute/",
+        "modules/vim/solutions/04-search-and-substitute/",
+        "modules/vim/05-repeat-and-macros/",
+        "modules/vim/solutions/05-repeat-and-macros/",
+        "modules/vim/06-jumps-buffers-and-windows/",
+        "modules/vim/solutions/06-jumps-buffers-and-windows/",
+        "modules/vim/07-formatting-and-ex-power/",
+        "modules/vim/solutions/07-formatting-and-ex-power/",
+    ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1898,10 +1919,11 @@ async fn case_fixtures_untouched() {
             .filter(|l| !P19_PUBLIC.contains(l))
             .filter(|l| !P16_SHELL_NEW.iter().any(|p| l.starts_with(p)))
             .filter(|l| !WAVE5_PYTHON_NEW.iter().any(|p| l.starts_with(p)))
+            .filter(|l| !CW6_NEW.iter().any(|p| l.starts_with(p)))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1, Phase 16 shell, Go public prep 2 and Content Wave 5: {changed:?}"
+            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1, Phase 16 shell, Go public prep 2, Content Wave 5 and Content Wave 6: {changed:?}"
         );
     }
 }

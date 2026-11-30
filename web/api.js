@@ -1,6 +1,7 @@
 // Fetch wrappers for the local JSON API. Every error body is {"error": "..."}.
 
 import { saveTimeoutMs, TIMED_OUT } from "./views/drafts.js";
+import { isStandalone } from "./offline/install.js";
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -11,6 +12,16 @@ export class ApiError extends Error {
 
 /** What a request that never reached the server fails with (status 0). */
 export const UNREACHABLE = "Can't reach the training app. Is it still running?";
+
+/** The same in the installed phone app, where no answer means no signal,
+ * for opening a page (a GET)... */
+export const NEEDS_SIGNAL = "Needs signal. This opens as soon as you're back online.";
+/** ...and for anything else: a save, a draft, a Check. */
+export const NEEDS_SIGNAL_RETRY = "Needs signal. Try again when you're back online.";
+
+/** UNREACHABLE, or in the installed phone app NEEDS_SIGNAL for a `method`
+ * GET and NEEDS_SIGNAL_RETRY for any other. */
+export const unreachableText = (method = "GET") => (!isStandalone() ? UNREACHABLE : method === "GET" ? NEEDS_SIGNAL : NEEDS_SIGNAL_RETRY);
 
 // Called on a 401 from any endpoint but sign-in and /api/me (the server
 // role sets it to show the sign-in page).
@@ -55,7 +66,7 @@ async function send(method, path, body, raw, rawType, init) {
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError(0, UNREACHABLE);
+    throw new ApiError(0, unreachableText(method));
   }
   let data = null;
   try {

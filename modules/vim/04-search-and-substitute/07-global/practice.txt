@@ -1,0 +1,7 @@
+# shopping
+milk
+# from the market
+apples
+pears
+#  ask Sam
+bread

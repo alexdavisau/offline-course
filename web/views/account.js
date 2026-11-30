@@ -60,9 +60,11 @@ const PREF_DEFAULTS = { game: null, editor_font_px: null, reduced_motion: null, 
  * kept. `save(change)` merges into the latest copy (changes still in
  * flight included) and sends the whole object. On success the newest
  * answer becomes the copy, then `onSaved` and every `onChange` listener get
- * it; an older answer arriving late doesn't undo a newer change. On failure
- * the keys of that change go back to what they were (unless a later change
- * has set them since, or a later save has already been kept), and it rejects.
+ * it; an older answer arriving late doesn't undo a newer change. A failure
+ * after a later save has already been kept resolves with the copy (that
+ * save carried this change). Any other failure puts the keys of that change
+ * back to what they were (unless a later change has set them since), and
+ * rejects.
  * Returns `{current(), save(change), onChange(fn)}`.
  */
 export function prefsSaver(prefs, onSaved = () => {}) {
@@ -79,11 +81,13 @@ export function prefsSaver(prefs, onSaved = () => {}) {
     try {
       answer = await api.savePrefs(copy);
     } catch (e) {
-      if (kept < n) {
-        const back = {};
-        for (const k of Object.keys(change)) if (Object.is(copy[k], mine[k])) back[k] = before[k];
-        copy = { ...copy, ...back };
-      }
+      // A later save the server already kept sent the whole copy, this
+      // change included (or a newer value for its keys): nothing is lost,
+      // so this save reads as saved (M11).
+      if (kept > n) return copy;
+      const back = {};
+      for (const k of Object.keys(change)) if (Object.is(copy[k], mine[k])) back[k] = before[k];
+      copy = { ...copy, ...back };
       throw e;
     }
     if (n === sent) copy = answer;
@@ -424,6 +428,13 @@ export function markSigningOut(button) {
   };
 }
 
+/** Whether a refused sign-out should draw the page again: its `button`
+ * was replaced by a redraw meanwhile, and the page at `hash` is still the
+ * profile. Anywhere else a redraw would reset what the person opened. */
+export function redrawAfterRefusedSignOut(button, hash) {
+  return !!button && !button.isConnected && String(hash || "").split("?")[0] === "#/account";
+}
+
 /** Shown, and nothing cleared, when signing out can't reach the server. */
 export const SIGN_OUT_NEEDS_SIGNAL = "Signing out needs signal.";
 
@@ -590,8 +601,9 @@ const ROLE_NAMES = { learner: "Learner", admin: "Admin", facilitator: "Facilitat
  * picker and the certificate count, `game` the avatar picker; `theme` is
  * /api/theme for the Theme card. In order: Details, Theme, Preferences,
  * Certificates, Storage (the installed app only), Devices, Pair a device,
- * Sign out. */
-export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null, phone = null }) {
+ * Sign out. `signingOut`: a sign-out is under way, so the page drawn
+ * meanwhile keeps its button at SIGNING_OUT, disabled. */
+export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null, phone = null, signingOut = false }) {
   // The installed app: what this phone keeps (`phone` is {store, ctx}).
   const storage = phone ? storageCard({ store: phone.store, userId: me.id, ctx: phone.ctx }) : null;
   if (storage) storage.show();
@@ -625,7 +637,14 @@ export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, gam
       { class: "account-card" },
       h("h2", {}, "Sign out"),
       h("p", { class: "meta" }, "Ends this session on this device only."),
-      h("p", {}, h("button", { type: "button", class: "outline", onclick: onSignOut }, icon("sign-out"), "Sign out")),
+      h("p", {}, signOutButton(onSignOut, signingOut)),
     ),
   );
+}
+
+/** The Sign out button, already at SIGNING_OUT while one is under way. */
+function signOutButton(onSignOut, signingOut) {
+  const button = h("button", { type: "button", class: "outline", "data-sign-out": true, onclick: onSignOut }, icon("sign-out"), "Sign out");
+  if (signingOut) markSigningOut(button);
+  return button;
 }

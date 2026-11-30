@@ -504,3 +504,144 @@ async fn offline_upload_bad_shape_refused_alone() {
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+/// An answer made on a phone for a lesson the server checks without running
+/// code is taken even when the lesson isn't offline-tier to this server: a
+/// narrower regex scanner in a later version mustn't strand answers phones
+/// made under an earlier one (Phase 17 review M3). Here the pattern is
+/// outside the phone's subset today.
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_takes_a_code_free_lesson_outside_the_phone_tier() {
+    let env = Env::new();
+    let letters = "+++\nkey = \"letters\"\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\n\
+         match = \"regex\"\nexpected = \"\\\\p{L}+\"\n+++\n# Letters\n\n## Concept\n\nC.\n\n\
+         ## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nLetters only.\n";
+    let files = zips::with(
+        larch("1.0.0", "blue"),
+        "01-start/03-letters/lesson.md",
+        letters,
+    );
+    let files = zips::with(files, "solutions/01-start/03-letters/answer.txt", "abc\n");
+    env.import(&files).await;
+    let results = env
+        .statuses(
+            &env.lee,
+            json!([
+                change("c1", "1.0.0", "letters", json!("abc"), true, now() - 60),
+                change("c2", "1.0.0", "letters", json!("a1"), false, now() - 50),
+            ]),
+        )
+        .await;
+    assert_eq!(status_of(&results), ["recorded", "recorded"], "{results:?}");
+    assert_eq!(results[0]["passed"], true);
+    assert_eq!(results[1]["passed"], false);
+    let pass = env.passes(&env.lee);
+    assert_eq!(pass.len(), 1);
+    assert_eq!(pass[0].lesson_id, "larch/letters");
+}
+
+/// A phone's verdict for a version this server doesn't keep is checked
+/// against the course it does load (Phase 17 review M4): the lesson must
+/// exist there and be one a phone checks, and the revision recorded is the
+/// server's, not the phone's.
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_phone_verdict_checked_against_the_loaded_course() {
+    let env = Env::with_bundled();
+    let c = |id: &str, key: &str, revision: u32| {
+        json!({
+            "change_id": id, "module_id": "fir", "module_version": "0.5.0",
+            "lesson_key": key, "revision": revision, "given": "red", "phone_passed": true,
+            "at": now() - 60,
+        })
+    };
+    let results = env
+        .statuses(
+            &env.lee,
+            json!([c("f1", "nope", 1), c("f2", "ver", 1), c("f3", "say", 9)]),
+        )
+        .await;
+    assert_eq!(
+        status_of(&results),
+        ["refused", "refused", "recorded"],
+        "{results:?}"
+    );
+    assert!(
+        results[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("no lesson nope"),
+        "{results:?}"
+    );
+    assert!(
+        results[1]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("isn't one a phone checks offline"),
+        "{results:?}"
+    );
+    let pass = env.passes(&env.lee);
+    assert_eq!(pass.len(), 1);
+    assert_eq!(pass[0].lesson_id, "fir/say");
+    assert_eq!(pass[0].detail["revision"], 1, "the server's revision");
+    let events = env.events(&env.lee);
+    let attempt = events.iter().find(|e| e.event_id == "f3").unwrap();
+    assert_eq!(attempt.detail["revision"], 1);
+}
+
+/// A phone's verdict made at an older revision than the loaded lesson's
+/// keeps that older revision, so it doesn't count as a pass of the changed
+/// question (PR #62 review). A phone claiming a newer one gets the server's.
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_phone_verdict_keeps_an_older_revision() {
+    let env = Env::with_bundled();
+    let c = json!({
+        "change_id": "r1", "module_id": "fir", "module_version": "0.5.0",
+        "lesson_key": "redo", "revision": 1, "given": "red", "phone_passed": true,
+        "at": now() - 60,
+    });
+    let results = env.statuses(&env.lee, json!([c])).await;
+    assert_eq!(status_of(&results), ["recorded"], "{results:?}");
+    let pass = env.passes(&env.lee);
+    assert_eq!(pass.len(), 1);
+    assert_eq!(pass[0].lesson_id, "fir/redo");
+    assert_eq!(
+        pass[0].detail["revision"], 1,
+        "the revision the phone answered"
+    );
+    let events = env.events(&env.lee);
+    let attempt = events.iter().find(|e| e.event_id == "r1").unwrap();
+    assert_eq!(attempt.detail["revision"], 1);
+}
+
+/// A resend after a lost reply gets "duplicate" with the outcome stored
+/// the first time, so the phone can still keep a pass or show a server
+/// fail (M8, M10; PR #62 review).
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_duplicate_carries_the_stored_outcome() {
+    let env = Env::with_bundled();
+    let c = |id: &str, version: &str, key: &str, given: &str, phone_passed: bool| {
+        json!({
+            "change_id": id, "module_id": "fir", "module_version": version,
+            "lesson_key": key, "revision": 2, "given": given,
+            "phone_passed": phone_passed, "at": now() - 60,
+        })
+    };
+    let sent = json!([
+        // Checked here: the phone passed it, the server fails it.
+        c("d1", "1.0.0", "say", "blue", true),
+        // Checked here and passed.
+        c("d2", "1.0.0", "say", "red", true),
+        // The phone's own verdict, its version gone.
+        c("d3", "0.5.0", "redo", "blue", true),
+    ]);
+    let first = env.statuses(&env.lee, sent.clone()).await;
+    assert_eq!(status_of(&first), ["recorded"; 3], "{first:?}");
+    let again = env.statuses(&env.lee, sent).await;
+    assert_eq!(status_of(&again), ["duplicate"; 3], "{again:?}");
+    let passed: Vec<_> = again.iter().map(|r| r["passed"].clone()).collect();
+    assert_eq!(
+        passed,
+        [json!(false), json!(true), json!(true)],
+        "{again:?}"
+    );
+}

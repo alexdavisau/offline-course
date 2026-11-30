@@ -20,7 +20,22 @@ function setup() {
   return { page, r };
 }
 
-test("clicks are summed per step and rolled up per lesson and course", async () => {
+// Steps of a fixed length, so the float sums below are the same on every run.
+function fakeClock(stepMs) {
+  const real = performance.now;
+  let t = 0, i = 0, inStep = false;
+  performance.now = () => {
+    if (inStep) t += stepMs[i++];
+    inStep = !inStep;
+    return t;
+  };
+  return () => { performance.now = real; };
+}
+
+test("clicks are summed per step and rolled up per lesson and course", async (t) => {
+  // 1.3 + 2.6 is 3.9000000000000004 in floats: the roll-up rounds, so the
+  // comparison has to as well.
+  t.after(fakeClock([1.3, 0, 2.6, 1]));
   const { r } = setup();
   await r.begin("open", { course: "greet", lesson: "hello" }); r.click(); r.click(); await r.end();
   await r.begin("check", { course: "greet", lesson: "hello" }); r.click(); await r.end();
@@ -40,7 +55,9 @@ test("clicks are summed per step and rolled up per lesson and course", async () 
   ]);
   const courses = r.courses();
   assert.deepEqual(courses.map((c) => [c.course, c.clicks, c.lessons]), [["greet", 6, 2], ["other", 1, 1]]);
-  assert.equal(courses[0].ms, lessons[0].ms + lessons[1].ms);
+  assert.deepEqual(lessons.map((l) => l.ms), [1.3, 2.6, 1]);
+  assert.equal(courses[0].ms, Math.round((lessons[0].ms + lessons[1].ms) * 10) / 10);
+  assert.equal(courses[0].ms, 3.9);
 });
 
 test("a problem raised inside a step marks that step not ok, and is tagged with it", async () => {

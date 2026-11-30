@@ -99,7 +99,7 @@ fn sql_rows_lessons_in_sandbox() {
     require_sqlite("sql_rows_lessons_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, |l| has_sql_rows(&l.check));
-    assert_eq!(lessons.len(), 47, "the sql_rows lessons");
+    assert_eq!(lessons.len(), 51, "the sql_rows lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);
@@ -134,7 +134,7 @@ fn sqlcheck_lessons_in_sandbox() {
     require_sqlite("sqlcheck_lessons_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, uses_sqlcheck);
-    assert_eq!(lessons.len(), 17, "the sqlcheck lessons");
+    assert_eq!(lessons.len(), 29, "the sqlcheck lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);
@@ -437,15 +437,35 @@ fn snapshot_run(id: &str, input: &str) -> Option<ProcessOutput> {
 }
 
 /// The SQL Run lessons written after the migration, so absent from the
-/// snapshot: Security practitioner part 3's chapters 14 and 17. Their Run
-/// must succeed, and is compared with the `sqlite3` CLI's output in their
-/// golden file instead, the same output the snapshot holds for the others.
-const AFTER_SNAPSHOT: [&str; 5] = [
+/// snapshot: Security practitioner part 3's chapters 14 and 17, and SQL's
+/// chapters from Content Wave 6 (Changing data onwards). Their Run must
+/// succeed, and is compared with the `sqlite3` CLI's output in their golden
+/// file instead, the same output the snapshot holds for the others.
+const AFTER_SNAPSHOT: [&str; 21] = [
     "security-practitioner-3/asset-inventory",
     "security-practitioner-3/triage-findings",
     "security-practitioner-3/remediation-queue",
     "security-practitioner-3/access-review-query",
     "security-practitioner-3/quarterly-access-audit",
+    // SQL: Changing data.
+    "sql/create-table",
+    "sql/constraints",
+    "sql/insert",
+    "sql/insert-select",
+    "sql/update",
+    "sql/delete",
+    "sql/loyalty-table",
+    // SQL: Window functions.
+    "sql/row-number",
+    "sql/rank",
+    "sql/running-total",
+    "sql/partition-by",
+    "sql/lag-and-lead",
+    "sql/daily-trends",
+    // SQL: Modelling and performance.
+    "sql/views",
+    "sql/create-index",
+    "sql/reporting-layer",
 ];
 
 /// The `sqlite3` CLI's output for a lesson in `AFTER_SNAPSHOT`, from
@@ -462,7 +482,7 @@ fn sql_run_in_sandbox() {
     require_sqlite("sql_run_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, has_sql_run);
-    assert_eq!(lessons.len(), 73, "the SQL Run lessons");
+    assert_eq!(lessons.len(), 89, "the SQL Run lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);

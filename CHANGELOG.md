@@ -10,10 +10,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Python 0.3.0 (Content Wave 5): eight new chapters, 58 lessons, each ending in a project. Collections (dicts, tuples, sets, sorting by a key, comprehensions); Text (slicing, split and join, format specs, encodings); Files (paths, `with`, writing, the csv module, pathlib); Errors and command-line programs (tracebacks, try/except, raise, `sys.argv`, exit codes, argparse, the main guard); Modules and the standard library (imports, your own module, datetime with a chosen fixed offset, json, Counter); Testing (assert, unittest, edge cases, tests first, and a project whose tests must catch seeded bugs); Classes (`__init__`, methods, `__str__`, dataclasses); and Python for data (profiling a CSV export: blanks, distinct values, repeats and ranges). Every lesson works on a phone: checks are Python checks, with no `[run] cmd` or `file_equals`.
 - `modules/python/_lib/runkit.py`: check helpers only the Python module needs (running the learner's file with command-line arguments and keeping its exit code, calling a function that may raise, and swapping in another version of one function), kept beside `checkkit.py`, which stays byte-identical across modules. In the sandbox it writes a real traceback for an uncaught exception, as CPython does, so a check that tells a crash from a deliberate exit gives the same verdict there.
+- Content Wave 6: three SQL chapters and five Vim chapters, each ending in a project.
+  - SQL 0.2.0: Changing data (CREATE TABLE, constraints, INSERT, INSERT ... SELECT, UPDATE, DELETE, transactions; the loyalty-table project), Window functions (ROW_NUMBER, RANK, running totals, PARTITION BY, LAG and LEAD; daily trends) and Modelling and performance (normalisation, facts and dimensions, views, indexes, query plans; the reporting layer). `sqlcheck.main_state` grades lessons that change the database: it runs the learner's statements on a fresh copy of the seed and tests what they leave behind, including the query plan. A probe that errors fails its test, and the probes have their own time limit. Authoring notes are in `docs/AUTHORING.md`.
+  - Vim 0.3.0: Copy, paste and Visual mode; Search and substitute; Repeat and macros; Jumps, buffers and windows; Formatting and Ex power.
 
 ### Changed
 
 - The GitHub repository is now `alexdavisau/trainersaurus` (it was `offline-course`). Old links redirect. The README, contributing and security guides and the issue forms point at the new name.
+
+### Fixed
+
+- On the profile page, a Theme or Preferences save that fails after a later save has already been kept (which carried the same change) now reads "Saved" instead of sticking at "Not saved".
+- On a phone, a lesson passed offline stays shown as done after its answer is sent, even when the rest of that sync (refreshing the course) fails, and also when the answer is sent again after a lost reply.
+- When the server checks a phone's offline pass again and it doesn't pass, the phone's library shows a notice naming the course and lesson, instead of the pass quietly going away. A resent answer's "duplicate" reply now carries the outcome recorded the first time (`passed`), so this works after a lost reply too.
+- A phone's own verdict, recorded for a course version the server doesn't keep, is now refused for a lesson key the loaded course doesn't have or for a lesson that runs code, and is recorded at the revision the phone answered, capped at the server's, so a pass of a question that has changed since doesn't count as current.
+- The server takes a phone's offline answer for any lesson it checks without running code, not only lessons that are offline-ready under its own regex scanner, so a later, stricter scanner can't strand answers phones already made.
+- The profile page's Sign out button keeps saying "Signing out…", disabled, when the page is drawn again while signing out waits.
+- In the installed phone app, a request with no signal no longer says the local app's "Can't reach the training app. Is it still running?". Opening Admin or another server page says "Needs signal. This opens as soon as you're back online."; a save, draft or Check says "Needs signal. Try again when you're back online."
+- Sync my courses on a phone says "The server couldn't take your answers (error N)" (or "couldn't send your courses") when the server answers with an error, instead of "Couldn't reach the server", which now means only that no answer came.
+- Opening the local app while a copy of it is already running but unhealthy (its health check fails, for example a data folder it can no longer write) now says so, with the reason, instead of "another program is using this port". `/healthz`'s 503 answer carries `"app": "trainer"` for this.
+- On a phone, a course card says "N lessons ready on this phone" only for lessons the installed app has stored. A phone-width browser tab, or the app before its first sync, no longer shows a count with nothing saved.
 
 ## [0.17.1] - 2026-11-30
 
