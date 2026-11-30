@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - The GitHub repository is now `alexdavisau/trainersaurus` (it was `offline-course`). Old links redirect. The README, contributing and security guides and the issue forms point at the new name.
 
+### Fixed
+
+- On a phone, a course card says "N lessons ready on this phone" only for lessons the installed app has stored. A phone-width browser tab, or the app before its first sync, no longer shows a count with nothing saved.
+
 ## [0.17.1] - 2026-11-30
 
 ### Changed
