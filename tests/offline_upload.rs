@@ -539,3 +539,51 @@ async fn offline_upload_takes_a_code_free_lesson_outside_the_phone_tier() {
     assert_eq!(pass.len(), 1);
     assert_eq!(pass[0].lesson_id, "larch/letters");
 }
+
+/// A phone's verdict for a version this server doesn't keep is checked
+/// against the course it does load (Phase 17 review M4): the lesson must
+/// exist there and be one a phone checks, and the revision recorded is the
+/// server's, not the phone's.
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_phone_verdict_checked_against_the_loaded_course() {
+    let env = Env::with_bundled();
+    let c = |id: &str, key: &str, revision: u32| {
+        json!({
+            "change_id": id, "module_id": "fir", "module_version": "0.5.0",
+            "lesson_key": key, "revision": revision, "given": "red", "phone_passed": true,
+            "at": now() - 60,
+        })
+    };
+    let results = env
+        .statuses(
+            &env.lee,
+            json!([c("f1", "nope", 1), c("f2", "ver", 1), c("f3", "say", 9)]),
+        )
+        .await;
+    assert_eq!(
+        status_of(&results),
+        ["refused", "refused", "recorded"],
+        "{results:?}"
+    );
+    assert!(
+        results[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("no lesson nope"),
+        "{results:?}"
+    );
+    assert!(
+        results[1]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("isn't one a phone checks offline"),
+        "{results:?}"
+    );
+    let pass = env.passes(&env.lee);
+    assert_eq!(pass.len(), 1);
+    assert_eq!(pass[0].lesson_id, "fir/say");
+    assert_eq!(pass[0].detail["revision"], 1, "the server's revision");
+    let events = env.events(&env.lee);
+    let attempt = events.iter().find(|e| e.event_id == "f3").unwrap();
+    assert_eq!(attempt.detail["revision"], 1);
+}

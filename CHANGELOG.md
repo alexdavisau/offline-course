@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A phone's own verdict, recorded for a course version the server doesn't keep, is now refused for a lesson key the loaded course doesn't have or for a lesson that runs code, and is recorded at the server's revision of the lesson rather than the one the phone sent.
 - The server takes a phone's offline answer for any lesson it checks without running code, not only lessons that are offline-ready under its own regex scanner, so a later, stricter scanner can't strand answers phones already made.
 - The profile page's Sign out button keeps saying "Signing out…", disabled, when the page is drawn again while signing out waits.
 - In the installed phone app, Admin and other server pages with no signal say "Needs signal. This opens as soon as you're back online." instead of the local app's "Can't reach the training app. Is it still running?".

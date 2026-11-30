@@ -622,8 +622,9 @@ fn take(
             Status::Refused(UNKNOWN_VERSION.into())
         }
         // Claude's call (design section 3.6): the course is here but not
-        // that version, so the phone's own verdict is recorded for it.
-        None => record_phone_verdict(state, learner_id, c, when)?,
+        // that version, so the phone's own verdict is recorded for it,
+        // checked against the version loaded (M4).
+        None => record_phone_verdict(state, learner_id, loaded, c, when)?,
     };
     // A change recorded before is never refused afterwards.
     Ok(match status {
@@ -772,20 +773,36 @@ fn record_checked(
 }
 
 /// Records the phone's own verdict on `c`, whose version this server
-/// doesn't keep: the attempt, and a pass when the phone said passed.
+/// doesn't keep: the attempt, and a pass when the phone said passed. The
+/// lesson must be in `loaded` (the version this server has) and be one
+/// checked without code, and the revision recorded is `loaded`'s.
 fn record_phone_verdict(
     state: &AppState,
     learner_id: &str,
+    loaded: &Module,
     c: &Change,
     when: i64,
 ) -> anyhow::Result<Status> {
+    let Some(l) = loaded.lesson(&c.lesson_key) else {
+        return Ok(Status::Refused(format!(
+            "{} has no lesson {}",
+            c.module_id, c.lesson_key
+        )));
+    };
+    if !checks_without_code(l) {
+        return Ok(Status::Refused(format!(
+            "{} lesson {} isn't one a phone checks offline",
+            c.module_id, c.lesson_key
+        )));
+    }
+    let revision = l.revision;
     let g = Gate::own(learner_id);
     let lesson_id = format!("{}/{}", c.module_id, c.lesson_key);
     let detail = json!({
         "passed": c.phone_passed,
         "blank": c.given.blank(),
         "fault": false,
-        "revision": c.revision,
+        "revision": revision,
         "failures": [],
         "offline": true,
         "phone_verdict": true,
@@ -809,7 +826,7 @@ fn record_phone_verdict(
             &c.module_version,
             lesson_id,
             EventKind::Passed,
-            json!({"revision": c.revision}),
+            json!({"revision": revision}),
         );
         p.event_id = format!("{}:passed", c.change_id);
         p.at = when;
