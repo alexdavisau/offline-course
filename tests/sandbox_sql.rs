@@ -134,7 +134,7 @@ fn sqlcheck_lessons_in_sandbox() {
     require_sqlite("sqlcheck_lessons_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, uses_sqlcheck);
-    assert_eq!(lessons.len(), 26, "the sqlcheck lessons");
+    assert_eq!(lessons.len(), 29, "the sqlcheck lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);
@@ -441,7 +441,7 @@ fn snapshot_run(id: &str, input: &str) -> Option<ProcessOutput> {
 /// chapters from Content Wave 6 (Changing data onwards). Their Run must
 /// succeed, and is compared with the `sqlite3` CLI's output in their golden
 /// file instead, the same output the snapshot holds for the others.
-const AFTER_SNAPSHOT: [&str; 18] = [
+const AFTER_SNAPSHOT: [&str; 21] = [
     "security-practitioner-3/asset-inventory",
     "security-practitioner-3/triage-findings",
     "security-practitioner-3/remediation-queue",
@@ -462,6 +462,10 @@ const AFTER_SNAPSHOT: [&str; 18] = [
     "sql/partition-by",
     "sql/lag-and-lead",
     "sql/daily-trends",
+    // SQL: Modelling and performance.
+    "sql/views",
+    "sql/create-index",
+    "sql/reporting-layer",
 ];
 
 /// The `sqlite3` CLI's output for a lesson in `AFTER_SNAPSHOT`, from
@@ -478,7 +482,7 @@ fn sql_run_in_sandbox() {
     require_sqlite("sql_run_in_sandbox");
     let ms = modules();
     let lessons = lessons_where(&ms, has_sql_run);
-    assert_eq!(lessons.len(), 86, "the SQL Run lessons");
+    assert_eq!(lessons.len(), 89, "the SQL Run lessons");
     let problems: Vec<String> = par(&lessons, |(m, l)| {
         let mut p = Vec::new();
         let id = m.lesson_id(l);

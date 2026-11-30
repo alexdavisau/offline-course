@@ -1089,9 +1089,9 @@ async fn sandbox_off_keeps_code_local() {
     // breached-password-check) and two SQL lessons (access-review-query and
     // the quarterly-access-audit project), and part 4's chapter 18's Python
     // lesson (hash-the-evidence) and script lesson (build-a-timeline), and
-    // SQL's Content Wave 6 chapters: Changing data's seven editor lessons and
-    // Window functions' six.
-    assert_eq!(seen, 181, "editor lessons");
+    // SQL's Content Wave 6 chapters: Changing data's seven editor lessons,
+    // Window functions' six, and Modelling and performance's three.
+    assert_eq!(seen, 184, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 

@@ -1833,6 +1833,17 @@ async fn case_fixtures_untouched() {
         "modules/shell/solutions/07-shell-scripts/",
         "modules/shell/solutions/08-text-power-tools/",
     ];
+    // Content Wave 6: new SQL and Vim chapters and their solutions, which are
+    // new folders (their own content). The edited helper files are in R4;
+    // the chapters already there stay pinned.
+    const CW6_NEW: [&str; 6] = [
+        "modules/sql/09-changing-data/",
+        "modules/sql/10-window-functions/",
+        "modules/sql/11-modelling-and-performance/",
+        "modules/sql/solutions/09-changing-data/",
+        "modules/sql/solutions/10-window-functions/",
+        "modules/sql/solutions/11-modelling-and-performance/",
+    ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1874,10 +1885,11 @@ async fn case_fixtures_untouched() {
             .filter(|l| !P16_SHELL.contains(l))
             .filter(|l| !P19_PUBLIC.contains(l))
             .filter(|l| !P16_SHELL_NEW.iter().any(|p| l.starts_with(p)))
+            .filter(|l| !CW6_NEW.iter().any(|p| l.starts_with(p)))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1, Phase 16 shell and Go public prep 2: {changed:?}"
+            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1, Phase 16 shell, Go public prep 2 and Content Wave 6: {changed:?}"
         );
     }
 }
