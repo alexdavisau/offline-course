@@ -1,6 +1,6 @@
 id = "sql"
-version = "0.1.1"
+version = "0.2.0"
 title = "SQL"
 kind = "tech"
-summary = "Ask a database questions with SQL, using a small café's orders, menu, customers and addresses."
+summary = "Ask a database questions with SQL, then change what it holds, using a small café's orders, menu, customers and addresses."
 glyph = "sq"

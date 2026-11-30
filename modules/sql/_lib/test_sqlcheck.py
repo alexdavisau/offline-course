@@ -642,3 +642,132 @@ class TypedCellsFix1(unittest.TestCase):
         self.assertNotEqual(sqlcheck.cell("'NULL'"), sqlcheck.cell("NULL"))
         self.assertTrue(whole("SELECT 'x''01''';", dict(COUNT, rows=[(b"\x01",)])))
         self.assertIsNone(whole("SELECT 'x''01''';", dict(COUNT, rows=[("x'01'",)])))
+
+
+STATE_SEED = "CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, price REAL);INSERT INTO t VALUES (1,'bun',2.5),(2,'pie',4.0);"
+STATE_GOAL = {
+    "tests": [
+        {"rows": "SELECT name, price FROM t WHERE id = 1", "want": [("bun", 2.5)], "fail": "leave the bun alone"},
+        {"rows": "SELECT name, price FROM t WHERE id = 2", "want": [("pie", 5)], "fail": "the pie goes up by 1"},
+    ],
+    "also": [
+        {
+            "before": "UPDATE t SET price = 10 WHERE id = 2",
+            "tests": [{"rows": "SELECT price FROM t WHERE id = 2", "want": [(11,)], "fail": ""}],
+            "fail": "work the price out from the old one",
+        }
+    ],
+}
+
+
+def state(sql, goal=STATE_GOAL, seed=STATE_SEED):
+    return sqlcheck.state_goal(goal, sql, seed)
+
+
+class StateCheck(unittest.TestCase):
+    def test_right_statements_pass(self):
+        for sql in (
+            "UPDATE t SET price = price + 1 WHERE id = 2;",
+            "update t set price = price + 1 where name = 'pie'",
+            "BEGIN; UPDATE t SET price = price + 1 WHERE id = 2; COMMIT;",
+            "UPDATE t SET price = price + 1 WHERE id = 2; SELECT * FROM t;",
+            "-- raise it\nUPDATE t SET price = price + 1 WHERE id = 2;;",
+        ):
+            self.assertIsNone(state(sql), sql)
+
+    def test_tests_run_in_order(self):
+        self.assertEqual(state("UPDATE t SET price = price + 1;"), "leave the bun alone")
+        self.assertEqual(state("UPDATE t SET price = price + 2 WHERE id = 2;"), "the pie goes up by 1")
+
+    def test_typed_in_value_fails_the_variant(self):
+        self.assertEqual(state("UPDATE t SET price = 5 WHERE id = 2;"), "work the price out from the old one")
+
+    def test_empty_file(self):
+        for sql in ("", "-- nothing\n", "/* none */"):
+            self.assertEqual(state(sql), sqlcheck.STATE_NO_SCRIPT)
+
+    def test_statement_errors_are_numbered(self):
+        self.assertEqual(state("SELECT 1; UPDATE nope SET x = 1;"), "statement 2 failed: no such table: nope")
+        self.assertEqual(
+            state("INSERT INTO t VALUES (1, 'x', 1);"),
+            "statement 1 failed: UNIQUE constraint failed: t.id",
+        )
+
+    def test_open_transaction_fails(self):
+        self.assertEqual(state("BEGIN; UPDATE t SET price = price + 1 WHERE id = 2;"), sqlcheck.STATE_OPEN)
+
+    def test_rolled_back_change_is_gone(self):
+        self.assertEqual(state("BEGIN; UPDATE t SET price = price + 1 WHERE id = 2; ROLLBACK;"), "the pie goes up by 1")
+
+    def test_attach_and_vacuum_are_refused(self):
+        for sql in ("ATTACH ':memory:' AS x;", "VACUUM INTO 'copy.db';", "SELECT 1; detach x;"):
+            self.assertIn(sqlcheck.STATE_REFUSED, state(sql), sql)
+
+    def test_slow_statements_stop(self):
+        old = sqlcheck.STATE_DEADLINE_SECS
+        sqlcheck.STATE_DEADLINE_SECS = 0.2
+        try:
+            sql = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT COUNT(*) FROM n;"
+            self.assertEqual(state(sql), sqlcheck.STATE_SLOW)
+        finally:
+            sqlcheck.STATE_DEADLINE_SECS = old
+
+    def test_rejects_accepts_and_savepoints(self):
+        seed = "CREATE TABLE s(a INTEGER);"
+        goal = {
+            "tests": [
+                {"rejects": "INSERT INTO s VALUES (NULL)", "fail": "a must not be empty"},
+                {"accepts": "INSERT INTO s VALUES (1)", "fail": "a good row must go in"},
+                {"rows": "SELECT COUNT(*) FROM s", "want": [(0,)], "fail": "probes leave nothing behind"},
+            ]
+        }
+        self.assertEqual(state("SELECT 1;", goal, seed), "a must not be empty")
+        self.assertIsNone(state("CREATE TABLE u(x); DROP TABLE s; CREATE TABLE s(a INTEGER NOT NULL);", goal, seed))
+        self.assertEqual(
+            state("DROP TABLE s; CREATE TABLE s(a INTEGER NOT NULL CHECK (a > 5));", goal, seed), "a good row must go in"
+        )
+
+    def test_plan_text_shown_and_negate(self):
+        seed = "CREATE TABLE s(a INTEGER, b TEXT);"
+        goal = {
+            "tests": [
+                {"text": r"\bindex\b", "fail": "make an index"},
+                {"text": r"\bdrop\b", "negate": True, "fail": "keep the table"},
+                {"plan": "SELECT b FROM s WHERE a = 1", "match": r"using (covering )?index", "fail": "the plan should use it"},
+                {"shown": r"\bsearch\b", "fail": "show the plan"},
+            ]
+        }
+        self.assertEqual(state("SELECT 1;", goal, seed), "make an index")
+        self.assertEqual(state("CREATE INDEX i ON s(b); DROP TABLE s;", goal, seed), "keep the table")
+        self.assertEqual(state("CREATE INDEX i ON s(b);", goal, seed), "the plan should use it")
+        self.assertEqual(state("CREATE INDEX i ON s(a);", goal, seed), "show the plan")
+        self.assertIsNone(
+            state("CREATE INDEX i ON s(a); EXPLAIN QUERY PLAN SELECT b FROM s WHERE a = 1;", goal, seed)
+        )
+
+    def test_main_state_goals(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "_data"))
+            with open(os.path.join(d, "_data", "seed.sql"), "w") as f:
+                f.write(STATE_SEED)
+            with open(os.path.join(d, "s.sql"), "w") as f:
+                f.write("UPDATE t SET price = price + 1 WHERE id = 2;")
+            script = (
+                "import sys; sys.path.insert(0, %r); import sqlcheck; "
+                "sqlcheck.main_state('s.sql', 'seed.sql', {'q1': %r})" % (os.path.dirname(os.path.abspath(__file__)), STATE_GOAL)
+            )
+            env = dict(os.environ, MODULE_DIR=d, WORK_DIR=d)
+            for arg, want in (("q1", ""), ("q9", json.dumps({"fail": "unknown goal 'q9'"}) + "\n")):
+                out = subprocess.run([sys.executable, "-I", "-c", script, arg], env=env, capture_output=True, text=True)
+                self.assertEqual(out.stdout, want, out.stderr)
+                self.assertEqual(out.returncode, 0)
+
+
+class StateErrors(unittest.TestCase):
+    def test_error_nudge_is_added(self):
+        goal = dict(STATE_GOAL, errors=[(r"UNIQUE constraint", "that id is taken")])
+        self.assertEqual(
+            state("INSERT INTO t VALUES (1, 'x', 1);", goal),
+            "statement 1 failed: UNIQUE constraint failed: t.id: that id is taken",
+        )
+        self.assertEqual(state("UPDATE nope SET x = 1;", goal), "statement 1 failed: no such table: nope")

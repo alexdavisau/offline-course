@@ -54,6 +54,9 @@ place of "Question N". With `labels`, the query returns rows of (label, number) 
 q1:<label> (that label's row, once, with its number) and q1:shape (two columns, each label once,
 nothing else). Neither prints the figure.
 
+A file of statements that change the database (CREATE, INSERT, UPDATE, DELETE, views, indexes)
+is graded by the database it leaves with main_state: see the comment above it.
+
 Cells are compared as text, the way sql_rows does it: NULL (None) is "NULL", 16.0 matches 16,
 and text that is plainly a decimal ("15.0", from printf) matches the number. Text digits ("20")
 match the number 20 too. The text 'NULL' is not a NULL: it is "'NULL'" and shows as ('NULL'),
@@ -75,6 +78,7 @@ import os
 import re
 import sqlite3
 import sys
+import time
 
 sys.dont_write_bytecode = True
 
@@ -551,4 +555,168 @@ def main_query(query_file, seed, q):
     text, failure = read_work(query_file)
     if text is not None:
         failure = label_goal(q, which, text, read_seed(seed)) if which else check_whole(q, text, read_seed(seed))
+    finish(failure)
+
+
+# ---------------------------------------------------------------------------
+# Statements that change the database: main_state.
+#
+# A lesson about CREATE, INSERT, UPDATE, DELETE, views or indexes can't be graded by the rows of
+# one SELECT: what matters is the database the learner's statements leave behind. main_state runs
+# the learner's whole file, statement by statement, on a fresh copy of the seed (as Run does), then
+# runs the author's tests against the database it left:
+#
+#     sqlcheck.main_state("script.sql", "cafe.sql", GOALS)
+#
+# GOALS is {goal name: goal}, and the check's argument names the goal ("q1", or a project's
+# "table", "points", ...). A goal is {"tests": [test, ...], "also": [variant, ...]}, with an
+# optional "errors": [(regex, nudge)]: when one of the learner's statements fails with an error
+# matching the regex, the nudge is added to the "statement N failed: ..." line. The tests
+# run in order and the first that fails gives the fail line, so put the test for a typical
+# mistake before the broader one it would also trip. Each test is a dict with one of:
+#     rows     a SELECT run on the final database, with want (the rows) and optional ordered
+#     rejects  a statement that must fail (a constraint at work), run inside a savepoint
+#     accepts  a statement that must work, run inside a savepoint
+#     plan     a query whose EXPLAIN QUERY PLAN detail must match the regex in match
+#     text     a regex (any case) the learner's file, comments removed, must match
+#     shown    a regex some cell of the learner's own results (any statement) must match
+# plus fail, the line printed when it doesn't hold, and optional negate (True: the test must
+# not hold, for a text the file must not contain). A rows probe that fails to run (no such
+# table) fails the test. A variant, {"before": "<SQL>", "tests": [...], "fail": "..."}, runs the
+# learner's file again on the seed with before applied first (a new order, a changed price) and
+# fails with its own fail line unless its tests hold: a statement that works its result out from
+# the data moves with it, typed-in values don't. Choose a before that the reference solution
+# survives, and word fail lines so they never print an expected value.
+
+STATE_DEADLINE_SECS = 5
+STATE_NO_SCRIPT = "write your statements first"
+STATE_OPEN = (
+    "a transaction is still open at the end of the file: finish it with COMMIT to keep the "
+    "changes, or ROLLBACK to undo them"
+)
+STATE_SLOW = "your statements took too long — does a recursive query never stop?"
+STATE_REFUSED = "ATTACH, DETACH and VACUUM aren't used in this course: take that statement out"
+
+
+def _deny_attach(action, *_):
+    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
+def run_script(text, seed_sql, before=None):
+    """Run the learner's statements one by one, in autocommit mode as Run does, on a fresh copy of
+    the seed (with before applied first, when given). Returns (db, results, failure): results is
+    [(column names, rows)] for each statement that returned rows; failure is a fail line or None."""
+    found = statements(text) if has_sql(text) else []
+    if not found:
+        return None, [], STATE_NO_SCRIPT
+    db = sqlite3.connect(":memory:", isolation_level=None)
+    db.executescript(seed_sql)
+    if before:
+        db.executescript(before)
+    if hasattr(db, "setlimit"):
+        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
+    db.set_authorizer(_deny_attach)
+    deadline = time.monotonic() + STATE_DEADLINE_SECS
+    db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
+    results = []
+    for i, sql in enumerate(found, 1):
+        if re.search(r"\b(attach|detach|vacuum)\b", strip_comments(sql), re.IGNORECASE):
+            return db, results, f"statement {i}: {STATE_REFUSED}"
+        try:
+            cur = db.execute(sql)
+            if cur.description is not None:
+                names = [d[0] for d in cur.description]
+                results.append((names, cur.fetchall()))
+        except sqlite3.OperationalError as e:
+            if "interrupted" in str(e):
+                return db, results, STATE_SLOW
+            return db, results, f"statement {i} failed: {error_message(e, sql)}"
+        except sqlite3.Error as e:
+            return db, results, f"statement {i} failed: {error_message(e, sql)}"
+    db.set_progress_handler(None, 0)
+    db.set_authorizer(None)
+    if db.in_transaction:
+        return db, results, STATE_OPEN
+    return db, results, None
+
+
+def _in_savepoint(db, sql):
+    """True when sql runs without an error. Its changes are undone either way."""
+    db.execute("SAVEPOINT probe")
+    try:
+        db.execute(sql)
+        return True
+    except sqlite3.Error:
+        return False
+    finally:
+        db.execute("ROLLBACK TO probe")
+        db.execute("RELEASE probe")
+
+
+def state_holds(db, test, text, results):
+    """True when one test holds on the database the learner's statements left."""
+    if "rows" in test:
+        try:
+            got = [tuple(cell(v) for v in r) for r in db.execute(test["rows"]).fetchall()]
+        except sqlite3.Error:
+            ok = False
+        else:
+            want = [tuple(cell(v) for v in r) for r in test["want"]]
+            ok = same(got, want, test.get("ordered", False))
+    elif "rejects" in test:
+        ok = not _in_savepoint(db, test["rejects"])
+    elif "accepts" in test:
+        ok = _in_savepoint(db, test["accepts"])
+    elif "plan" in test:
+        try:
+            detail = "\n".join(str(r[-1]) for r in db.execute("EXPLAIN QUERY PLAN " + test["plan"]))
+        except sqlite3.Error:
+            ok = False
+        else:
+            ok = re.search(test["match"], detail, re.IGNORECASE) is not None
+    elif "text" in test:
+        ok = text_matches(test["text"], strip_comments(text))
+    elif "shown" in test:
+        ok = any(re.search(test["shown"], str(c), re.IGNORECASE) for _, rows in results for r in rows for c in r)
+    else:
+        raise ValueError(f"a state test needs rows, rejects, accepts, plan, text or shown: {test}")
+    return not ok if test.get("negate") else ok
+
+
+def state_goal(goal, text, seed_sql):
+    """The fail line for one goal of a main_state check, or None when it holds."""
+    db, results, failure = run_script(text, seed_sql)
+    try:
+        if failure:
+            for pattern, nudge in goal.get("errors", ()):
+                if failure.startswith("statement") and re.search(pattern, failure, re.IGNORECASE):
+                    return f"{failure}: {nudge}"
+            return failure
+        for test in goal["tests"]:
+            if not state_holds(db, test, text, results):
+                return test["fail"]
+    finally:
+        if db is not None:
+            db.close()
+    for variant in goal.get("also", ()):
+        db, results, failure = run_script(text, seed_sql, variant["before"])
+        try:
+            if failure or not all(state_holds(db, t, text, results) for t in variant["tests"]):
+                return variant["fail"]
+        finally:
+            if db is not None:
+                db.close()
+    return None
+
+
+def main_state(script_file, seed, goals):
+    """Run the learner's script_file on the seed and check the goal named by the first argument."""
+    goal = sys.argv[1] if len(sys.argv) > 1 else ""
+    if goal not in goals:
+        finish(f"unknown goal '{goal}'")
+    text, failure = read_work(script_file)
+    if text is not None:
+        failure = state_goal(goals[goal], text, read_seed(seed))
     finish(failure)
