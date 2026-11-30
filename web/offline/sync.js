@@ -186,6 +186,11 @@ export function stillSignedIn(userId, { me, signingOut }) {
  * anything was left undone, `otherUser` when the sync stopped because
  * someone else signed in.
  */
+// An answer the server holds an outcome for: recorded now, or recorded
+// before and resent after a lost reply ("duplicate" carries the outcome
+// stored the first time; M8, M10).
+const checked = (r) => r.status === "recorded" || r.status === "duplicate";
+
 export async function syncNow({ api, store, userId, now = Date.now, caches = globalThis.caches, fetch = globalThis.fetch, manual = false, timeouts = TIMEOUTS, sameUser = () => true }) {
   const state = { ok: true, signIn: false, otherUser: false, problems: [] };
   const still = () => {
@@ -233,8 +238,8 @@ async function sendChanges({ api, store, now, timeouts, still }, state) {
     const mine = results.filter((r) => r && sent.has(r.change_id));
     await store.markSettled(mine);
     await savedDeletedNotices(store, now, notices, mine.filter((r) => r.status === "saved_deleted").map((r) => sent.get(r.change_id)));
-    await serverFailNotices(store, now, mine.filter((r) => r.status === "recorded" && r.passed === false && sent.get(r.change_id).phone_passed).map((r) => sent.get(r.change_id)));
-    await keepPasses(store, mine.filter((r) => r.status === "recorded" && r.passed === true).map((r) => sent.get(r.change_id)));
+    await serverFailNotices(store, now, mine.filter((r) => checked(r) && r.passed === false && sent.get(r.change_id).phone_passed).map((r) => sent.get(r.change_id)));
+    await keepPasses(store, mine.filter((r) => checked(r) && r.passed === true).map((r) => sent.get(r.change_id)));
   }
   return true;
 }

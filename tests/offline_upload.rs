@@ -612,3 +612,36 @@ async fn offline_upload_phone_verdict_keeps_an_older_revision() {
     let attempt = events.iter().find(|e| e.event_id == "r1").unwrap();
     assert_eq!(attempt.detail["revision"], 1);
 }
+
+/// A resend after a lost reply gets "duplicate" with the outcome stored
+/// the first time, so the phone can still keep a pass or show a server
+/// fail (M8, M10; PR #62 review).
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_duplicate_carries_the_stored_outcome() {
+    let env = Env::with_bundled();
+    let c = |id: &str, version: &str, key: &str, given: &str, phone_passed: bool| {
+        json!({
+            "change_id": id, "module_id": "fir", "module_version": version,
+            "lesson_key": key, "revision": 2, "given": given,
+            "phone_passed": phone_passed, "at": now() - 60,
+        })
+    };
+    let sent = json!([
+        // Checked here: the phone passed it, the server fails it.
+        c("d1", "1.0.0", "say", "blue", true),
+        // Checked here and passed.
+        c("d2", "1.0.0", "say", "red", true),
+        // The phone's own verdict, its version gone.
+        c("d3", "0.5.0", "redo", "blue", true),
+    ]);
+    let first = env.statuses(&env.lee, sent.clone()).await;
+    assert_eq!(status_of(&first), ["recorded"; 3], "{first:?}");
+    let again = env.statuses(&env.lee, sent).await;
+    assert_eq!(status_of(&again), ["duplicate"; 3], "{again:?}");
+    let passed: Vec<_> = again.iter().map(|r| r["passed"].clone()).collect();
+    assert_eq!(
+        passed,
+        [json!(false), json!(true), json!(true)],
+        "{again:?}"
+    );
+}

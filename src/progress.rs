@@ -603,6 +603,23 @@ pub fn claim_link(conn: &Connection, local_id: &str, user_id: &str) -> anyhow::R
     Ok(link_owner(conn, local_id)?.as_deref() == Some(user_id))
 }
 
+/// The `detail` of `learner_id`'s stored event `event_id`, if it has one
+/// that reads.
+pub fn event_detail(
+    conn: &Connection,
+    event_id: &str,
+    learner_id: &str,
+) -> anyhow::Result<Option<serde_json::Value>> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT detail FROM events WHERE event_id = ?1 AND learner_id = ?2",
+            [event_id, learner_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(raw.and_then(|d| serde_json::from_str(&d).ok()))
+}
+
 /// The learner a stored event belongs to, by `event_id`.
 pub fn event_owner(conn: &Connection, event_id: &str) -> anyhow::Result<Option<String>> {
     Ok(conn

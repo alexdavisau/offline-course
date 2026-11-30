@@ -774,3 +774,27 @@ test("settled_pass_kept_when_the_refresh_fails", async () => {
   const kept = await store.course("m1");
   assert.deepEqual(kept.lessons.map((l) => [l.key, l.done]), [["l1", true], ["l2", false]]);
 });
+
+// PR #62 review: the first reply was lost, so the resend comes back
+// "duplicate" carrying the outcome stored the first time. It still shows
+// the server's fail (M8) and keeps the pass when the refresh fails (M10).
+test("duplicate_reply_with_its_outcome_still_notices_and_keeps", async () => {
+  const m1 = course("m1", { title: "Shell basics" });
+  const { store, api, run } = setup({
+    courses: [m1],
+    answers: (changes) => ({ results: changes.map((c) => ({ change_id: c.change_id, status: "duplicate", passed: c.change_id === "a" })) }),
+  });
+  await run();
+  await store.saveChange(change("a")); // l1: passed on both
+  await store.saveChange(change("b", { lesson_key: "l2" })); // l2: the server failed it
+  api.offlineCourses = async () => {
+    throw Object.assign(new Error("request failed (502)"), { status: 502 });
+  };
+  const r = await run();
+  assert.equal(r.waiting, 0);
+  assert.deepEqual((await store.notices()).map((n) => n.text), [
+    "Shell basics, Lesson l2: the server checked your answer again and it didn't pass. Open the lesson to try again.",
+  ]);
+  const kept = await store.course("m1");
+  assert.deepEqual(kept.lessons.map((l) => [l.key, l.done]), [["l1", true], ["l2", false]]);
+});

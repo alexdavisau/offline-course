@@ -45,7 +45,9 @@ use crate::module::{is_identifier, learner_sections, parse_version, Lesson, Modu
 use crate::offline::saved::{SaveOutcome, SavedAnswer};
 use crate::offline::tier::checks_without_code;
 use crate::offline::{offline_solution, offline_spec};
-use crate::progress::{done_keys, event_owner, events_in, insert_event, Event, EventKind, Learner};
+use crate::progress::{
+    done_keys, event_detail, event_owner, events_in, insert_event, Event, EventKind, Learner,
+};
 use crate::validate::run_in_with;
 use crate::work_store::DraftContent;
 
@@ -471,7 +473,24 @@ async fn answers(
                     }
                 },
             };
-            results.push(status.json(id.as_deref(), game));
+            let mut result = status.json(id.as_deref(), game);
+            if let (Status::Duplicate, Some(id)) = (&status, id.as_deref()) {
+                // A resend after a lost reply: the outcome stored the first
+                // time, so the phone still keeps a pass or shows a server
+                // fail (M8, M10).
+                let detail = state.store.write(|conn| event_detail(conn, id, &who.id));
+                match detail {
+                    Ok(Some(d)) if d["passed"].is_boolean() => {
+                        result["passed"] = d["passed"].clone()
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        failed = Some(e);
+                        break;
+                    }
+                }
+            }
+            results.push(result);
         }
         // Before any failure is answered: those rows are kept.
         after_saving(&state, &who.id, saved);
