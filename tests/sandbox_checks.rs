@@ -964,7 +964,8 @@ fn validate_sandbox_cli_names_skipped_lessons() {
         [
             "note: vim: tidy-the-file skipped in the sandbox: this lesson uses a terminal on your computer",
             "note: vim: tidy-the-config skipped in the sandbox: this lesson uses a terminal on your computer",
-            "ok: vim — 24 lessons",
+            "note: vim: packing-list skipped in the sandbox: this lesson uses a terminal on your computer",
+            "ok: vim — 32 lessons",
             "ok: python — 56 lessons",
         ]
     );
