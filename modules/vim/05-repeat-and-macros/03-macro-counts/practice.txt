@@ -1,0 +1,10 @@
+kai 34
+lena 29
+max 41
+nell 8
+ori 63
+pip 12
+quinn 55
+rosa 17
+sol 70
+tam 26

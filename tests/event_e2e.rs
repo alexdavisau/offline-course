@@ -1836,7 +1836,7 @@ async fn case_fixtures_untouched() {
     // Content Wave 6: new SQL and Vim chapters and their solutions, which are
     // new folders (their own content). The edited helper files are in R4;
     // the chapters already there stay pinned.
-    const CW6_NEW: [&str; 10] = [
+    const CW6_NEW: [&str; 12] = [
         "modules/sql/09-changing-data/",
         "modules/sql/10-window-functions/",
         "modules/sql/11-modelling-and-performance/",
@@ -1847,6 +1847,8 @@ async fn case_fixtures_untouched() {
         "modules/vim/solutions/03-copy-paste-and-visual/",
         "modules/vim/04-search-and-substitute/",
         "modules/vim/solutions/04-search-and-substitute/",
+        "modules/vim/05-repeat-and-macros/",
+        "modules/vim/solutions/05-repeat-and-macros/",
     ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {

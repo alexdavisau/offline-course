@@ -92,6 +92,7 @@ fn parity_covers_every_python_and_sql_lesson() {
     assert_eq!(
         skipped,
         [
+            "vim/csv-to-sql",
             "vim/packing-list",
             "vim/rename-the-variable",
             "vim/tidy-the-config",
