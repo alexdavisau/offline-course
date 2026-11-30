@@ -93,6 +93,7 @@ fn parity_covers_every_python_and_sql_lesson() {
         skipped,
         [
             "vim/csv-to-sql",
+            "vim/move-the-section",
             "vim/packing-list",
             "vim/rename-the-variable",
             "vim/tidy-the-config",

@@ -967,7 +967,8 @@ fn validate_sandbox_cli_names_skipped_lessons() {
             "note: vim: packing-list skipped in the sandbox: this lesson uses a terminal on your computer",
             "note: vim: rename-the-variable skipped in the sandbox: this lesson uses a terminal on your computer",
             "note: vim: csv-to-sql skipped in the sandbox: this lesson uses a terminal on your computer",
-            "ok: vim — 47 lessons",
+            "note: vim: move-the-section skipped in the sandbox: this lesson uses a terminal on your computer",
+            "ok: vim — 54 lessons",
             "ok: python — 56 lessons",
         ]
     );
