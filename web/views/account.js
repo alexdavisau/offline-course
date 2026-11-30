@@ -60,9 +60,11 @@ const PREF_DEFAULTS = { game: null, editor_font_px: null, reduced_motion: null, 
  * kept. `save(change)` merges into the latest copy (changes still in
  * flight included) and sends the whole object. On success the newest
  * answer becomes the copy, then `onSaved` and every `onChange` listener get
- * it; an older answer arriving late doesn't undo a newer change. On failure
- * the keys of that change go back to what they were (unless a later change
- * has set them since, or a later save has already been kept), and it rejects.
+ * it; an older answer arriving late doesn't undo a newer change. A failure
+ * after a later save has already been kept resolves with the copy (that
+ * save carried this change). Any other failure puts the keys of that change
+ * back to what they were (unless a later change has set them since), and
+ * rejects.
  * Returns `{current(), save(change), onChange(fn)}`.
  */
 export function prefsSaver(prefs, onSaved = () => {}) {
@@ -79,11 +81,13 @@ export function prefsSaver(prefs, onSaved = () => {}) {
     try {
       answer = await api.savePrefs(copy);
     } catch (e) {
-      if (kept < n) {
-        const back = {};
-        for (const k of Object.keys(change)) if (Object.is(copy[k], mine[k])) back[k] = before[k];
-        copy = { ...copy, ...back };
-      }
+      // A later save the server already kept sent the whole copy, this
+      // change included (or a newer value for its keys): nothing is lost,
+      // so this save reads as saved (M11).
+      if (kept > n) return copy;
+      const back = {};
+      for (const k of Object.keys(change)) if (Object.is(copy[k], mine[k])) back[k] = before[k];
+      copy = { ...copy, ...back };
       throw e;
     }
     if (n === sent) copy = answer;
