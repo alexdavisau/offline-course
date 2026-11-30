@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The GitHub repository is now `alexdavisau/trainersaurus` (it was `offline-course`). Old links redirect. The README, contributing and security guides and the issue forms point at the new name.
+
 ## [0.17.1] - 2026-11-30
 
 ### Changed

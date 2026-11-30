@@ -4,7 +4,7 @@ labels: [question]
 body:
   - type: markdown
     attributes:
-      value: "Open-ended questions and ideas also fit GitHub Discussions: https://github.com/alexdavisau/offline-course/discussions"
+      value: "Open-ended questions and ideas also fit GitHub Discussions: https://github.com/alexdavisau/trainersaurus/discussions"
   - type: textarea
     id: question
     attributes:

@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Ask a question or share an idea
-    url: https://github.com/alexdavisau/offline-course/discussions
+    url: https://github.com/alexdavisau/trainersaurus/discussions
     about: Questions, ideas and general feedback go in GitHub Discussions.
   - name: Report a security problem
-    url: https://github.com/alexdavisau/offline-course/security/advisories/new
+    url: https://github.com/alexdavisau/trainersaurus/security/advisories/new
     about: Please report security problems privately, never in a public issue.
