@@ -55,7 +55,7 @@ if __name__ == "__main__":
 `main.py` has a working function, `tip(cents, percent)`: the tip on a bill, in whole cents, rounded down. `tip(5000, 10)` is 500, and `tip(999, 15)` is 149. Leave it as it is. Below it, write a `unittest` test class with at least three tests:
 
 - a tip that comes out exact;
-- a tip that has to be rounded down;
+- a tip that has to be rounded down from half a cent or more (such as 149.85 cents), where rounding to the nearest cent would go up instead;
 - a tip of 0 percent.
 
 Press **Run**: you should see `OK`. Then press **Check**, which also runs your tests against broken versions of `tip`. Press **Reset** to go back to the starting file.

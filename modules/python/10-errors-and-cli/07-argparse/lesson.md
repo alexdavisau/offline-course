@@ -43,7 +43,7 @@ args = parser.parse_args()
 print(args.minutes * 60 // args.speed, "seconds")
 ```
 
-`python3 main.py 3` prints `180 seconds`; `python3 main.py 3 --speed 2` prints `90 seconds`. **Run**, with no arguments, shows `error: the following arguments are required: minutes`, with exit code 2.
+`python3 main.py 3` (`py main.py 3` on Windows) prints `180 seconds`; `python3 main.py 3 --speed 2` prints `90 seconds`. **Run**, with no arguments, shows `error: the following arguments are required: minutes`, with exit code 2.
 
 ## Try it
 

@@ -48,7 +48,7 @@ Until `plural` is written, **Run** reports three errors: `NameError: name 'plura
 
 `main.py` already has the tests, for a function `badge(name)` that turns a name into the text for a name badge:
 
-- extra spaces at the start and end are dropped, and each word starts with a capital: `"  sam  "` gives `"Sam"`;
+- extra spaces at the start and end are dropped, and each word starts with a capital and has the rest in lower case: `"  sam  "` gives `"Sam"`, and `"jo SMITH"` gives `"Jo Smith"`;
 - a name of two or more words keeps only the first and last words: `"mary jane watson"` gives `"Mary Watson"`;
 - an empty name, or one of only spaces, gives `"Guest"`.
 

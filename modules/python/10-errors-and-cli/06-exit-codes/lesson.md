@@ -38,7 +38,7 @@ if len(args) != 1:
 print(f"{int(args[0]) * 60} seconds")
 ```
 
-`python3 main.py 3` prints `180 seconds` and exits with 0. With no arguments, as **Run** starts it, it writes `usage: main.py MINUTES` to standard error and exits with 1.
+`python3 main.py 3` (`py main.py 3` on Windows) prints `180 seconds` and exits with 0. With no arguments, as **Run** starts it, it writes `usage: main.py MINUTES` to standard error and exits with 1.
 
 ## Try it
 

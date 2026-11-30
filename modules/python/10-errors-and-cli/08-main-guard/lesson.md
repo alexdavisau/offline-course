@@ -15,7 +15,7 @@ python = "main.py"
 
 ## Concept
 
-A Python file can be **run** (`python3 main.py`) or **imported** by another file that wants its functions. Importing runs the whole file, so any `print` or `parse_args` at the top level runs too, which the importing file didn't ask for. Tests, in a later chapter, import files this way.
+A Python file can be **run** (`python3 main.py`, or `py main.py` on Windows) or **imported** by another file that wants its functions. Importing runs the whole file, so any `print` or `parse_args` at the top level runs too, which the importing file didn't ask for. Tests, in a later chapter, import files this way.
 
 Python sets the name `__name__` to tell the two apart: it's `"__main__"` when the file is run, and the module's own name when it's imported. So the usual shape is:
 

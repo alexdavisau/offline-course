@@ -89,6 +89,8 @@ if args.nights < 1:
 python3 main.py [ORDERS] [--people N] [--tip PERCENT]
 ```
 
+(`py main.py` on Windows.)
+
 - `ORDERS`: the CSV file; if it's left out, `orders.csv` (use `nargs="?"` and `default="orders.csv"` in `add_argument`).
 - `--people`: a whole number, default 1, refused (with `parser.error`) if less than 1.
 - `--tip`: a whole-number percentage, default 0.

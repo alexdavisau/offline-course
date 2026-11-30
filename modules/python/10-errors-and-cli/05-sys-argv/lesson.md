@@ -15,7 +15,7 @@ python = "main.py"
 
 ## Concept
 
-A **command-line program** is started by typing its name in a terminal, with extra words after it: `python3 main.py Ana Ben`. Those extra words are its **arguments**, and they let one program do different jobs without anyone editing it.
+A **command-line program** is started by typing its name in a terminal, with extra words after it: `python3 main.py Ana Ben` (`py main.py Ana Ben` on Windows). Those extra words are its **arguments**, and they let one program do different jobs without anyone editing it.
 
 The `sys` module holds them. After `import sys`, `sys.argv` is a list of text:
 
@@ -24,7 +24,7 @@ The `sys` module holds them. After `import sys`, `sys.argv` is a list of text:
 
 They're always text, even `4`: use `int()` for a number.
 
-**Run** in this app starts `main.py` with no arguments, as typing just `python3 main.py` would. **Check** runs it with arguments for you.
+**Run** in this app starts `main.py` with no arguments, as typing just `python3 main.py` (`py main.py` on Windows) would. **Check** runs it with arguments for you.
 
 ## Example
 
