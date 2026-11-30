@@ -590,8 +590,9 @@ const ROLE_NAMES = { learner: "Learner", admin: "Admin", facilitator: "Facilitat
  * picker and the certificate count, `game` the avatar picker; `theme` is
  * /api/theme for the Theme card. In order: Details, Theme, Preferences,
  * Certificates, Storage (the installed app only), Devices, Pair a device,
- * Sign out. */
-export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null, phone = null }) {
+ * Sign out. `signingOut`: a sign-out is under way, so the page drawn
+ * meanwhile keeps its button at SIGNING_OUT, disabled. */
+export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, game = true, theme = null, phone = null, signingOut = false }) {
   // The installed app: what this phone keeps (`phone` is {store, ctx}).
   const storage = phone ? storageCard({ store: phone.store, userId: me.id, ctx: phone.ctx }) : null;
   if (storage) storage.show();
@@ -625,7 +626,14 @@ export function accountView({ me, onSignOut, prefs, onPrefs, summary = null, gam
       { class: "account-card" },
       h("h2", {}, "Sign out"),
       h("p", { class: "meta" }, "Ends this session on this device only."),
-      h("p", {}, h("button", { type: "button", class: "outline", onclick: onSignOut }, icon("sign-out"), "Sign out")),
+      h("p", {}, signOutButton(onSignOut, signingOut)),
     ),
   );
+}
+
+/** The Sign out button, already at SIGNING_OUT while one is under way. */
+function signOutButton(onSignOut, signingOut) {
+  const button = h("button", { type: "button", class: "outline", "data-sign-out": true, onclick: onSignOut }, icon("sign-out"), "Sign out");
+  if (signingOut) markSigningOut(button);
+  return button;
 }

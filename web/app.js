@@ -564,7 +564,12 @@ async function signOut(ev) {
     signingOut = false;
     if (!ended) restore();
   }
-  if (!ended) return;
+  if (!ended) {
+    // The page was drawn again meanwhile, with its button at "Signing
+    // out…": draw it once more, as it is now.
+    if (button && !button.isConnected) route();
+    return;
+  }
   // Nothing typed is sent, or kept, once the person chose to leave (N4).
   discardOpenDrafts();
   afterLogin = null;
@@ -764,7 +769,7 @@ async function route() {
       show(await progressView({}, ctx));
     } else if (parts[0] === "account" && parts.length === 1 && isServer()) {
       setNav(null);
-      show(accountView({ me, onSignOut: signOut, prefs, onPrefs: prefsSaved, summary, game: !!theme.game, theme: siteTheme, phone: standalone() && me.id ? { store: () => phoneStoreFor(me.id), ctx } : null }));
+      show(accountView({ me, onSignOut: signOut, signingOut, prefs, onPrefs: prefsSaved, summary, game: !!theme.game, theme: siteTheme, phone: standalone() && me.id ? { store: () => phoneStoreFor(me.id), ctx } : null }));
     } else if (parts[0] === "get-app" && parts.length === 1 && isServer() && me.id) {
       setNav("get-app");
       show(await getAppView({ prefs }));

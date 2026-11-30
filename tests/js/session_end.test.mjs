@@ -136,3 +136,17 @@ test("the sign-out button says Signing out… and is disabled until put back (M2
   assert.equal(button.disabled, false);
   assert.equal(typeof markSigningOut(null), "function", "no button: nothing to mark");
 });
+
+test("a profile page drawn while signing out keeps Signing out… disabled (re-review)", async () => {
+  const { accountView } = await import("../../web/views/account.js");
+  const { walk } = await import("./fake_dom.mjs");
+  globalThis.fetch = async () => ({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => [] });
+  const me = { id: "u1", display_name: "Ada", username: "ada", roles: ["learner"] };
+  const signOutButton = (page) => walk(page).find((n) => n.tag === "button" && n.attrs && n.attrs["data-sign-out"] !== undefined);
+  const during = signOutButton(accountView({ me, onSignOut() {}, prefs: {}, onPrefs() {}, signingOut: true }));
+  assert.equal(during.textContent, SIGNING_OUT);
+  assert.equal(during.disabled, true);
+  const after = signOutButton(accountView({ me, onSignOut() {}, prefs: {}, onPrefs() {} }));
+  assert.equal(after.textContent, "Sign out");
+  assert.equal(after.disabled, false);
+});
