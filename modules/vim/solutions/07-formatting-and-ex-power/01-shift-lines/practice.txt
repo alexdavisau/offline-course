@@ -1,0 +1,8 @@
+packing:
+  clothes:
+    shirts
+    socks
+    jumper
+  bathroom:
+    toothbrush
+    soap
