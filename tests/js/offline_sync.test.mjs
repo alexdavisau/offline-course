@@ -727,3 +727,27 @@ test("idle_waits_for_runs_in_flight_and_queued", async () => {
   await waiting;
   assert.deepEqual(order, ["start", "end", "start", "end"]);
 });
+
+// Phase 17 review M8: the server checks a phone's pass again; when it
+// disagrees, the phone says so instead of the pass quietly vanishing.
+test("server_fail_of_a_phone_pass_adds_notice", async () => {
+  const m1 = course("m1", { title: "Shell basics" });
+  const { store, run } = setup({
+    courses: [m1],
+    answers: (changes) => ({ results: changes.map((c) => ({ change_id: c.change_id, status: "recorded", passed: c.change_id !== "b" })) }),
+  });
+  await run(); // the course is on the phone first
+  await store.saveChange(change("a")); // passed on both
+  await store.saveChange(change("b", { lesson_key: "l2" })); // the server disagrees
+  await store.saveChange(change("c", { phone_passed: false })); // a wrong answer, wrong on both
+  const r = await run();
+  assert.equal(r.waiting, 0);
+  const notices = await store.notices();
+  assert.deepEqual(notices.map((n) => n.text), [
+    "Shell basics, Lesson l2: the server checked your answer again and it didn't pass. Open the lesson to try again.",
+  ]);
+  // Sent again (a lost reply, a duplicate): still one notice.
+  await store.saveChange(change("b", { lesson_key: "l2" }));
+  await run();
+  assert.equal((await store.notices()).length, 1);
+});

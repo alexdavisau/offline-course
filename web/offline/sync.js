@@ -233,8 +233,20 @@ async function sendChanges({ api, store, now, timeouts, still }, state) {
     const mine = results.filter((r) => r && sent.has(r.change_id));
     await store.markSettled(mine);
     await savedDeletedNotices(store, now, notices, mine.filter((r) => r.status === "saved_deleted").map((r) => sent.get(r.change_id)));
+    await serverFailNotices(store, now, mine.filter((r) => r.status === "recorded" && r.passed === false && sent.get(r.change_id).phone_passed).map((r) => sent.get(r.change_id)));
   }
   return true;
+}
+
+/** One notice per answer the phone passed and the server's own check
+ * didn't (M8): the lesson isn't done, and the person should know why. */
+async function serverFailNotices(store, now, changes) {
+  for (const c of changes) {
+    const kept = await store.course(c.module_id);
+    const l = kept && (kept.lessons || []).find((x) => x.key === c.lesson_key);
+    const where = `${(kept && kept.title) || c.module_id}, ${(l && l.title) || c.lesson_key}`;
+    await store.addNotice({ id: `server-fail:${c.change_id}`, kind: "server_fail", module_id: c.module_id, at: now(), text: `${where}: the server checked your answer again and it didn't pass. Open the lesson to try again.` });
+  }
 }
 
 /** A request that failed: a 401 asks for sign-in; an error status says
