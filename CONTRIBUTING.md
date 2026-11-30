@@ -4,8 +4,8 @@ Thanks for helping out! Every bit of feedback counts.
 
 ## Where feedback goes
 
-- **GitHub Discussions** is the place for questions, ideas and general feedback: [start a discussion](https://github.com/alexdavisau/offline-course/discussions). A quick comment is just as welcome as a detailed write-up.
-- **GitHub issues** work too: [open an issue](https://github.com/alexdavisau/offline-course/issues/new/choose) with the bug, idea or question form.
+- **GitHub Discussions** is the place for questions, ideas and general feedback: [start a discussion](https://github.com/alexdavisau/trainersaurus/discussions). A quick comment is just as welcome as a detailed write-up.
+- **GitHub issues** work too: [open an issue](https://github.com/alexdavisau/trainersaurus/issues/new/choose) with the bug, idea or question form.
 
 Security problems are different: never post them in public. See [SECURITY.md](SECURITY.md).
 

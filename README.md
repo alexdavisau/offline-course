@@ -6,7 +6,7 @@ Trainersaurus is a course app where you learn by doing the real thing: type into
 
 ## Try it in five minutes
 
-**Option 1: download the app.** Get the package (the app is still called Offline Course inside the packages) for your computer from [GitHub Releases](https://github.com/alexdavisau/offline-course/releases): a `.dmg` for macOS, an `.msi` or `.zip` for Windows, and `.deb`, `.rpm` or `.tar.gz` for Linux (x86_64 and aarch64). Open it, and the app opens in your browser at <http://127.0.0.1:4747>. The packages include the built-in Python that marks Python and SQL lessons.
+**Option 1: download the app.** Get the package (the app is still called Offline Course inside the packages) for your computer from [GitHub Releases](https://github.com/alexdavisau/trainersaurus/releases): a `.dmg` for macOS, an `.msi` or `.zip` for Windows, and `.deb`, `.rpm` or `.tar.gz` for Linux (x86_64 and aarch64). Open it, and the app opens in your browser at <http://127.0.0.1:4747>. The packages include the built-in Python that marks Python and SQL lessons.
 
 The app isn't signed yet, so the first launch needs one extra step:
 
@@ -16,8 +16,8 @@ The app isn't signed yet, so the first launch needs one extra step:
 **Option 2: build from source.** You need Rust 1.90 or later (install it from <https://rustup.rs>) and git. Then:
 
 ```sh
-git clone https://github.com/alexdavisau/offline-course.git
-cd offline-course
+git clone https://github.com/alexdavisau/trainersaurus.git
+cd trainersaurus
 cargo run --release -- local --open
 ```
 
@@ -147,7 +147,7 @@ The course tester plays every course in a real browser and reports what broke: s
 
 ## Community
 
-Questions and ideas are welcome in [GitHub Discussions](https://github.com/alexdavisau/offline-course/discussions), and bug reports as a [GitHub issue](https://github.com/alexdavisau/offline-course/issues).
+Questions and ideas are welcome in [GitHub Discussions](https://github.com/alexdavisau/trainersaurus/discussions), and bug reports as a [GitHub issue](https://github.com/alexdavisau/trainersaurus/issues).
 
 ## Trademarks
 

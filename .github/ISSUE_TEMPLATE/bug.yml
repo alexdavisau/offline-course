@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: "Thanks for reporting a bug! Found a security problem? Please don't file it here; see https://github.com/alexdavisau/offline-course/blob/HEAD/SECURITY.md."
+      value: "Thanks for reporting a bug! Found a security problem? Please don't file it here; see https://github.com/alexdavisau/trainersaurus/blob/HEAD/SECURITY.md."
   - type: textarea
     id: what-happened
     attributes:
