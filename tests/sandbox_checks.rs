@@ -78,7 +78,7 @@ fn uses_run_script(l: &Lesson) -> bool {
 fn python_lesson_checks_in_sandbox() {
     let m = module("python");
     let lessons = python_lessons(&m);
-    assert_eq!(lessons.len(), 50, "the Python module's code lessons");
+    assert_eq!(lessons.len(), 56, "the Python module's code lessons");
     assert!(lessons.iter().any(|l| l.key == "arithmetic"));
     let problems: Vec<String> = par(&lessons, |l| {
         let mut p = Vec::new();
@@ -972,7 +972,7 @@ fn validate_sandbox_cli_names_skipped_lessons() {
             "note: vim: tidy-the-file skipped in the sandbox: this lesson uses a terminal on your computer",
             "note: vim: tidy-the-config skipped in the sandbox: this lesson uses a terminal on your computer",
             "ok: vim — 24 lessons",
-            "ok: python — 73 lessons",
+            "ok: python — 80 lessons",
         ]
     );
 }
