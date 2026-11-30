@@ -1833,6 +1833,29 @@ async fn case_fixtures_untouched() {
         "modules/shell/solutions/07-shell-scripts/",
         "modules/shell/solutions/08-text-power-tools/",
     ];
+    // Content Wave 5, python 0.3.0: chapters 7 to 14 and their solutions are new
+    // folders, and runkit.py (with its tests) is a new helper beside checkkit, which
+    // stays untouched. The version bump is in module.toml, already listed.
+    const WAVE5_PYTHON_NEW: [&str; 18] = [
+        "modules/python/07-collections/",
+        "modules/python/08-text/",
+        "modules/python/09-files/",
+        "modules/python/10-errors-and-cli/",
+        "modules/python/11-modules-and-the-standard-library/",
+        "modules/python/12-testing/",
+        "modules/python/13-classes/",
+        "modules/python/14-python-for-data/",
+        "modules/python/solutions/07-collections/",
+        "modules/python/solutions/08-text/",
+        "modules/python/solutions/09-files/",
+        "modules/python/solutions/10-errors-and-cli/",
+        "modules/python/solutions/11-modules-and-the-standard-library/",
+        "modules/python/solutions/12-testing/",
+        "modules/python/solutions/13-classes/",
+        "modules/python/solutions/14-python-for-data/",
+        "modules/python/_lib/runkit.py",
+        "modules/python/_lib/test_runkit.py",
+    ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1874,10 +1897,11 @@ async fn case_fixtures_untouched() {
             .filter(|l| !P16_SHELL.contains(l))
             .filter(|l| !P19_PUBLIC.contains(l))
             .filter(|l| !P16_SHELL_NEW.iter().any(|p| l.starts_with(p)))
+            .filter(|l| !WAVE5_PYTHON_NEW.iter().any(|p| l.starts_with(p)))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1, Phase 16 shell and Go public prep 2: {changed:?}"
+            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1, Phase 16 shell, Go public prep 2 and Content Wave 5: {changed:?}"
         );
     }
 }
