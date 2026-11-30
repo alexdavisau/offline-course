@@ -1,0 +1,155 @@
+"""Tests for runkit (Content Wave 5). Standard library only; each helper is run natively and as
+on WASI, and the two must agree.
+
+Run from the repo root:  python3 -I -m unittest discover -s modules/python/_lib -p 'test_*.py'
+(tests/checkkit_lists.rs runs it as part of `cargo test`.)
+"""
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import checkkit  # noqa: E402
+import runkit  # noqa: E402
+
+
+def stopped(fn, *args, **kwargs):
+    """Run fn; return the fail lines a _stop printed (or None if it didn't stop)."""
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            fn(*args, **kwargs)
+    except SystemExit:
+        return [json.loads(line)["fail"] for line in out.getvalue().splitlines()]
+    return None
+
+
+class RunKit(unittest.TestCase):
+    def path(self, source, folder=None):
+        folder = folder or tempfile.mkdtemp()
+        p = os.path.join(folder, "main.py")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(source)
+        self.addCleanup(os.unlink, p)
+        return p
+
+    def as_wasi(self):
+        def no_processes(*args, **kwargs):
+            raise AssertionError("started a process on WASI")
+
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(sys, "platform", "wasi"))
+        stack.enter_context(mock.patch.object(checkkit.subprocess, "run", no_processes))
+        stack.enter_context(mock.patch.object(runkit.subprocess, "run", no_processes))
+        return stack
+
+    def both(self, fn, *args, **kwargs):
+        native = fn(*args, **kwargs)
+        with self.as_wasi():
+            wasi = fn(*args, **kwargs)
+        self.assertEqual(native, wasi)
+        return native
+
+    def test_run_script_args(self):
+        p = self.path("import sys\nprint(sys.argv[1:], __name__)\n")
+        self.assertEqual(self.both(runkit.run_script, p, ["a b", 3]), "['a b', '3'] __main__\n")
+        self.assertEqual(self.both(runkit.run_script, p), "[] __main__\n")
+
+    def test_run_script_stops_on_error(self):
+        p = self.path("import sys\nsys.exit('no orders file')\n")
+        self.assertEqual(self.both(stopped, runkit.run_script, p, ["x"]),
+                         ["your script stopped with an error: no orders file"])
+
+    def test_run_result_keeps_exit_code_and_stderr(self):
+        p = self.path("import sys\nprint('out')\nprint('bad', file=sys.stderr)\nsys.exit(2)\n")
+        self.assertEqual(self.both(runkit.run_result, p, ["x"]), (2, "out\n", "bad\n"))
+        self.assertEqual(self.both(runkit.run_result, p), (2, "out\n", "bad\n"))
+
+    def test_run_result_exit_message_and_success(self):
+        p = self.path("import sys\nif sys.argv[1:] == ['ok']:\n    print('fine')\nelse:\n    sys.exit('no such file')\n")
+        self.assertEqual(self.both(runkit.run_result, p, ["ok"]), (0, "fine\n", ""))
+        self.assertEqual(self.both(runkit.run_result, p, ["nope"]), (1, "", "no such file\n"))
+
+    def test_run_result_exception_ends_with_its_last_line(self):
+        p = self.path("print('a')\nraise ValueError('boom')\n")
+
+        def shape(*args):
+            code, out, err = runkit.run_result(p, args)
+            return code, out, err.strip().splitlines()[-1]
+
+        self.assertEqual(self.both(shape), (1, "a\n", "ValueError: boom"))
+        self.assertEqual(self.both(shape, "x"), (1, "a\n", "ValueError: boom"))
+
+    def test_argparse_reads_the_same(self):
+        p = self.path(
+            "import argparse\n"
+            "parser = argparse.ArgumentParser()\n"
+            "parser.add_argument('people', type=int)\n"
+            "print(parser.parse_args().people * 2)\n"
+        )
+        self.assertEqual(self.both(runkit.run_result, p, ["4"]), (0, "8\n", ""))
+        code, out, err = self.both(runkit.run_result, p, ["four"])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("usage: main.py", err)
+        self.assertIn("invalid int value: 'four'", err)
+
+    def test_imports_a_file_next_to_it_with_args(self):
+        folder = tempfile.mkdtemp()
+        helper = os.path.join(folder, "helper_w5.py")
+        with open(helper, "w", encoding="utf-8") as f:
+            f.write("WORD = 'hello'\n")
+        self.addCleanup(os.unlink, helper)
+        p = self.path("import sys, helper_w5\nprint(helper_w5.WORD, sys.argv[1])\n", folder)
+        self.assertEqual(self.both(runkit.run_script, p, ["there"]), "hello there\n")
+        self.assertNotIn("helper_w5", sys.modules)
+
+    def test_unittest_main_exit_codes(self):
+        p = self.path(
+            "import unittest\n"
+            "def add(a, b):\n    return a + b\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_add(self):\n        self.assertEqual(add(2, 2), 4)\n"
+            "if __name__ == '__main__':\n    unittest.main()\n"
+        )
+        with open(p, encoding="utf-8") as f:
+            bad = self.path(f.read().replace("return a + b", "return a - b"))
+
+        def shape(path):
+            # unittest prints its own timing, so compare the code and the summary lines only
+            code, out, err = runkit.run_result(path)
+            return code, out, [x.split(" in ")[0] for x in err.splitlines() if x.startswith(("Ran ", "OK", "FAILED"))]
+
+        self.assertEqual(self.both(shape, p), (0, "", ["Ran 1 test", "OK"]))
+        self.assertEqual(self.both(shape, bad), (1, "", ["Ran 1 test", "FAILED (failures=1)"]))
+
+    def test_call_raises(self):
+        p = self.path(
+            "def share(total, people):\n"
+            "    if people < 1:\n"
+            "        raise ValueError('people must be at least 1')\n"
+            "    print('sharing')\n"
+            "    return total // people\n"
+            "def leave():\n    exit()\n"
+            "limit = 3\n"
+        )
+        m = checkkit.load_module(p)
+        self.assertEqual(runkit.call_raises(m, "share", (10, 2)), (5, "sharing\n", None))
+        value, printed, error = runkit.call_raises(m, "share", (10, 0))
+        self.assertEqual((value, printed, type(error), str(error)), (None, "", ValueError, "people must be at least 1"))
+        self.assertEqual(stopped(runkit.call_raises, m, "split", (1,)),
+                         ["main.py has no function called split — check the spelling after def"])
+        self.assertEqual(stopped(runkit.call_raises, m, "limit"), ["limit is a value, not a function"])
+        self.assertEqual(stopped(runkit.call_raises, m, "share", (1,)),
+                         ["share(1) doesn't fit share's parameters: it takes total, people"])
+        self.assertEqual(stopped(runkit.call_raises, m, "leave"), ["leave() called exit() — remove it"])
+
+
+if __name__ == "__main__":
+    unittest.main()
