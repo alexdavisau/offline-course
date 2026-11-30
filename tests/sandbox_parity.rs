@@ -62,13 +62,14 @@ fn parity_lessons(ms: &[Module]) -> Vec<(&Module, &Lesson)> {
         .collect()
 }
 
-/// The bundled course's shape, from `modules/*`: 151
-/// lessons the oracle covers, 104 with a `python` check (Regex chapter 1's
+/// The bundled course's shape, from `modules/*`: 167
+/// lessons the oracle covers, 116 with a `python` check (Regex chapter 1's
 /// seven pattern lessons, chapter 2's eight, chapter 3's seven and chapter
 /// 4's three, Security practitioner part 1's eight crypto lessons, part
 /// 3's two sshd_config lessons, two function lessons and three identity
-/// lessons, and part 4's hash-the-evidence among them) and 47 with
-/// `sql_rows` (part 3's five among them; no lesson has both).
+/// lessons, part 4's hash-the-evidence, and SQL's sqlcheck lessons among
+/// them) and 51 with `sql_rows` (part 3's five among them; no lesson has
+/// both).
 #[test]
 fn parity_covers_every_python_and_sql_lesson() {
     let ms = modules();
@@ -79,7 +80,7 @@ fn parity_covers_every_python_and_sql_lesson() {
         .count();
     assert_eq!(ms.len(), folders, "every course folder in modules/ loads");
     let ls = parity_lessons(&ms);
-    // The lessons left out for being Neovim ones are exactly the Vim module's two projects.
+    // The lessons left out for being Neovim ones are exactly the Vim module's projects.
     let mut skipped: Vec<String> = ms
         .iter()
         .flat_map(|m| m.lessons().map(move |l| (m, l)))
@@ -88,10 +89,21 @@ fn parity_covers_every_python_and_sql_lesson() {
         .map(|(m, l)| m.lesson_id(l))
         .collect();
     skipped.sort();
-    assert_eq!(skipped, ["vim/tidy-the-config", "vim/tidy-the-file"]);
+    assert_eq!(
+        skipped,
+        [
+            "vim/csv-to-sql",
+            "vim/move-the-section",
+            "vim/packing-list",
+            "vim/rename-the-variable",
+            "vim/tidy-the-config",
+            "vim/tidy-the-file",
+            "vim/tidy-the-settings",
+        ]
+    );
     let python = ls.iter().filter(|(_, l)| has_python(&l.check)).count();
     let sql = ls.iter().filter(|(_, l)| has_sql_rows(&l.check)).count();
-    assert_eq!((ls.len(), python, sql), (151, 104, 47));
+    assert_eq!((ls.len(), python, sql), (167, 116, 51));
     // Every one can be done on a server with the sandbox on, so every one
     // must give the local verdict there.
     let refused: Vec<String> = ls
@@ -325,7 +337,7 @@ fn sql_syntax_mutant_reaches_sqlite_error() {
         .into_iter()
         .filter(|(_, l)| has_sql_rows(&l.check))
         .collect();
-    assert_eq!(ls.len(), 47);
+    assert_eq!(ls.len(), 51);
     let problems: Vec<String> = par(&ls, |&(m, l)| {
         let sol = solution(m, l);
         let (file, text) = target(l, &sol).expect("a SQL file");
@@ -426,13 +438,13 @@ fn sandbox_parity() {
 
     // The inputs, derived from `modules/*` and pinned, so the oracle can't
     // quietly shrink to starters and solutions. Every lesson has a starter
-    // and a solution, every `python` lesson a missing-file input (104).
-    // Default: one variant per lesson (151). PARITY_FULL=1: every variant
+    // and a solution, every `python` lesson a missing-file input (116).
+    // Default: one variant per lesson (167). PARITY_FULL=1: every variant
     // (818) and every distinct case mistake (156), 1380 inputs in all.
     let lessons = ls.len();
     assert_eq!(count(&|n| n == "starter"), lessons);
     assert_eq!(count(&|n| n == "solution"), lessons);
-    assert_eq!(missing_count, 104, "missing-file inputs");
+    assert_eq!(missing_count, 116, "missing-file inputs");
     if full {
         assert_eq!(
             (mutant_count, case_count),
@@ -446,6 +458,6 @@ fn sandbox_parity() {
             (lessons, 0),
             "variants, case mistakes"
         );
-        assert_eq!(inputs.len(), 3 * lessons + 104);
+        assert_eq!(inputs.len(), 3 * lessons + 116);
     }
 }

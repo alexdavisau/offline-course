@@ -1319,6 +1319,22 @@ A project file with `-- Question N` sections can grade one section as a labelled
 
 Limits: it reads the **first** query under each marker and fails if there are two; a `--` inside a string literal is treated as a comment by `require` (not by the query itself); and it grades the result of one `SELECT`, not the effect of statements that change the database. Fail lines go through `json.dumps`, so quotes in a message are safe.
 
+**`main_state`: statements that change the database.** A lesson about `CREATE TABLE`, constraints, `INSERT`, `UPDATE`, `DELETE`, views or indexes can't be graded by the rows of one `SELECT`: what matters is the database the learner's statements leave. `sqlcheck.main_state(script_file, seed, goals)` runs the learner's whole file, statement by statement in autocommit mode (as **Run** does), on a fresh copy of the seed, then runs the author's tests on what's left. `goals` is `{goal name: goal}`, and the check's argument names the goal (`q1`, or a project's own names). A goal is `{"tests": [...], "also": [...], "errors": [(regex, nudge)]}`; the tests run in order and the first that fails gives the fail line. Each test has a `fail` line and one of:
+
+| Key | Holds when |
+|---|---|
+| `rows` (with `want`, optional `ordered`) | a query on the final database returns those rows |
+| `rejects` / `accepts` | a statement fails / works, inside a savepoint that's undone (a constraint at work) |
+| `plan` (with `match`) | the `EXPLAIN QUERY PLAN` detail for a query matches the regex (an index in use) |
+| `text` | the learner's file, comments removed, matches the regex (any case) |
+| `shown` | a cell of the learner's own results matches the regex |
+
+`negate = true` turns a test round (for text the file must not hold). A `rows` or `plan` probe that fails to run, a missing table say, fails the test whether negated or not. A variant in `also`, `{"before": "<SQL>", "tests": [...], "fail": "..."}`, runs the file again with `before` applied to the seed first (a new customer, a changed price): rows worked out from the data follow it, rows typed in don't. `errors` adds a nudge to "statement N failed: ..." when SQLite's message matches. Fixed messages: "write your statements first" (no statements), "a transaction is still open at the end of the file: ..." (a `BEGIN` with no `COMMIT`), ATTACH, DETACH and VACUUM refused, and a 5-second limit for the learner's statements and another for the tests' own queries ("checking what your statements made took too long: ...", for a view that never stops). The changing-data, modelling and loyalty-table lessons (SQL chapters 9 and 11) are the models.
+
+- **Probe with values no learner will type.** A learner often leaves a test `INSERT` in the file. A probe row that reuses the lesson's example values (id 1, the example email) then clashes with it, and correct rules fail with the wrong diagnosis: use ids such as 91 and emails at `example.invalid`.
+- **A project checked step by step:** word each goal's tests so they hold as soon as their step is written. A later step that removes rows mustn't make an earlier goal fail: test only the rows that step keeps.
+- **No `EXPLAIN QUERY PLAN` in a starter or solution with a `[run]`:** the sqlite3 CLI draws a plan as a tree while Run prints a table, and the ids differ between SQLite versions, so its golden file can't match. Grade plans with a `plan` test instead.
+
 ### casecheck.py (case modules)
 
 Each case module (`kind = "case"`) carries the case check engine, `_lib/casecheck.py`, adapted from the same code as `sqlcheck.py`. It runs as a `python` check with `script = "../../_lib/casecheck.py"`, and has two modes: `casecheck.py rows <clue>` (`args = ["rows", "<clue>"]`) checks a clue's `query.sql` (rows in any order, columns in any order, found by their values), and `casecheck.py accuse <goal>` checks one goal of `accusation.sql` (the `-- label:` lines, the corrected count under `-- Corrected count`, a stretch query under `-- Stretch`). Like `sqlcheck.py`, a header that names one of the clue's columns must label that column, so swapped aliases fail.

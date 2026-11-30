@@ -1,0 +1,21 @@
+          name             category    price  below_top
+------------------------  -----------  -----  ---------
+Flat white                coffee         5.0        0.5
+Long black                coffee         4.5        1.0
+Cappuccino                coffee         5.0        0.5
+Latte                     coffee         5.0        0.5
+Mocha                     coffee         5.5        0.0
+Piccolo                   coffee         4.0        1.5
+Iced coffee               cold drinks    7.0        0.0
+Fresh orange juice        cold drinks    6.5        0.5
+Lemon lime bitters        cold drinks    6.0        1.0
+Nan's banana bread        food           6.5        9.5
+Ham and cheese croissant  food           8.5        7.5
+Avocado toast             food          16.0        0.0
+Bacon and egg roll        food          12.5        3.5
+Almond croissant          food           7.0        9.0
+Blueberry muffin          food           5.0       11.0
+English breakfast         tea            4.5        1.5
+Peppermint tea            tea            4.5        1.5
+Chai latte                tea            5.5        0.5
+Matcha latte              tea            6.0        0.0

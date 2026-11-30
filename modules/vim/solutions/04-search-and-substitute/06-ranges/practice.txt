@@ -1,0 +1,9 @@
+Week 1
+todo: paint the fence
+todo: fix the gate
+Week 2
+done: clean the gutters
+done: trim the hedge
+done: mow the lawn
+Week 3
+todo: wash the windows

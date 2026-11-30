@@ -1,0 +1,13 @@
+customer_id       name        order_lines  place
+-----------  ---------------  -----------  -----
+         12  Ethan Brown               10      1
+          4  Aisha Rahman              10      1
+         17  Isla Chen                  8      3
+         10  Sam Lee                    7      4
+          6  Priya Natarajan            7      4
+          3  Sam Lee                    7      4
+         19  Hana Sato                  6      7
+         18  Mateo Garcia               6      7
+         16  Hamish Campbell            6      7
+          8  Grace Kim                  6      7
+          2  Oliver Nguyen              6      7

@@ -1,0 +1,8 @@
+customer_id       name        order_lines
+-----------  ---------------  -----------
+          3  Sam Lee                    7
+          4  Aisha Rahman              10
+          6  Priya Natarajan            7
+         10  Sam Lee                    7
+         12  Ethan Brown               10
+         17  Isla Chen                  8

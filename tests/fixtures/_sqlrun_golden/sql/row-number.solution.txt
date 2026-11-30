@@ -1,0 +1,8 @@
+          name            price  position
+------------------------  -----  --------
+Avocado toast              16.0         1
+Bacon and egg roll         12.5         2
+Ham and cheese croissant    8.5         3
+Almond croissant            7.0         4
+Nan's banana bread          6.5         5
+Blueberry muffin            5.0         6

@@ -1,0 +1,5 @@
+price = 12
+tax = price * 0.1
+prices = [12, 15, 20]
+total = price + tax
+print(price, total)

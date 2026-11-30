@@ -370,8 +370,9 @@ fn migration_keeps_local_verdicts() {
     // lessons and a terminal project), then its chapter 16 (two script
     // lessons and a script project), then its chapter 17 (three Python
     // editor lessons, a SQL editor lesson and a SQL project), then part 4's
-    // chapter 18 (a Python editor lesson and a script lesson).
-    const AFTER_2C: [(&str, &str); 23] = [
+    // chapter 18 (a Python editor lesson and a script lesson), then Content
+    // Wave 6: SQL's chapters 9 to 11 and Vim's chapters 3 to 7.
+    const AFTER_2C: [(&str, &str); 31] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
@@ -398,6 +399,14 @@ fn migration_keeps_local_verdicts() {
         ("security-practitioner-3", "05-automation-and-orchestration"),
         ("security-practitioner-3", "06-identity-and-access"),
         ("security-practitioner-4", "01-incidents-and-investigations"),
+        ("sql", "09-changing-data"),
+        ("sql", "10-window-functions"),
+        ("sql", "11-modelling-and-performance"),
+        ("vim", "03-copy-paste-and-visual"),
+        ("vim", "04-search-and-substitute"),
+        ("vim", "05-repeat-and-macros"),
+        ("vim", "06-jumps-buffers-and-windows"),
+        ("vim", "07-formatting-and-ex-power"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()

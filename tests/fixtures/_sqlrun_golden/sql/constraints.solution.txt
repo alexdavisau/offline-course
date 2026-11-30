@@ -1,0 +1,6 @@
+   name       type
+-----------  -------
+staff_id     INTEGER
+name         TEXT
+email        TEXT
+hourly_rate  REAL

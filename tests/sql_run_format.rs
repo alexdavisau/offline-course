@@ -10,7 +10,9 @@
 //! `asset-inventory`, `triage-findings` and `remediation-queue`) came
 //! later, the same way, from `/home/linuxbrew/.linuxbrew/bin/sqlite3`
 //! 3.54.1, the CLI on the machine that built them, as were the four of
-//! chapter 17 (`access-review-query` and `quarterly-access-audit`).
+//! chapter 17 (`access-review-query` and `quarterly-access-audit`), and the
+//! SQL module's Content Wave 6 chapters (Changing data onwards), from the
+//! same 3.54.1 CLI on Pinky.
 //! `_probes/<name>.sql`
 //! are edge cases (alignment, reals, blobs, control characters, wide
 //! characters, several lines in a value, how the CLI cuts its input into
@@ -119,9 +121,9 @@ fn sql_run_matches_sqlite3_cli() {
         }
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
-    // 73 SQL Runs (sql 56, case 12, Security practitioner part 3 5), each on
+    // 89 SQL Runs (sql 72, case 12, Security practitioner part 3 5), each on
     // its starter and solution.
-    assert_eq!(compared, 146);
+    assert_eq!(compared, 178);
     let files = fs::read_dir(GOLDEN)
         .unwrap()
         .map(|e| e.unwrap().path())

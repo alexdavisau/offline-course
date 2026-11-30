@@ -1,0 +1,8 @@
+   name     price
+----------  -----
+Flat white    5.5
+Long black    5.0
+Cappuccino    5.5
+Latte         5.5
+Mocha         6.0
+Piccolo       4.5

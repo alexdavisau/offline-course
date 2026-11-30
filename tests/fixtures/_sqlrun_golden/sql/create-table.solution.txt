@@ -1,0 +1,6 @@
+    name       type
+------------  -------
+supplier_id   INTEGER
+name          TEXT
+phone         TEXT
+delivery_fee  REAL

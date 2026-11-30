@@ -1,0 +1,12 @@
+INVOICE FINAL
+item: chairs 4
+item: tables 2
+item: cups 50
+item: urn 1
+item: lights 6
+item: rug 1
+item: fan 2
+Total items: 10
+item: bins 3
+item: signs 5
+notes: paid in cash
