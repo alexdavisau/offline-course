@@ -805,7 +805,7 @@ async function route() {
       const two = parts.length === 2;
       // The installed app with no signal: Admin is the server's, so it says
       // so as other server-only pages do, rather than a form that can't save.
-      if (standalone() && navigator.onLine === false) show(h("section", { class: "page manage-page" }, h("h1", {}, "Admin"), adminNav(tab, me), errorBox(new Error(api.UNREACHABLE))));
+      if (standalone() && navigator.onLine === false) show(h("section", { class: "page manage-page" }, h("h1", {}, "Admin"), adminNav(tab, me), errorBox(new Error(api.NEEDS_SIGNAL))));
       else if (tab === "site" && two) show(siteNameView(ctx));
       else if (tab === "themes" && two) show(await settingsView({ name: params.get("name"), base: "#/admin/themes" }, ctx));
       else if (tab === "users" && two) show(await adminUsersView({}, ctx));

@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- In the installed phone app, Admin and other server pages with no signal say "Needs signal. This opens as soon as you're back online." instead of the local app's "Can't reach the training app. Is it still running?".
 - Sync my courses on a phone says "The server couldn't take your answers (error N)" (or "couldn't send your courses") when the server answers with an error, instead of "Couldn't reach the server", which now means only that no answer came.
 - Opening the local app while a copy of it is already running but unhealthy (its health check fails, for example a data folder it can no longer write) now says so, with the reason, instead of "another program is using this port". `/healthz`'s 503 answer carries `"app": "trainer"` for this.
 - On a phone, a course card says "N lessons ready on this phone" only for lessons the installed app has stored. A phone-width browser tab, or the app before its first sync, no longer shows a count with nothing saved.
