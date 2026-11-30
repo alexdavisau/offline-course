@@ -32,6 +32,9 @@
 //! sandbox_only = true               # optional: not graded natively (the host's
 //!                                   # Python has pbkdf2_hmac, so a call the code
 //!                                   # hides from the check passes there)
+//! alone = true                      # optional: graded with nothing else in the
+//!                                   # sandbox (a check near its 20 s budget, which
+//!                                   # waits for slots and CPU would eat)
 //! ```
 //!
 //! A project's messages read `<goal>: <message>`, stretch goals included.
@@ -40,6 +43,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::process::Command;
+use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -76,6 +80,19 @@ struct Variant {
     #[serde(default)]
     #[cfg_attr(not(feature = "local"), allow(dead_code))]
     sandbox_only: bool,
+    #[serde(default)]
+    alone: bool,
+}
+
+/// Every sandbox check here holds this for reading; an `alone` variant
+/// holds it for writing, so it runs with the sandbox to itself. The goals'
+/// 20 s budget counts time spent waiting for a slot, and this file's tests
+/// run side by side on the same four slots.
+static TURN: RwLock<()> = RwLock::new(());
+
+fn shared_check(m: &Module, l: &Lesson, work: Files) -> CheckOutcome {
+    let _turn = TURN.read().unwrap_or_else(|e| e.into_inner());
+    sandbox_check(m, l, work)
 }
 
 fn sp_modules() -> Vec<Module> {
@@ -268,8 +285,8 @@ fn sp_python_lessons_in_the_sandbox() {
         .collect();
     assert_eq!(ls.len(), 21);
     let results = par(&ls, |&(m, l)| {
-        let sol = sandbox_check(m, l, solution(m, l));
-        let start = sandbox_check(m, l, starter(l));
+        let sol = shared_check(m, l, solution(m, l));
+        let start = shared_check(m, l, starter(l));
         #[cfg(feature = "local")]
         let native = Some((
             lessons::native_check(m, l, &solution(m, l)),
@@ -285,7 +302,7 @@ fn sp_python_lessons_in_the_sandbox() {
         .iter()
         .map(|&(m, l)| {
             let started = Instant::now();
-            sandbox_check(m, l, solution(m, l));
+            shared_check(m, l, solution(m, l));
             (started.elapsed(), l.key.as_str())
         })
         .collect();
@@ -332,17 +349,30 @@ fn sp_python_variants_in_the_sandbox() {
             }
         }
     }
-    let results = par(&inputs, |(m, l, v)| {
+    let grade = |(m, l, v): &(&Module, &Lesson, Variant)| {
         let files = variant_files(m, l, v);
         let started = Instant::now();
-        let sandbox = sandbox_check(m, l, files.clone());
+        let sandbox = if v.alone {
+            let _turn = TURN.write().unwrap_or_else(|e| e.into_inner());
+            sandbox_check(m, l, files.clone())
+        } else {
+            shared_check(m, l, files.clone())
+        };
         let took = started.elapsed();
         #[cfg(feature = "local")]
         let native = (!v.sandbox_only).then(|| lessons::native_check(m, l, &files));
         #[cfg(not(feature = "local"))]
         let native: Option<CheckOutcome> = None;
         (sandbox, native, took)
-    });
+    };
+    // The others four at a time, then each `alone` variant by itself.
+    let mut results = par(&inputs, |i| (!i.2.alone).then(|| grade(i)));
+    for (i, r) in inputs.iter().zip(results.iter_mut()) {
+        if r.is_none() {
+            *r = Some(grade(i));
+        }
+    }
+    let results: Vec<_> = results.into_iter().map(Option::unwrap).collect();
     let mut problems = Vec::new();
     let mut slowest = (Duration::ZERO, String::new());
     for ((_, l, v), (sandbox, native, took)) in inputs.iter().zip(&results) {
