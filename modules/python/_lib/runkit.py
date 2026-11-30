@@ -24,11 +24,25 @@ import tempfile
 import checkkit
 
 # The launcher used on WASI: it puts the arguments in sys.argv and the learner's folder first on
-# sys.path, as `python3 main.py args...` would, then runs the file as __main__.
-_LAUNCH = """import runpy, sys
+# sys.path, as `python3 main.py args...` would, then runs the file as __main__. An uncaught
+# exception is written as CPython writes it: a traceback from the learner's own frame on (the
+# launcher's and runpy's are left out), or for an error with no frame of theirs, such as a
+# syntax error, just its last lines. checkkit._run_in_process alone writes only the last line,
+# so a check couldn't tell a crash from a deliberate exit by "Traceback".
+_LAUNCH = """import runpy, sys, traceback
 sys.argv = {argv!r}
 sys.path.insert(0, {folder!r})
-runpy.run_path({path!r}, run_name="__main__")
+try:
+    runpy.run_path({path!r}, run_name="__main__")
+except Exception as e:
+    tb = e.__traceback__
+    while tb is not None and tb.tb_frame.f_code.co_filename != {path!r}:
+        tb = tb.tb_next
+    if tb is None:
+        sys.stderr.write("".join(traceback.format_exception_only(type(e), e)))
+    else:
+        sys.stderr.write("".join(traceback.format_exception(type(e), e, tb)))
+    raise SystemExit(1)
 """
 
 
@@ -40,8 +54,6 @@ def _run(path, args, timeout):
     if not os.path.isfile(path):
         checkkit._stop(f"couldn't find {path} — has it been saved?")
     if sys.platform == "wasi":
-        if not args:
-            return checkkit._run_in_process(path)
         folder = os.path.dirname(os.path.abspath(path))
         with tempfile.TemporaryDirectory() as tmp:
             launcher = os.path.join(tmp, "launch.py")

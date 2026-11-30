@@ -87,6 +87,24 @@ class RunKit(unittest.TestCase):
         self.assertEqual(self.both(shape), (1, "a\n", "ValueError: boom"))
         self.assertEqual(self.both(shape, "x"), (1, "a\n", "ValueError: boom"))
 
+    def test_uncaught_exception_shows_a_traceback_everywhere(self):
+        # Checks tell a crash from a deliberate exit by "Traceback" on stderr: the sandbox must
+        # write one too, with the file's own line in it and the error last.
+        p = self.path("import sys\n\nn = int(sys.argv[1])\n")
+
+        def shape(*args):
+            code, out, err = runkit.run_result(p, args)
+            lines = err.strip().splitlines()
+            return code, lines[0], 'main.py", line 3' in err, lines[-1]
+
+        want = (1, "Traceback (most recent call last):", True, "IndexError: list index out of range")
+        self.assertEqual(self.both(shape), want)
+        self.assertEqual(self.both(shape, "x")[0::3], (1, "ValueError: invalid literal for int() with base 10: 'x'"))
+        self.assertEqual(self.both(shape, "x")[1], "Traceback (most recent call last):")
+        # A deliberate exit is still not a traceback.
+        q = self.path("import sys\nsys.exit('no')\n")
+        self.assertEqual(self.both(lambda: runkit.run_result(q)), (1, "", "no\n"))
+
     def test_argparse_reads_the_same(self):
         p = self.path(
             "import argparse\n"
