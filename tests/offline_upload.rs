@@ -504,3 +504,38 @@ async fn offline_upload_bad_shape_refused_alone() {
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+/// An answer made on a phone for a lesson the server checks without running
+/// code is taken even when the lesson isn't offline-tier to this server: a
+/// narrower regex scanner in a later version mustn't strand answers phones
+/// made under an earlier one (Phase 17 review M3). Here the pattern is
+/// outside the phone's subset today.
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_takes_a_code_free_lesson_outside_the_phone_tier() {
+    let env = Env::new();
+    let letters = "+++\nkey = \"letters\"\nwork_area = \"answer\"\n\n[check]\ntype = \"answer\"\n\
+         match = \"regex\"\nexpected = \"\\\\p{L}+\"\n+++\n# Letters\n\n## Concept\n\nC.\n\n\
+         ## Example\n\nE.\n\n## Try it\n\nT.\n\n## Check\n\nLetters only.\n";
+    let files = zips::with(
+        larch("1.0.0", "blue"),
+        "01-start/03-letters/lesson.md",
+        letters,
+    );
+    let files = zips::with(files, "solutions/01-start/03-letters/answer.txt", "abc\n");
+    env.import(&files).await;
+    let results = env
+        .statuses(
+            &env.lee,
+            json!([
+                change("c1", "1.0.0", "letters", json!("abc"), true, now() - 60),
+                change("c2", "1.0.0", "letters", json!("a1"), false, now() - 50),
+            ]),
+        )
+        .await;
+    assert_eq!(status_of(&results), ["recorded", "recorded"], "{results:?}");
+    assert_eq!(results[0]["passed"], true);
+    assert_eq!(results[1]["passed"], false);
+    let pass = env.passes(&env.lee);
+    assert_eq!(pass.len(), 1);
+    assert_eq!(pass[0].lesson_id, "larch/letters");
+}

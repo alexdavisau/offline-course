@@ -30,8 +30,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::api::{
-    attempt_detail, blocking, choice_items, event_time, has_sandbox, internal, module_view,
-    new_event, pass_detail, phone_window_of, render, viewer,
+    attempt_detail, blocking, choice_items, event_time, internal, module_view, new_event,
+    pass_detail, phone_window_of, render, viewer,
 };
 use super::prefs::game_off;
 use super::{error, resolve_learner, ApiError, ApiJson, AppState};
@@ -43,7 +43,8 @@ use crate::game;
 use crate::image::{lesson_image, valid_asset_name, ImageKind};
 use crate::module::{is_identifier, learner_sections, parse_version, Lesson, Module};
 use crate::offline::saved::{SaveOutcome, SavedAnswer};
-use crate::offline::{offline_solution, offline_spec, phone_tier, PhoneTier};
+use crate::offline::tier::checks_without_code;
+use crate::offline::{offline_solution, offline_spec};
 use crate::progress::{done_keys, event_owner, events_in, insert_event, Event, EventKind, Learner};
 use crate::validate::run_in_with;
 use crate::work_store::DraftContent;
@@ -665,7 +666,7 @@ fn phone_time(state: &AppState, at: i64) -> i64 {
 /// as the check route does, and records the attempt and any pass for
 /// `learner_id` at `when`, under `change_id` and `<change_id>:passed`,
 /// both in one transaction; then saves what was given as the check route
-/// saves a draft. Only a lesson the phone checks offline is taken.
+/// saves a draft. Only a lesson checked without running code is taken.
 fn record_checked(
     state: &AppState,
     learner_id: &str,
@@ -675,7 +676,10 @@ fn record_checked(
     given: &Given,
     when: i64,
 ) -> anyhow::Result<Status> {
-    if phone_tier(l, has_sandbox(state)) != PhoneTier::Offline {
+    // Any lesson checked without running code, not only today's offline
+    // tier: a later, narrower regex scanner mustn't strand answers made
+    // under an earlier one.
+    if !checks_without_code(l) {
         return Ok(Status::Refused(format!(
             "{} {} lesson {} isn't one a phone checks offline",
             m.id, m.version, l.key

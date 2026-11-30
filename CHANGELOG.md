@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The server takes a phone's offline answer for any lesson it checks without running code, not only lessons that are offline-ready under its own regex scanner, so a later, stricter scanner can't strand answers phones already made.
 - The profile page's Sign out button keeps saying "Signing out…", disabled, when the page is drawn again while signing out waits.
 - In the installed phone app, Admin and other server pages with no signal say "Needs signal. This opens as soon as you're back online." instead of the local app's "Can't reach the training app. Is it still running?".
 - Sync my courses on a phone says "The server couldn't take your answers (error N)" (or "couldn't send your courses") when the server answers with an error, instead of "Couldn't reach the server", which now means only that no answer came.
