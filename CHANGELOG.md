@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Python 0.3.0 (Content Wave 5): eight new chapters, 58 lessons, each ending in a project. Collections (dicts, tuples, sets, sorting by a key, comprehensions); Text (slicing, split and join, format specs, encodings); Files (paths, `with`, writing, the csv module, pathlib); Errors and command-line programs (tracebacks, try/except, raise, `sys.argv`, exit codes, argparse, the main guard); Modules and the standard library (imports, your own module, datetime with a chosen fixed offset, json, Counter); Testing (assert, unittest, edge cases, tests first, and a project whose tests must catch seeded bugs); Classes (`__init__`, methods, `__str__`, dataclasses); and Python for data (profiling a CSV export: blanks, distinct values, repeats and ranges). Every lesson works on a phone: checks are Python checks, with no `[run] cmd` or `file_equals`.
+- `modules/python/_lib/runkit.py`: check helpers only the Python module needs (running the learner's file with command-line arguments and keeping its exit code, calling a function that may raise, and swapping in another version of one function), kept beside `checkkit.py`, which stays byte-identical across modules.
+
 ### Changed
 
 - The GitHub repository is now `alexdavisau/trainersaurus` (it was `offline-course`). Old links redirect. The README, contributing and security guides and the issue forms point at the new name.

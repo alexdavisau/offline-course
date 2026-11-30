@@ -1,6 +1,6 @@
 id = "python"
-version = "0.2.0"
+version = "0.3.0"
 title = "Python"
 kind = "tech"
-summary = "Python fundamentals: variables, types, decisions, lists and loops, functions, and the built-in docs."
+summary = "Python fundamentals: variables, types, decisions, lists and loops, functions, collections, text, files, errors and command-line programs, modules, testing, classes, and working with data."
 glyph = "py"
