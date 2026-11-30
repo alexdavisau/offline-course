@@ -1,0 +1,3 @@
+name; age; town
+Kai; 34; Bega; NSW
+Lena; 29; Orange

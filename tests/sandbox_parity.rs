@@ -93,8 +93,9 @@ fn parity_covers_every_python_and_sql_lesson() {
         skipped,
         [
             "vim/packing-list",
+            "vim/rename-the-variable",
             "vim/tidy-the-config",
-            "vim/tidy-the-file"
+            "vim/tidy-the-file",
         ]
     );
     let python = ls.iter().filter(|(_, l)| has_python(&l.check)).count();
