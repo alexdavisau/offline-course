@@ -423,14 +423,22 @@ fn run_local(
         Ok(listener) => listener,
         Err(e) => {
             if port != 0 {
-                if let Some(url) = rt.block_on(running_app(port)) {
-                    println!("Training is already running at {url}");
-                    if open {
-                        if let Err(e) = trainer::platform::open_browser(&url) {
-                            eprintln!("could not open a browser: {e}");
+                match rt.block_on(running_app(port)) {
+                    Some(RunningApp::Healthy(url)) => {
+                        println!("Training is already running at {url}");
+                        if open {
+                            if let Err(e) = trainer::platform::open_browser(&url) {
+                                eprintln!("could not open a browser: {e}");
+                            }
                         }
+                        return Ok(());
                     }
-                    return Ok(());
+                    Some(RunningApp::Unhealthy(reason)) => anyhow::bail!(
+                        "cannot bind 127.0.0.1:{port}: Training is already running on this port \
+                         but isn't healthy ({reason}). Quit it (or restart the computer), then \
+                         open the app again"
+                    ),
+                    None => {}
                 }
             }
             let busy = e.kind() == std::io::ErrorKind::AddrInUse;
@@ -531,20 +539,38 @@ fn run_local(
 /// they left, before the app exits anyway.
 const QUIT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// The address of this app when it is the program answering on `port`:
-/// its `/healthz` answers 200 as the local role with the app's marker.
-/// Anything else, including no answer within two seconds, is `None`.
-async fn running_app(port: u16) -> Option<String> {
+/// This app, found answering on `port`.
+enum RunningApp {
+    /// Its `/healthz` answers 200 as the local role: its address.
+    Healthy(String),
+    /// Its `/healthz` answers 503 with the app's marker: the reason given.
+    Unhealthy(String),
+}
+
+/// This app when it is the program answering on `port`: its `/healthz`
+/// carries the app's marker, with 200 as the local role (healthy) or 503
+/// (unhealthy). Anything else, including no answer within two seconds, is
+/// `None`.
+async fn running_app(port: u16) -> Option<RunningApp> {
     let url = format!("http://127.0.0.1:{port}/");
     let client = trainer::sync::http::Client::new().with_timeout(std::time::Duration::from_secs(2));
     let (status, body) = client
         .request(hyper::Method::GET, &format!("{url}healthz"), None, None)
         .await
         .ok()?;
-    let is_us = status == hyper::StatusCode::OK
-        && body.get("app").and_then(|v| v.as_str()) == Some(trainer::web::APP_MARKER)
+    if body.get("app").and_then(|v| v.as_str()) != Some(trainer::web::APP_MARKER) {
+        return None;
+    }
+    if status == hyper::StatusCode::SERVICE_UNAVAILABLE {
+        let reason = body
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .unwrap_or("no reason given");
+        return Some(RunningApp::Unhealthy(reason.to_string()));
+    }
+    let is_local = status == hyper::StatusCode::OK
         && body.get("role").and_then(|v| v.as_str()) == Some("local");
-    is_us.then_some(url)
+    is_local.then_some(RunningApp::Healthy(url))
 }
 
 /// Whether the program on `port` is an older copy of this app, from before

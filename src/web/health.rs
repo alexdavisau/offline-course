@@ -13,7 +13,7 @@ use super::AppState;
 /// answers `SELECT 1`, a probe file can be written to and removed from the
 /// data directory, and, on a server with a sandbox, its last self-test
 /// passed (`"sandbox": "ok"`; `"off"` without one). Otherwise 503
-/// `{"ok": false, "reason"}`, a fixed text: "database unavailable", "data
+/// `{"ok": false, "app": "trainer", "reason"}`, the reason a fixed text: "database unavailable", "data
 /// directory not writable", "health probe failed", or for the sandbox only
 /// "sandbox: self-test failed" or "sandbox: self-test stale". The route is
 /// public, so the detail (a database error, a path, the self-test's output)
@@ -56,14 +56,15 @@ pub(super) async fn healthz(State(state): State<AppState>) -> Response {
         }
         Err(reason) => (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "ok": false, "reason": reason })),
+            Json(json!({ "ok": false, "app": APP_MARKER, "reason": reason })),
         )
             .into_response(),
     }
 }
 
-/// `"app"` in the 200 body: how a second `trainer local` on a busy port
-/// knows the program there is this app, and reuses it.
+/// `"app"` in the 200 and 503 bodies: how a second `trainer local` on a
+/// busy port knows the program there is this app, and reuses it (or says
+/// it is unhealthy).
 pub const APP_MARKER: &str = "trainer";
 
 /// The 503 reason when the database doesn't answer.
