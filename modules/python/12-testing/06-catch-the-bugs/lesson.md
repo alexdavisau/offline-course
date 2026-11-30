@@ -17,19 +17,11 @@ args = ["good"]
 timeout_secs = 20
 
 [[check.items]]
-name = "they catch the lost cents"
+name = "they catch shares that are off by a cent"
 [check.items.check]
 type = "python"
 script = "check.py"
-args = ["remainder"]
-timeout_secs = 20
-
-[[check.items]]
-name = "they catch the extra cents going to the wrong people"
-[check.items.check]
-type = "python"
-script = "check.py"
-args = ["order"]
+args = ["shares"]
 timeout_secs = 20
 
 [[check.items]]
@@ -55,7 +47,7 @@ python = "main.py"
 
 ## Concept
 
-This is the chapter's project. There's no new idea in it. `main.py` has a function that splits a bill fairly, and it works. Your job is to write the tests that would catch someone breaking it later. The check plays that someone: it breaks the function in four different ways, and each goal ticks off when your tests catch one.
+This is the chapter's project. There's no new idea in it. `main.py` has a function that splits a bill fairly, and it works. Your job is to write the tests that would catch someone breaking it later. The check plays that someone: it breaks the function in four different ways, and the goals tick off as your tests catch them.
 
 ## Example
 
@@ -86,10 +78,9 @@ Think about edges for each rule: a bill that divides evenly and one that doesn't
 
 ## Check
 
-Five named goals. The first runs your tests against the right `split_bill`, and they must all pass (with at least four `test_` functions, run by `unittest.main()` under the main guard). Each of the others swaps in a broken `split_bill` and runs your tests again, and at least one of them must fail:
+Four named goals. The first runs your tests against the right `split_bill`, and they must all pass (with at least four `test_` functions, run by `unittest.main()` under the main guard). Each of the others swaps in a broken `split_bill` and runs your tests again, and at least one of them must fail:
 
-- **the lost cents:** a version where everyone pays the bill divided evenly, rounded down, so a cent or two go missing;
-- **the extra cents going to the wrong people:** a version where the last people, not the first, pay the extra cent;
+- **shares that are off by a cent:** two versions, and your tests must catch both: one where everyone pays the bill divided evenly, rounded down, so a cent or two go missing, and one where the last people, not the first, pay the extra cent;
 - **a forgotten tip:** a version that ignores `tip_percent`;
 - **a missing refusal:** a version that gives back an empty list for 0 people instead of raising.
 

@@ -34,6 +34,11 @@ runpy.run_path({path!r}, run_name="__main__")
 
 def _run(path, args, timeout):
     args = [str(a) for a in args]
+    # A missing file is the learner's to fix, and gets one verdict everywhere: CPython exits
+    # with 2 for a script it can't open, the sandbox with 1, and either could look like a
+    # deliberate exit code to a check.
+    if not os.path.isfile(path):
+        checkkit._stop(f"couldn't find {path} — has it been saved?")
     if sys.platform == "wasi":
         if not args:
             return checkkit._run_in_process(path)

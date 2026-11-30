@@ -26,14 +26,14 @@ def split_bill(total, people, tip_percent=0):
     return [share + 1 if i < extra else share for i in range(people)]
 '''
 BUGS = {
-    "remainder": ("the lost cents", '''
+    "shares": ("one where a cent or two go missing", '''
 def split_bill(total, people, tip_percent=0):
     if people < 1:
         raise ValueError("people must be 1 or more")
     to_pay = total + total * tip_percent // 100
     return [to_pay // people] * people
 '''),
-    "order": ("the extra cents going to the wrong people", '''
+    "order": ("one where the last people, not the first, pay the extra cent", '''
 def split_bill(total, people, tip_percent=0):
     if people < 1:
         raise ValueError("people must be 1 or more")
@@ -41,14 +41,14 @@ def split_bill(total, people, tip_percent=0):
     share, extra = divmod(to_pay, people)
     return [share + 1 if i >= people - extra else share for i in range(people)]
 '''),
-    "tip": ("a forgotten tip", '''
+    "tip": ("one that forgets the tip", '''
 def split_bill(total, people, tip_percent=0):
     if people < 1:
         raise ValueError("people must be 1 or more")
     share, extra = divmod(total, people)
     return [share + 1 if i < extra else share for i in range(people)]
 '''),
-    "refuse": ("a missing refusal", '''
+    "refuse": ("one that gives back [] for 0 people instead of raising", '''
 def split_bill(total, people, tip_percent=0):
     if people < 1:
         return []
@@ -96,10 +96,13 @@ else:
         if code != 0:
             fails = ["your tests don't all pass on the right split_bill: press Run to see which, and check each expected answer against the rules"]
         elif goal in BUGS:
-            what, source = BUGS[goal]
-            code, out, err = runkit.run_result(runkit.swap_function(path, "split_bill", source, tmp))
-            if code == 0:
-                fails = [f"your tests all pass on a broken split_bill, {what}: add a test that would catch it"]
-        elif goal != "good":
+            # The shares goal has two broken versions to catch; each other goal has one.
+            for key in (goal, "order") if goal == "shares" else (goal,):
+                what, source = BUGS[key]
+                code, out, err = runkit.run_result(runkit.swap_function(path, "split_bill", source, tmp))
+                if code == 0:
+                    fails = [f"your tests all pass on a broken split_bill, {what}: add a test that would catch it"]
+                    break
+        elif goal != "good":  # "order" is part of "shares", not a goal of its own
             fails = [f"unknown goal {goal!r}"]
 checkkit.report(fails)

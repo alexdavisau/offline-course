@@ -150,6 +150,14 @@ class RunKit(unittest.TestCase):
                          ["share(1) doesn't fit share's parameters: it takes total, people"])
         self.assertEqual(stopped(runkit.call_raises, m, "leave"), ["leave() called exit() — remove it"])
 
+
+    def test_missing_file_stops_the_same_everywhere(self):
+        gone = os.path.join(tempfile.mkdtemp(), "main.py")
+        want = [f"couldn't find {gone} — has it been saved?"]
+        self.assertEqual(stopped(runkit.run_result, gone, ("--people", "2")), want)
+        with self.as_wasi():
+            self.assertEqual(stopped(runkit.run_result, gone), want)
+
     def test_swap_function(self):
         p = self.path(
             "import unittest\n\n"
