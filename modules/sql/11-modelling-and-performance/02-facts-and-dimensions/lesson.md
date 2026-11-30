@@ -19,7 +19,7 @@ Databases built for reports often sort their tables into two kinds:
 
 In the café, `orders` is the fact table: a row per order line, with `quantity` as its measure. `customers` and `items` are dimensions: you group sales by suburb, or by category, through them.
 
-Drawn out, the fact table sits in the middle with a dimension at the end of each key, like the points of a star, so this layout is called a **star schema**. Most report queries have the same shape: start from the facts, join out to the dimensions, then group.
+Drawn out, the facts sit in the middle with a dimension at the end of each key, like a star: a **star schema**. Most report queries start from the facts, join out to the dimensions, then group.
 
 ## Example
 

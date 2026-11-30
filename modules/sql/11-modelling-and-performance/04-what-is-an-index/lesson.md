@@ -12,19 +12,19 @@ hint = "an index on customer_id helps a query that looks rows up by customer_id.
 
 ## Concept
 
-To find customer 7's orders, SQLite with no help has to read **every** row of `orders` and keep the ones that match. With 124 rows that takes no time; with ten million it does.
+To find customer 7's orders, SQLite with no help reads **every** row of `orders`. With 124 rows that takes no time; with ten million it does.
 
-An **index** is a second, sorted list kept alongside a table: the values of one column (or a few), each with a pointer to its row. Like the index at the back of a book, it lets SQLite jump straight to the rows with `customer_id = 7` instead of reading from the first page to the last.
+An **index** is a sorted list kept alongside a table: the values of a column, each pointing to its row. It lets SQLite jump straight to `customer_id = 7`.
 
-What an index helps:
+It helps:
 
-- `WHERE` conditions on the indexed column: `= 7`, `> '2026-03-14'`, `BETWEEN`;
-- joins on that column, since a join looks rows up by key;
-- `ORDER BY` that column, since the list is already sorted.
+- `WHERE` on the indexed column: `= 7`, `> '2026-03-14'`, `BETWEEN`;
+- joins on that column;
+- `ORDER BY` that column, as the list is already sorted.
 
-What it costs: space, and time on every `INSERT`, `UPDATE` and `DELETE`, because the index has to be kept up to date too. So you add indexes for the questions that are asked often, not for every column.
+It costs space, and time on every `INSERT`, `UPDATE` and `DELETE`, which must keep it up to date. So index the questions asked often, not every column.
 
-A table's `INTEGER PRIMARY KEY` already works like an index: looking up `order_id = 40` is fast without one.
+A table's `INTEGER PRIMARY KEY` already works like one: `order_id = 40` is fast without an index.
 
 ## Example
 

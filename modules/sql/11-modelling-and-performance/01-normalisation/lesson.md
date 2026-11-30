@@ -20,11 +20,11 @@ The café could have kept everything in one wide table, one row per order line, 
 | 21 | Mia Thompson | Newtown | Latte | 2 |
 | 34 | Oliver Nguyen | Glebe | Flat white | 1 |
 
-It's easy to read, but every copy is a chance for a mistake. When Mia moves, every one of her rows has to change; miss one and the table says two different things. A customer with no orders can't be stored at all, and deleting someone's last order forgets them too.
+It's easy to read, but every copy is a chance for a mistake. When Mia moves, all her rows must change; miss one and the table says two things. A customer with no orders can't be stored at all.
 
-**Normalisation** is designing tables so that each fact is stored **once**. A customer's suburb lives in one row of `customers`; an order line holds only `customer_id`, the key that points there. A join (from **Joining two tables**) puts the pieces back together whenever you need them side by side.
+**Normalisation** is designing tables so each fact is stored **once**. A customer's suburb lives in one row of `customers`; an order line holds only `customer_id`, the key pointing there. A join (from **Joining two tables**) puts the pieces back together when you need them.
 
-That's how the café's tables are built: `customers`, `items` and `orders`, linked by their keys.
+That's how the café's `customers`, `items` and `orders` are built.
 
 ## Example
 
