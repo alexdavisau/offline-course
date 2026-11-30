@@ -685,10 +685,11 @@ fn sqlcheck_unit_tests_pass_in_sandbox() {
     let o = unit_tests_in_sandbox(lib, &["sqlcheck.py", "test_sqlcheck.py"]);
     assert_eq!(o.exit_code, Some(0), "{o:?}");
     // MainQuery runs sqlcheck in a subprocess, which WASI doesn't have, so
-    // its 3 tests skip there. The lessons' own checks run main_query in the
-    // sandbox end to end.
+    // its 3 tests skip there, as does StateCheck's main_state test. The
+    // lessons' own checks run main_query and main_state in the sandbox end
+    // to end.
     assert!(
-        o.stderr.trim_end().ends_with("OK (skipped=3)"),
+        o.stderr.trim_end().ends_with("OK (skipped=4)"),
         "{}",
         o.stderr
     );

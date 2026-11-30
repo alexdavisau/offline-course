@@ -745,6 +745,7 @@ class StateCheck(unittest.TestCase):
             state("CREATE INDEX i ON s(a); EXPLAIN QUERY PLAN SELECT b FROM s WHERE a = 1;", goal, seed)
         )
 
+    @unittest.skipIf(sys.platform == "wasi", "WASI has no subprocess")
     def test_main_state_goals(self):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "_data"))
