@@ -237,12 +237,17 @@ async function sendChanges({ api, store, now, timeouts, still }, state) {
   return true;
 }
 
-/** A request that failed: a 401 asks for sign-in; anything else
- * (unreachable, an error, a timeout) is a connection problem. Either way,
- * nothing waiting is touched. */
-function stopped(state, e) {
+/** A request that failed: a 401 asks for sign-in; an error status says
+ * the server failed, with its number (it was reached); anything else (no
+ * answer, a timeout, a reply that can't be read) is a connection problem.
+ * `step` is "answers" (sending them) or "courses" (the listing). Either
+ * way, nothing waiting is touched. */
+function stopped(state, e, step = "answers") {
   state.ok = false;
-  if (e && e.status === 401) state.signIn = true;
+  const status = e && e.status;
+  if (status === 401) state.signIn = true;
+  else if (status > 0 && step === "courses") state.problems.push(`The server couldn't send your courses (error ${status}). Try again later.`);
+  else if (status > 0) state.problems.push(`The server couldn't take your answers (error ${status}). They're kept on this phone and go next time.`);
   else state.problems.push("Couldn't reach the server. Your answers are kept on this phone and go next time.");
 }
 
@@ -287,7 +292,7 @@ async function refreshCourses({ api, store, caches, fetch, timeouts, cacheName, 
   try {
     listing = (await timed(timeouts.listing, (timeoutMs) => api.offlineCourses({ timeoutMs }))).courses || [];
   } catch (e) {
-    if (still()) stopped(state, e);
+    if (still()) stopped(state, e, "courses");
     return;
   }
   if (!still()) return;

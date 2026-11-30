@@ -190,6 +190,12 @@ test("resend_after_lost_response", async () => {
   assert.equal(r500.ok, false);
   assert.deepEqual(err.api.log, ["answers"]);
   assert.equal(r500.waiting, 1);
+  // It was reached, so it says the server failed, with the error (M9).
+  assert.deepEqual(r500.problems, ["The server couldn't take your answers (error 500). They're kept on this phone and go next time."]);
+  assert.match(first.problems[0], /^Couldn't reach the server/, "no answer at all still reads as unreachable");
+  const listing = setup({});
+  listing.api.offlineCourses = async () => { throw apiError(503); };
+  assert.deepEqual((await listing.run()).problems, ["The server couldn't send your courses (error 503). Try again later."]);
 
   lose = false;
   const second = await run();
