@@ -104,7 +104,7 @@ test("N8/N13: dismissFile sends the copy's seq, else (on disk) its digest, else 
 
 // Admin header follow-up M9: in the installed phone app a request that
 // never reaches the server says the phone needs signal, not the local
-// app's "Is it still running?".
+// app's "Is it still running?", worded for what the request was.
 test("a request that never reaches the server: the installed app says it needs signal", async () => {
   const was = { fetch: globalThis.fetch, matchMedia: globalThis.matchMedia };
   globalThis.fetch = async () => {
@@ -112,13 +112,21 @@ test("a request that never reaches the server: the installed app says it needs s
   };
   try {
     globalThis.matchMedia = (q) => ({ matches: q === "(display-mode: standalone)" });
+    // Opening a page (a GET) says it opens once there's signal.
     await assert.rejects(api.modules(), (e) => e.status === 0 && e.message === api.NEEDS_SIGNAL);
     assert.match(api.NEEDS_SIGNAL, /^Needs signal/);
     assert.equal(api.unreachableText(), api.NEEDS_SIGNAL);
+    // A save, a draft or a Check (anything else) says to try again, not
+    // that something opens: "Not saved: Needs signal. Try again…".
+    assert.equal(api.NEEDS_SIGNAL_RETRY, "Needs signal. Try again when you're back online.");
+    await assert.rejects(api.savePrefs({ game: false }), (e) => e.status === 0 && e.message === api.NEEDS_SIGNAL_RETRY);
+    await assert.rejects(api.writeAnswers("m", "k", ["a"], 3), (e) => e.status === 0 && e.message === api.NEEDS_SIGNAL_RETRY);
+    assert.equal(api.unreachableText("PUT"), api.NEEDS_SIGNAL_RETRY);
     // A browser tab or the local app: as before.
     globalThis.matchMedia = () => ({ matches: false });
     await assert.rejects(api.modules(), (e) => e.status === 0 && e.message === api.UNREACHABLE);
     assert.equal(api.unreachableText(), api.UNREACHABLE);
+    await assert.rejects(api.savePrefs({ game: false }), (e) => e.status === 0 && e.message === api.UNREACHABLE);
   } finally {
     globalThis.fetch = was.fetch;
     globalThis.matchMedia = was.matchMedia;
