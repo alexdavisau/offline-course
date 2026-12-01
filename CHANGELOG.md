@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-01
+
 ### Added
 
 - Python 0.3.0 (Content Wave 5): eight new chapters, 58 lessons, each ending in a project. Collections (dicts, tuples, sets, sorting by a key, comprehensions); Text (slicing, split and join, format specs, encodings); Files (paths, `with`, writing, the csv module, pathlib); Errors and command-line programs (tracebacks, try/except, raise, `sys.argv`, exit codes, argparse, the main guard); Modules and the standard library (imports, your own module, datetime with a chosen fixed offset, json, Counter); Testing (assert, unittest, edge cases, tests first, and a project whose tests must catch seeded bugs); Classes (`__init__`, methods, `__str__`, dataclasses); and Python for data (profiling a CSV export: blanks, distinct values, repeats and ranges). Every lesson works on a phone: checks are Python checks, with no `[run] cmd` or `file_equals`.
