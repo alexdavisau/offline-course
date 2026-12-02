@@ -105,7 +105,9 @@ fn every_kind_of_lesson_reports_an_answer_that_passes() {
     assert_eq!(p.len(), 3, "{p:#?}");
     for (got, lesson) in p.iter().zip(["02-pick", "03-boxes", "04-file"]) {
         assert!(
-            got.contains(&format!("{lesson}.should-fail.toml:1: should-fail answer \"the key\" passes")),
+            got.contains(&format!(
+                "{lesson}.should-fail.toml:1: should-fail answer \"the key\" passes"
+            )),
             "{p:#?}"
         );
     }
@@ -113,9 +115,8 @@ fn every_kind_of_lesson_reports_an_answer_that_passes() {
 
 #[test]
 fn message_must_be_in_some_failure() {
-    let p = greet_with(
-        "[[fail]]\nwhy = \"capitalised\"\nanswer = \"Hello\"\nmessage = \"too long\"\n",
-    );
+    let p =
+        greet_with("[[fail]]\nwhy = \"capitalised\"\nanswer = \"Hello\"\nmessage = \"too long\"\n");
     assert_eq!(p.len(), 1, "{p:#?}");
     assert!(
         p[0].ends_with(
@@ -210,9 +211,11 @@ fn stray_lists_are_reported() {
     p.sort();
     assert_eq!(p.len(), 2, "{p:#?}");
     assert!(
-        p.iter().any(|d| d.contains(
+        p.iter().any(|d| {
+            d.contains(
             "09-nope.should-fail.toml: no lesson folder 01-basics/09-nope for this should-fail list"
-        )),
+        )
+        }),
         "{p:#?}"
     );
     assert!(

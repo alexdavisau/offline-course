@@ -1,8 +1,10 @@
 // Pure: the course check command (validate-course.mjs), with a fake runner.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
-import { parseArgs, testerArgs, runIdFrom, validateDetail, checkCourses, report } from "../validate-course.mjs";
+import { fileURLToPath } from "node:url";
+import { parseArgs, testerArgs, runIdFrom, validateDetail, validateStage, checkCourses, report } from "../validate-course.mjs";
 import { vettingOf } from "../lib/setup.mjs";
 
 test("defaults: every course, the tester on, no seed or results", () => {
@@ -146,4 +148,55 @@ test("the report: one line per stage, the vetting, the result", async () => {
   assert.match(text, /^result: problems found \(exit 1\)$/m);
   assert.match(report(await checkCourses(parseArgs([]), fake().deps)), /^result: ok \(exit 0\)$/m);
   assert.match(report(await checkCourses(parseArgs([]), fake({ runtime: false }).deps)), /^result: not every stage could run \(exit 2\)$/m);
+});
+
+test("validate that couldn't run is never problems: no sandbox start (1, no count), refusals (2), no exit", () => {
+  let s = validateStage("v", { status: 1, stdout: "", stderr: "error: the sandbox runtime at /rt failed its check\n" });
+  assert.deepEqual(s, { name: "v", status: "could not run", detail: "the sandbox runtime at /rt failed its check" });
+  s = validateStage("v", { status: 2, stdout: "", stderr: "error: py: 3 should-fail answers not run: the sandbox was busy — run validate again\n" });
+  assert.equal(s.status, "could not run");
+  assert.match(s.detail, /sandbox was busy/);
+  s = validateStage("v", { status: 2, stdout: "x:1: bad\n1 problems\n", stderr: "error: dl: 1 lesson's check not run: downloaded\n" });
+  assert.equal(s.status, "could not run");
+  assert.equal(s.detail, "dl: 1 lesson's check not run: downloaded; 1 problems");
+  s = validateStage("v", { status: null, stdout: "", error: "trainer: spawn ENOENT" });
+  assert.deepEqual(s, { name: "v", status: "could not run", detail: "trainer: spawn ENOENT" });
+  assert.equal(validateStage("v", { status: 1, stdout: "f:1: bad\n1 problems\n" }).status, "problems");
+});
+
+test("a sandbox that won't start makes the course check exit 2", async () => {
+  const { deps } = fake();
+  const run = deps.run;
+  deps.run = async (cmd, args) => (args[1] === "--sandbox" ? { status: 1, stdout: "", stderr: "error: runtime broken\n" } : run(cmd, args));
+  const r = await checkCourses(parseArgs(["--no-tester"]), deps);
+  assert.deepEqual(r.stages[2], { name: "validate in the sandbox", status: "could not run", detail: "runtime broken" });
+  assert.equal(r.exit, 2);
+});
+
+test("a modules folder with no modules is a usage error", async () => {
+  const { deps } = fake();
+  deps.listModules = () => [];
+  await assert.rejects(checkCourses(parseArgs(["--modules", "/empty"]), deps), /no modules in \/empty/);
+});
+
+test("one course reads as one course", async () => {
+  const { deps } = fake();
+  deps.listModules = () => [{ id: "a", dir: "/m/a" }];
+  const r = await checkCourses(parseArgs([]), deps);
+  assert.equal(r.stages[3].detail, "1 course imported and played clean and messy");
+});
+
+test("validate-course.mjs loads without Playwright: nothing it imports, however deep, names it", () => {
+  const seen = new Set();
+  const walk = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const text = fs.readFileSync(file, "utf8");
+    for (const [, spec] of text.matchAll(/^\s*import\s[^;]*?from\s+"([^"]+)"/gm)) {
+      assert.ok(!spec.includes("playwright"), `${path.basename(file)} imports ${spec}`);
+      if (spec.startsWith(".")) walk(path.resolve(path.dirname(file), spec));
+    }
+  };
+  walk(fileURLToPath(new URL("../validate-course.mjs", import.meta.url)));
+  assert.ok(seen.size > 1);
 });

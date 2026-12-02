@@ -24,7 +24,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { listModules } from "./lib/catalogue.mjs";
 import { findRuntime } from "./lib/server.mjs";
-import { DEFAULT_RESULTS } from "./run.mjs";
+import { DEFAULT_RESULTS } from "./lib/results.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
@@ -79,11 +79,24 @@ export function validateDetail(stdout) {
   return [...(problems ? [`${problems} problems`] : []), ...ok].join("; ");
 }
 
-/** A `validate` run's stage: 0 ok, 1 or 2 problems (2: code it refused to run), else it didn't finish. */
-function validateStage(name, r) {
-  if (r.status === 0) return { name, status: "ok", detail: validateDetail(r.stdout) };
-  if (r.status === 1 || r.status === 2) return { name, status: "problems", detail: validateDetail(r.stdout) || `exit ${r.status}` };
-  return { name, status: "could not run", detail: r.error ?? `exit ${r.status ?? "none"}${r.signal ? ` (${r.signal})` : ""}` };
+/** stderr's last `error:` line, without the prefix. */
+function errorLine(stderr) {
+  const lines = (stderr ?? "").split("\n").filter((l) => l.startsWith("error: "));
+  return lines.length ? lines[lines.length - 1].slice(7) : null;
+}
+
+/**
+ * A `validate` run's stage. 0: ok. 1 with a problem count: problems. 1
+ * with none (the sandbox didn't start), 2 (checks it refused or turned
+ * away, or a usage error), or no exit: it could not run, and never reads
+ * as a pass or as problems alone.
+ */
+export function validateStage(name, r) {
+  const detail = validateDetail(r.stdout ?? "");
+  if (r.status === 0) return { name, status: "ok", detail };
+  if (r.status === 1 && /^\d+ problems$/m.test(r.stdout ?? "")) return { name, status: "problems", detail };
+  const why = r.error ?? errorLine(r.stderr) ?? `exit ${r.status ?? "none"}${r.signal ? ` (${r.signal})` : ""}`;
+  return { name, status: "could not run", detail: detail ? `${why}; ${detail}` : why };
 }
 
 /**
@@ -96,6 +109,7 @@ export async function checkCourses(o, deps) {
   const all = deps.listModules(o.modules);
   for (const c of o.courses) if (!all.some((m) => m.id === c)) throw new Usage(`no course ${c} in ${o.modules}`);
   const modules = o.courses.length ? all.filter((m) => o.courses.includes(m.id)) : all;
+  if (!modules.length) throw new Usage(`no modules in ${o.modules}: --modules names the folder that holds them`);
   const dirs = modules.map((m) => m.dir);
   const stages = [];
   let imports = [], report = null;
@@ -137,9 +151,9 @@ export async function checkCourses(o, deps) {
     imports = summary?.imports ?? [];
     if (runDir) report = path.join(runDir, "report.html");
     const problems = summary?.problems?.length;
-    if (r.status === 0) stages.push({ name, status: "ok", detail: `${modules.length} courses imported and played clean and messy` });
+    if (r.status === 0) stages.push({ name, status: "ok", detail: `${modules.length} course${modules.length === 1 ? "" : "s"} imported and played clean and messy` });
     else if (r.status === 1) stages.push({ name, status: "problems", detail: problems ? `${problems} problems` : "problems found" });
-    else stages.push({ name, status: "could not run", detail: summary?.error ?? `the tester exited ${r.status ?? r.signal ?? "early"}` });
+    else stages.push({ name, status: "could not run", detail: summary?.error ?? r.error ?? `the tester exited ${r.status ?? r.signal ?? "early"}` });
   }
   return finish(stages, imports, report);
 }
@@ -164,14 +178,15 @@ export function report(r) {
   return out.join("\n");
 }
 
-/** Runs `cmd`, its output shown as it comes and stdout kept. */
+/** Runs `cmd`, its output shown as it comes and both streams kept. */
 function run(cmd, args, { cwd } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "inherit"] });
-    let stdout = "";
+    const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "", stderr = "";
     child.stdout.on("data", (b) => { stdout += b; process.stdout.write(b); });
-    child.on("error", (e) => resolve({ status: null, stdout, error: `${cmd}: ${e.message}` }));
-    child.on("close", (status, signal) => resolve({ status, signal, stdout }));
+    child.stderr.on("data", (b) => { stderr += b; process.stderr.write(b); });
+    child.on("error", (e) => resolve({ status: null, stdout, stderr, error: `${cmd}: ${e.message}` }));
+    child.on("close", (status, signal) => resolve({ status, signal, stdout, stderr }));
   });
 }
 

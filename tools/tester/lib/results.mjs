@@ -1,7 +1,12 @@
 // Run folders (design §7): one per run, `<resultsDir>/runs/<UTC stamp>-<machine>/`,
 // holding summary.json, traces and screenshots. The last 30 are kept.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+
+// Where runs go by default. Here, with Node's own modules only, so
+// validate-course.mjs can name it without loading Playwright.
+export const DEFAULT_RESULTS = path.join(os.homedir(), ".local", "share", "trainer-tester");
 
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-/;
 const runsDir = (resultsDir) => path.join(resultsDir, "runs");

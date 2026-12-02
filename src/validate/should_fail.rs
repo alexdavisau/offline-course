@@ -146,7 +146,10 @@ pub(crate) fn read(m: &Module, l: &Lesson) -> List {
     if meta.len() > MAX_BYTES {
         out.problems.push((
             None,
-            format!("{} bytes — a should-fail list may be at most 1 MiB", meta.len()),
+            format!(
+                "{} bytes — a should-fail list may be at most 1 MiB",
+                meta.len()
+            ),
         ));
         return out;
     }
@@ -280,14 +283,23 @@ fn file_paths(
     files: BTreeMap<String, String>,
 ) -> Result<Vec<(PathBuf, String)>, String> {
     if files.is_empty() {
-        return Err(format!("\"{why}\" has an empty files table — name at least one file"));
+        return Err(format!(
+            "\"{why}\" has an empty files table — name at least one file"
+        ));
     }
+    let mut seen = HashSet::new();
     files
         .into_iter()
         .map(|(raw, text)| {
             let p = parse_path(&raw).map_err(|e| format!("\"{why}\": {e}"))?;
             if p.as_os_str().is_empty() {
                 return Err(format!("\"{why}\": \"{raw}\" names no file"));
+            }
+            if !seen.insert(p.clone()) {
+                return Err(format!(
+                    "\"{why}\": {} is named twice — give each file once",
+                    p.display()
+                ));
             }
             Ok((p, text))
         })
@@ -370,7 +382,11 @@ fn lists_within(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(t) = e.file_type() else { continue };
         if t.is_dir() {
             lists_within(&e.path(), out);
-        } else if e.file_name().to_string_lossy().ends_with(SHOULD_FAIL_SUFFIX) {
+        } else if e
+            .file_name()
+            .to_string_lossy()
+            .ends_with(SHOULD_FAIL_SUFFIX)
+        {
             out.push(e.path());
         }
     }
@@ -438,8 +454,26 @@ mod tests {
     }
 
     #[test]
+    fn the_same_file_twice_is_a_problem() {
+        let l = parsed(
+            "[[fail]]\nwhy = \"a\"\nfiles = { \"a.txt\" = \"x\", \"./a.txt\" = \"y\" }\n",
+            Takes::Files,
+        );
+        assert!(l.entries.is_empty());
+        assert!(
+            l.problems[0].1.contains("a.txt is named twice"),
+            "{:?}",
+            l.problems
+        );
+    }
+
+    #[test]
     fn an_empty_files_table_is_a_problem() {
         let l = parsed("[[fail]]\nwhy = \"a\"\nfiles = {}\n", Takes::Files);
-        assert!(l.problems[0].1.contains("empty files table"), "{:?}", l.problems);
+        assert!(
+            l.problems[0].1.contains("empty files table"),
+            "{:?}",
+            l.problems
+        );
     }
 }

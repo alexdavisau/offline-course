@@ -1279,6 +1279,8 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
     let mut diagnostics = Vec::new();
     let mut lessons_checked = 0;
     let mut should_fail_checked = 0;
+    // Should-fail answers the busy sandbox turned away, so never run.
+    let mut busy = 0;
     let mut skipped: Vec<(&str, &str)> = Vec::new();
     // Lessons whose solution sets modes this system can't (Windows).
     let mut unmoded: Vec<&str> = Vec::new();
@@ -1353,31 +1355,35 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
             runner.refused();
             let outcome = should_fail_with(runner, &m, l, e);
             if runner.refused() {
-                diagnostics.push(at(format!(
-                    "should-fail answer \"{}\" not run: the sandbox was busy — run validate again",
-                    e.why
-                )));
+                // Not a fail: it never ran. Reported as a refusal (exit 2).
+                busy += 1;
                 continue;
             }
+            let o = match outcome {
+                Ok(o) => o,
+                Err(msg) => {
+                    diagnostics.push(at(format!(
+                        "should-fail answer \"{}\" not run: {msg}",
+                        e.why
+                    )));
+                    continue;
+                }
+            };
             should_fail_checked += 1;
-            match outcome {
-                Err(msg) => diagnostics.push(at(format!(
-                    "should-fail answer \"{}\" not run: {msg}",
-                    e.why
-                ))),
-                Ok(o) if o.passed => diagnostics.push(at(format!(
+            if o.passed {
+                diagnostics.push(at(format!(
                     "should-fail answer \"{}\" passes — the check accepts it",
                     e.why
-                ))),
-                Ok(o) => {
-                    if let Some(want) = &e.message {
-                        if !should_fail::messages(&o).iter().any(|m| m.contains(want.as_str())) {
-                            diagnostics.push(at(format!(
-                                "should-fail answer \"{}\" fails, but no failure says \"{want}\"",
-                                e.why
-                            )));
-                        }
-                    }
+                )));
+            } else if let Some(want) = &e.message {
+                if !should_fail::messages(&o)
+                    .iter()
+                    .any(|m| m.contains(want.as_str()))
+                {
+                    diagnostics.push(at(format!(
+                        "should-fail answer \"{}\" fails, but no failure says \"{want}\"",
+                        e.why
+                    )));
                 }
             }
         }
@@ -1398,6 +1404,14 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
         };
         format!("{lessons} not run: {}", downloaded_refusal(&m))
     });
+    let busy = (busy > 0).then(|| match busy {
+        1 => "1 should-fail answer not run: the sandbox was busy — run validate again".to_string(),
+        n => format!("{n} should-fail answers not run: the sandbox was busy — run validate again"),
+    });
+    let refused = match (refused, busy) {
+        (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+        (a, b) => a.or(b),
+    };
     ValidationReport {
         module_id: Some(m.id.clone()),
         lessons_checked,
@@ -1411,6 +1425,44 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs as [`Here`], but says every run was turned away by a busy
+    /// sandbox: a should-fail answer it refused never ran, so it is a
+    /// refusal (exit 2), never a problem or a pass.
+    struct Busy;
+
+    impl Runner for Busy {
+        fn skip(&self, l: &Lesson) -> Option<&'static str> {
+            Here.skip(l)
+        }
+        fn run(
+            &self,
+            m: &Module,
+            l: &Lesson,
+            work: &Path,
+            answer: Option<&str>,
+            answers: Option<&[String]>,
+        ) -> CheckOutcome {
+            Here.run(m, l, work, answer, answers)
+        }
+        fn notes(&self, skipped: &[(&str, &str)]) -> Vec<String> {
+            Here.notes(skipped)
+        }
+        fn refused(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn should_fail_answers_the_busy_sandbox_refused_are_not_run() {
+        let r = validate_with(&Busy, Path::new("tests/fixtures_should_fail"));
+        assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+        assert_eq!(r.should_fail_checked, 0);
+        assert_eq!(
+            r.refused.as_deref(),
+            Some("5 should-fail answers not run: the sandbox was busy — run validate again")
+        );
+    }
 
     /// The mini fixture's editor lesson, with the given starter files.
     fn lesson(editable: &[&str]) -> Lesson {
