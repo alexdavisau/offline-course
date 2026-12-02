@@ -41,6 +41,8 @@ modules/<id>/
     …
   solutions/
     01-<chapter>/01-<lesson>/          files overlaid on the starter, or answer.txt (section 9)
+    01-<chapter>/01-<lesson>.should-fail.toml
+                                       optional: wrong answers the check must refuse (section 9)
   _lib/                                shared helpers, e.g. checkkit.py (section 10)
   assets/                              lesson images: PNG, WebP or JPEG (section 7)
 ```
@@ -1102,6 +1104,40 @@ You write nothing for this. The platform decides, per lesson, from the work area
 
   **On Windows** there are no Unix modes: setting them does nothing, the list is still checked, and `validate` adds a note for each lesson whose modes it couldn't set (`<key>: file modes not set: …`), since a check that tests them can fail there. Shell lessons on Windows run in WSL, where files under `/mnt/c` show modes only if the drive is mounted with `metadata`; give a `chmod` lesson's check a way to fail clearly there.
 
+- **Should-fail answers: `<lesson>.should-fail.toml`.** A solution shows the check accepts a right answer; a should-fail list shows it refuses wrong ones. It's optional. List the mistakes a learner is likely to make in `solutions/<chapter>/<lesson>.should-fail.toml`, **beside** the lesson's solution folder like a modes list, one `[[fail]]` entry per wrong answer, and `validate` runs each one through the lesson's real check, which must fail:
+
+  ```toml
+  # solutions/02-calculations/04-division.should-fail.toml
+  [[fail]]
+  why = "one slash: boxes is 7.25"
+  [fail.files]
+  "main.py" = """
+  eggs = 29
+  box_size = 4
+
+  boxes = eggs / box_size
+  left_over = eggs % box_size
+  """
+
+  # solutions/02-calculations/01-what-is-arithmetic.should-fail.toml
+  [[fail]]
+  why = "worked left to right, ignoring precedence"
+  answer = "20"
+  message = "multiply before you add"
+  ```
+
+  | Field | Required | Meaning |
+  | --- | --- | --- |
+  | `why` | yes | The mistake it stands for, in a few words. It names the entry in `validate`'s report, so each one's must differ (ignoring case). |
+  | `answer` | one of these three | An answer lesson's typed answer (work area `answer` or `story`). |
+  | `answers` | one of these three | An `answers` lesson's boxes in order, or a `choice` lesson's picks as stored (`["c", "b,d"]`, section 5.8). |
+  | `files` | one of these three | Any other lesson: files laid over a fresh copy of the starter, as a solution folder is, as a table of relative path to whole file text. TOML's `"""` strings keep a file readable. |
+  | `message` | no | Text one of the failure messages must contain (a goal's message also counts as `<goal>: <message>`). Use it when a wrong answer could fail for the wrong reason, such as a typo in the entry itself. |
+
+  Each entry runs on its own scratch copy of the starter, never on a learner's working copy, with the same runner as the solution: natively, or in the sandbox with `validate --sandbox`. A lesson whose check isn't run there (section 8.3) has its entries skipped with it. `validate` reports, at the entry's `[[fail]]` line, `should-fail answer "<why>" passes — the check accepts it`, and, with `message`, `should-fail answer "<why>" fails, but no failure says "<message>"`. In the sandbox, an entry the busy sandbox turned away is reported as not run, never as a fail. It also reports a file that isn't valid TOML or has a key not in the table above, a file with no entries, more than 50 entries, an entry with no `why` or a repeated one, an entry with none or more than one of `answer`, `answers` and `files`, or the wrong one for its lesson, a `files` path that leaves the working copy (`../x`, `/x`) or uses `\`, a `<name>.should-fail.toml` with no lesson folder `<name>` in that chapter, and one inside a solution folder. `validate`'s ok line counts them: `ok: python — 233 lessons, 5 should-fail answers`.
+
+  Only `validate` reads the list, and so `trainer pack`, which runs `validate` first: a should-fail answer that passes is a bug in the check, so the module won't pack until it's fixed. Install and the import's vetting don't read it, so it never changes what a server accepts. **Why beside, not in, the solution folder:** as with a modes list, it's a plain file that travels in a download, a package and a server's bundle, and apps up to 0.18.0 carry it and ignore it (their loader skips `solutions/`, their overlay reads only the lesson's own folder, and their stray-list check looks only for `.modes`). A should-fail entry can't use `.removed` or a modes list.
+
 **Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. An `editable` file covered by `.removed` is listed as "(deleted)", with no content. After the `editable` files come the solution's other files, in path order, each marked "(new)" with its path, so a move shows where the file went (`letter.txt (deleted)`, then `archive/letter.txt (new)`). A new file that isn't UTF-8 text is marked "(new, not text)", with no content. Last, a lesson with a modes list gets one entry, **File modes**, listing each path with its mode as `ls -l` shows it (`kit/backup.sh: 750 (rwxr-x---)`, a folder with a trailing `/`). `answer.txt`, `answers.toml`, the modes list itself, `__pycache__` folders and names starting with `.` are never listed (see section 8.1 for terminal lessons).
 
 **What `validate` runs, for every lesson:**
@@ -1110,13 +1146,48 @@ You write nothing for this. The platform decides, per lesson, from the work area
 2. Every `editable` file has a starter (`editable file "main.py" has no starter file in the lesson folder`).
 3. **The starter must fail.** The check runs on a fresh copy of the starter, with an empty answer (every box empty, for an answers lesson). If it passes: `starter already passes — the check can't tell done from not done`.
 4. **The solution must pass.** The check runs on the starter with the solution laid over it (then `.removed` and the modes list applied), and with `answer.txt` as the answer (or `answers.toml` as the boxes). If it fails: `solution fails: <first failure>`.
-5. **The last lesson of each chapter is a project** (`the last lesson in a chapter must be a project (set `project = true`)`).
+5. **Each should-fail answer must fail**, when the lesson has a should-fail list (above). If one passes: `should-fail answer "<why>" passes — the check accepts it`.
+6. **The last lesson of each chapter is a project** (`the last lesson in a chapter must be a project (set `project = true`)`).
 
-It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> — N lessons` when the module is clean.
+It prints `file:line: reason` for each problem and `N problems`, or `ok: <id> — N lessons` when the module is clean (`ok: <id> — N lessons, M should-fail answers` when it has any).
 
 **Offline lessons and the parity fixture.** When you change the check, solution or an option's `why` of a lesson the phone checks offline, run `UPDATE_PARITY=1 cargo test --test offline_parity` and commit the new `tests/js/fixtures/offline_parity.json`, or `cargo test` reports it stale.
 
-**In the sandbox:** `trainer validate --sandbox --sandbox-runtime DIR <modules…>` runs steps 3 and 4 of every lesson whose check runs code inside the server's sandbox (section 10, On the server), as the server runs them: the learner's editable files as bytes, with the lesson folder standing in as the working copy. A lesson whose check runs code but can't be done on a server (a `command` check, a terminal or Neovim lesson, a `[run] cmd`: section 8.3) is skipped and named, `note: <id>: <key> skipped in the sandbox: <reason>`. It needs no `local` build, so it's the one `validate` the server image has, and it keeps its scratch files in a temporary folder of its own. `tests/sandbox_parity.rs` checks that every bundled `python` and `sql_rows` lesson gives the same verdict there as in the local app, on its starter, its solution and its mistake variants.
+**In the sandbox:** `trainer validate --sandbox --sandbox-runtime DIR <modules…>` runs steps 3, 4 and 5 of every lesson whose check runs code inside the server's sandbox (section 10, On the server), as the server runs them: the learner's editable files as bytes, with the lesson folder standing in as the working copy. A lesson whose check runs code but can't be done on a server (a `command` check, a terminal or Neovim lesson, a `[run] cmd`: section 8.3) is skipped and named, `note: <id>: <key> skipped in the sandbox: <reason>`. It needs no `local` build, so it's the one `validate` the server image has, and it keeps its scratch files in a temporary folder of its own. `tests/sandbox_parity.rs` checks that every bundled `python` and `sql_rows` lesson gives the same verdict there as in the local app, on its starter, its solution and its mistake variants.
+
+### 9.1 Checking a whole course: `validate-course.mjs`
+
+One command runs every mechanical check there is on a course and reports it in one block. From a checkout, with Rust, Node 22.13 or later, the sandbox runtime and the course tester's packages installed (`tools/tester/README.md`):
+
+```sh
+node tools/tester/validate-course.mjs --course python            # one course; repeat --course for more
+node tools/tester/validate-course.mjs                            # every module in modules/
+node tools/tester/validate-course.mjs --course python --no-tester  # no browser here
+```
+
+It runs, in order, and every stage runs even when an earlier one finds problems:
+
+1. **build:** `cargo build --locked --bin trainer`, unless `TRAINER_BIN` names a binary to use.
+2. **validate:** `trainer validate` on each course's folder: the structure, the starter fails, the solution passes, each should-fail answer fails (steps 1 to 6 above).
+3. **validate in the sandbox:** the same with `--sandbox`, as the server runs the checks.
+4. **import and tester:** the course tester in quick mode (`node run.mjs --mode quick`). It imports each course into a scratch server, whose import vetting runs each lesson's check against its solution and starter in the sandbox, then plays every lesson in a browser, once with the right answer (clean) and once making mistakes first (messy).
+
+Then it prints, for example:
+
+```
+course check
+  build                    ok             /path/to/target/debug/trainer
+  validate                 ok             python — 233 lessons, 5 should-fail answers
+  validate in the sandbox  ok             python — 233 lessons, 5 should-fail answers
+  import and tester        ok             1 courses imported and played clean and messy
+  import vetting           python: 233 of 233 lessons run against their solution
+  tester report            ~/.local/share/trainer-tester/runs/<run>/report.html
+result: ok (exit 0)
+```
+
+Exit 0: every stage ran and found nothing. 1: problems found; each stage's own output above the block says where. 2: a stage could not run (the build failed, no sandbox runtime, the tester's harness failed) or bad arguments. A stage that could not run never counts as a pass. `--no-tester` leaves stage 4 out on purpose, for a machine without the tester's browser, and the block says `skipped`. Other flags: `--modules DIR` (another modules folder), `--seed N` (the messy pass's seed, to replay it), `--results DIR` (where the tester's run folder goes).
+
+It checks that the checks work: that right answers pass and the listed wrong ones fail. It doesn't check that the content is right (facts, explanations, whether the expected answer really is right); that needs a person.
 
 ## 10. Shared helpers in `_lib/`; `checkkit.py`
 

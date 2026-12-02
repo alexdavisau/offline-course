@@ -298,7 +298,14 @@ fn main() {
                     println!("{} problems", r.diagnostics.len());
                     failed = true;
                 } else if r.refused.is_none() {
-                    println!("ok: {id} — {} lessons", r.lessons_checked);
+                    match r.should_fail_checked {
+                        0 => println!("ok: {id} — {} lessons", r.lessons_checked),
+                        n => println!(
+                            "ok: {id} — {} lessons, {n} should-fail answer{}",
+                            r.lessons_checked,
+                            if n == 1 { "" } else { "s" }
+                        ),
+                    }
                 }
             }
             // As `trainer check`: 2 when code was refused, 1 on problems.

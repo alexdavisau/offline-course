@@ -1,0 +1,30 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "average rounded down with //"
+[fail.files]
+"main.py" = """
+price_a = 7
+price_b = 12
+price_c = 10
+
+total = price_a + price_b + price_c
+average = total // 3
+
+print(total)
+print(average)
+"""
+
+[[fail]]
+why = "total worked out by hand"
+[fail.files]
+"main.py" = """
+price_a = 7
+price_b = 12
+price_c = 10
+
+total = 29
+average = total / 3
+
+print(total)
+print(average)
+"""

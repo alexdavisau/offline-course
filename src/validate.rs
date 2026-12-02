@@ -13,11 +13,16 @@ use crate::module::{load_module, os_blocks, Lesson, Module, WorkArea};
 use crate::nvim::NvimConfig;
 
 pub(crate) mod modes;
+pub(crate) mod should_fail;
 pub use modes::MODES_SUFFIX;
+pub use should_fail::SHOULD_FAIL_SUFFIX;
 
 pub struct ValidationReport {
     pub module_id: Option<String>,
     pub lessons_checked: usize,
+    /// Should-fail answers run through their lesson's check (each must
+    /// fail): AUTHORING section 9.
+    pub should_fail_checked: usize,
     pub diagnostics: Vec<Diagnostic>,
     /// Not problems: what this build couldn't check (no `local` feature).
     pub notes: Vec<String>,
@@ -357,6 +362,11 @@ trait Runner {
     ) -> CheckOutcome;
     /// The report's notes for the lessons skipped, as (key, reason).
     fn notes(&self, skipped: &[(&str, &str)]) -> Vec<String>;
+    /// Whether a run since the last call was refused and ran nothing (a
+    /// busy sandbox), clearing it.
+    fn refused(&self) -> bool {
+        false
+    }
 }
 
 /// This build's own executor: natively with `local`, nothing without.
@@ -460,6 +470,10 @@ impl Runner for InSandbox<'_> {
             .iter()
             .map(|(key, why)| format!("{key} skipped in the sandbox: {why}"))
             .collect()
+    }
+
+    fn refused(&self) -> bool {
+        self.take_refusal().is_some()
     }
 }
 
@@ -692,6 +706,36 @@ fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOut
         .unwrap_or_default();
     // An `answers` lesson reads the copied `answers.toml` itself.
     Ok(runner.run(m, l, work.path(), Some(&answer), None))
+}
+
+/// One should-fail answer run through the lesson's check, on a fresh
+/// copy of the starter with the answer, boxes or files it gives (AUTHORING
+/// section 9). `Err` when the copy couldn't be set up.
+fn should_fail_with(
+    runner: &dyn Runner,
+    m: &Module,
+    l: &Lesson,
+    e: &should_fail::Entry,
+) -> Result<CheckOutcome, String> {
+    use should_fail::Input;
+    let work = tempfile::tempdir().map_err(|e| format!("cannot create temp dir: {e}"))?;
+    copy_starter(l, work.path()).map_err(|e| format!("cannot copy starter: {e}"))?;
+    Ok(match &e.input {
+        Input::Answer(a) => runner.run(m, l, work.path(), Some(a), None),
+        Input::Answers(boxes) => runner.run(m, l, work.path(), None, Some(boxes)),
+        Input::Files(files) => {
+            for (rel, text) in files {
+                let dest = safe_join(work.path(), &rel.to_string_lossy())?;
+                if let Some(parent) = dest.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("cannot write {}: {e}", rel.display()))?;
+                }
+                fs::write(&dest, text)
+                    .map_err(|e| format!("cannot write {}: {e}", rel.display()))?;
+            }
+            runner.run(m, l, work.path(), Some(""), None)
+        }
+    })
 }
 
 /// 1-based line of the `editable` assignment in the lesson file, if any.
@@ -1224,6 +1268,7 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
             return ValidationReport {
                 module_id: None,
                 lessons_checked: 0,
+                should_fail_checked: 0,
                 diagnostics,
                 notes: vec![],
                 refused: None,
@@ -1233,6 +1278,7 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
     let downloaded = is_downloaded(&m);
     let mut diagnostics = Vec::new();
     let mut lessons_checked = 0;
+    let mut should_fail_checked = 0;
     let mut skipped: Vec<(&str, &str)> = Vec::new();
     // Lessons whose solution sets modes this system can't (Windows).
     let mut unmoded: Vec<&str> = Vec::new();
@@ -1262,6 +1308,8 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
         diagnostics.extend(removed_problems(&m, l));
         diagnostics.extend(modes::problems(&m, l));
         diagnostics.extend(module_path_problems(&m, l));
+        let wrong = should_fail::read(&m, l);
+        diagnostics.extend(should_fail::diagnostics(&m, l, &wrong));
         if let Some(why) = runner.skip(l) {
             skipped.push((&l.key, why));
             continue;
@@ -1295,9 +1343,48 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
             }
             Err(msg) => diagnostics.push(diag(None, msg)),
         }
+        let list = should_fail::list_file(&m, l);
+        for e in &wrong.entries {
+            let at = |message: String| Diagnostic {
+                file: list.clone(),
+                line: e.line,
+                message,
+            };
+            runner.refused();
+            let outcome = should_fail_with(runner, &m, l, e);
+            if runner.refused() {
+                diagnostics.push(at(format!(
+                    "should-fail answer \"{}\" not run: the sandbox was busy — run validate again",
+                    e.why
+                )));
+                continue;
+            }
+            should_fail_checked += 1;
+            match outcome {
+                Err(msg) => diagnostics.push(at(format!(
+                    "should-fail answer \"{}\" not run: {msg}",
+                    e.why
+                ))),
+                Ok(o) if o.passed => diagnostics.push(at(format!(
+                    "should-fail answer \"{}\" passes — the check accepts it",
+                    e.why
+                ))),
+                Ok(o) => {
+                    if let Some(want) = &e.message {
+                        if !should_fail::messages(&o).iter().any(|m| m.contains(want.as_str())) {
+                            diagnostics.push(at(format!(
+                                "should-fail answer \"{}\" fails, but no failure says \"{want}\"",
+                                e.why
+                            )));
+                        }
+                    }
+                }
+            }
+        }
     }
     diagnostics.extend(missing_projects(&m));
     diagnostics.extend(modes::stray_lists(&m));
+    diagnostics.extend(should_fail::stray_lists(&m));
     let mut notes = runner.notes(&skipped);
     notes.extend(unmoded.iter().map(|key| {
         format!(
@@ -1314,6 +1401,7 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
     ValidationReport {
         module_id: Some(m.id.clone()),
         lessons_checked,
+        should_fail_checked,
         diagnostics,
         notes,
         refused,

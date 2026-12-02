@@ -44,10 +44,21 @@ async function adminClient(url, admin, allowRemote) {
   return c;
 }
 
+// What the import's vetting did for course `id`, from its finished job
+// (one course per job): lessons whose check ran on their starter and
+// solution in the sandbox, of all its lessons, and those it could only
+// check statically (terminal, Neovim and other lessons a server can't run).
+export function vettingOf(job, id) {
+  const rep = (job?.report?.courses ?? []).find((x) => x.id === id);
+  const staticallyOnly = rep?.skipped_lessons?.length ?? 0;
+  const total = job?.lessons_total ?? 0;
+  return { course: id, checked: Math.max(0, total - staticallyOnly), total, staticallyOnly };
+}
+
 export async function setupCourses({ url, admin, bin, modules, allowRemote = false }) {
   const c = await adminClient(url, admin, allowRemote);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "trainer-tester-packs-"));
-  const installed = [], problems = [];
+  const installed = [], problems = [], vetting = [];
   try {
     for (const m of modules) {
       const bad = (detail) => problems.push({ kind: "import", course: m.id, detail });
@@ -65,6 +76,7 @@ export async function setupCourses({ url, admin, bin, modules, allowRemote = fal
           await sleep(1000);
         }
         if (job.state !== "done") { bad(`import job ${job.state}`); continue; }
+        vetting.push(vettingOf(job, m.id));
         const rep = (job.report?.courses ?? []).find((x) => x.id === m.id);
         const diags = rep?.diagnostics ?? [];
         if (rep?.outcome !== "installed") bad(`outcome ${rep?.outcome ?? "missing"}${diags.length ? `: ${diags.join("; ")}` : ""}`);
@@ -73,7 +85,7 @@ export async function setupCourses({ url, admin, bin, modules, allowRemote = fal
       } catch (e) { bad(String(e.message ?? e)); }
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-  return { installed, problems };
+  return { installed, problems, vetting };
 }
 
 export async function createLearner({ url, admin, username, allowRemote = false }) {

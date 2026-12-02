@@ -23,7 +23,7 @@ export function buildTrainer(repo) {
 
 // The python-wasi runtime is untracked, so a linked worktree may not have it:
 // fall back to the main checkout that owns the worktree.
-function findRuntime(repo) {
+export function findRuntime(repo) {
   const rel = path.join("third_party", "python-wasi", "runtime");
   const own = path.join(repo, rel);
   if (fs.existsSync(own)) return own;

@@ -87,7 +87,7 @@ fn parse_mode(tok: &str) -> Option<u32> {
 
 /// A listed path as a relative path with `.` parts dropped: never `..`,
 /// never absolute, never a backslash (a module path uses `/`).
-fn parse_path(raw: &str) -> Result<PathBuf, String> {
+pub(super) fn parse_path(raw: &str) -> Result<PathBuf, String> {
     if raw.contains('\\') {
         return Err(format!("{raw} has a backslash — separate folders with /"));
     }

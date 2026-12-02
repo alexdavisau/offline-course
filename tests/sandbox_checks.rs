@@ -950,6 +950,46 @@ fn validate_in_sandbox_runs_checks_there() {
     );
 }
 
+/// Phase 20: a lesson's should-fail answers run in the sandbox too, and
+/// one the check accepts is a problem.
+#[test]
+fn validate_in_sandbox_runs_should_fail_answers() {
+    let check = "import json, os\n\
+        text = open(os.path.join(os.environ['WORK_DIR'], 'main.py')).read()\n\
+        if 'done' not in text:\n    print(json.dumps({'fail': 'not done yet'}))\n";
+    let list = "[[fail]]\nwhy = \"prints nothing\"\nfiles = { \"main.py\" = \"pass\\n\" }\nmessage = \"not done\"\n";
+    let (d, m) = fixture_module(
+        check,
+        15,
+        &[
+            ("solutions/01-c/01-l/main.py", "print('done')\n"),
+            ("solutions/01-c/01-l.should-fail.toml", list),
+        ],
+    );
+    let _rt = rt().enter();
+    let checks = |r: &trainer::validate::ValidationReport| -> Vec<String> {
+        r.diagnostics
+            .iter()
+            .map(|d| d.message.clone())
+            .filter(|m| !m.contains("must be a project"))
+            .collect()
+    };
+    let r = trainer::validate::validate_module_sandbox(&m.root, shared());
+    assert!(checks(&r).is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.should_fail_checked, 1);
+
+    fs::write(
+        d.path().join("solutions/01-c/01-l.should-fail.toml"),
+        list.replace("pass\\n", "print('done')\\n"),
+    )
+    .unwrap();
+    let r = trainer::validate::validate_module_sandbox(&m.root, shared());
+    assert_eq!(
+        checks(&r),
+        ["should-fail answer \"prints nothing\" passes — the check accepts it"]
+    );
+}
+
 /// Task 8: the CLI, on a module whose lessons use a terminal: each skipped
 /// lesson is named, and the module is still ok.
 #[test]
