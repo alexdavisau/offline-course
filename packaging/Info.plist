@@ -2,10 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- People see Trainersaurus. The bundle id, the executable and the .app's folder name keep
+	     the first name (Offline Course), so a new copy replaces an installed one. -->
 	<key>CFBundleName</key>
-	<string>Offline Course</string>
+	<string>Trainersaurus</string>
 	<key>CFBundleDisplayName</key>
-	<string>Offline Course</string>
+	<string>Trainersaurus</string>
 	<key>CFBundleIdentifier</key>
 	<string>au.alexdavis.offline-course</string>
 	<key>CFBundleExecutable</key>
