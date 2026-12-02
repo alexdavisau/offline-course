@@ -457,26 +457,13 @@ fn run_local(
         }
     };
 
-    // The modules folder, plus the modules downloaded from a server.
-    let (modules, notes) = SharedModules::library(LibrarySource::Local {
+    // The modules folder, plus the modules downloaded from a server. They
+    // load after the app starts listening (see `load_courses`), so the
+    // window opens at once and says "Loading courses…" until they are in.
+    let modules = Arc::new(SharedModules::pending(LibrarySource::Local {
         modules_dir: modules_dir.to_path_buf(),
         data_dir: Some(data_dir.to_path_buf()),
-    });
-    let set = modules.snapshot();
-    for d in &set.load_errors {
-        println!("{d}");
-    }
-    for d in &notes {
-        println!("note: {d}");
-    }
-    println!(
-        "loaded {} modules from {} and its downloads ({} problems)",
-        set.modules.len(),
-        modules_dir.display(),
-        set.load_errors.len()
-    );
-    drop(set);
-    let modules = Arc::new(modules);
+    }));
 
     let modules_dir = modules_dir.to_path_buf();
     let served = rt.block_on(async move {
@@ -499,6 +486,7 @@ fn run_local(
         }
         let url = format!("http://127.0.0.1:{port}/");
         println!("Training is running at {url}");
+        tokio::spawn(load_courses(state.modules.clone(), modules_dir.clone()));
         if let Some(hint) = trainer::platform::ssh_tunnel_hint(&|k| std::env::var(k).ok(), port) {
             println!("{hint}");
         }
@@ -533,6 +521,41 @@ fn run_local(
     // rather than waited for.
     rt.shutdown_timeout(QUIT_GRACE);
     served
+}
+
+/// Loads the local app's courses off the async workers and reports what
+/// loaded. A load that panics still ends the wait, with the problem shown
+/// in the library, so no request is left waiting for it.
+async fn load_courses(modules: Arc<trainer::web::SharedModules>, modules_dir: PathBuf) {
+    let loading = modules.clone();
+    match tokio::task::spawn_blocking(move || loading.load_first()).await {
+        Ok(notes) => {
+            let set = modules.snapshot();
+            for d in &set.load_errors {
+                println!("{d}");
+            }
+            for d in &notes {
+                println!("note: {d}");
+            }
+            println!(
+                "loaded {} modules from {} and its downloads ({} problems)",
+                set.modules.len(),
+                modules_dir.display(),
+                set.load_errors.len()
+            );
+        }
+        Err(e) => {
+            eprintln!("could not load the courses: {e}");
+            modules.swap(
+                vec![],
+                vec![trainer::diag::Diagnostic {
+                    file: modules_dir,
+                    line: None,
+                    message: format!("the courses could not be loaded: {e}"),
+                }],
+            );
+        }
+    }
 }
 
 /// How long a quit waits for requests in flight, and then for the tasks

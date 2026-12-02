@@ -639,6 +639,9 @@ function setNav(name) {
 // The page last shown, so a new page can start at the top.
 let shownHash = null;
 
+/** How long a first page may take before "Loading courses…" shows. */
+const LOADING_AFTER_MS = 150;
+
 async function route() {
   for (const fn of leaveHooks.splice(0)) fn();
   // Leaving or entering the facilitator's pages shows or hides the bar and overlay.
@@ -647,6 +650,13 @@ async function route() {
   const live = () => token === seq;
   // The tester's signal: absent while this route loads, the route's number once drawn.
   delete view.dataset.ready;
+  // A first page that takes a moment (the local app still loading its
+  // courses) says so, rather than leaving the window blank.
+  if (!view.firstChild) {
+    setTimeout(() => {
+      if (live() && !view.firstChild) view.replaceChildren(h("section", { class: "page" }, h("p", { class: "muted", role: "status" }, "Loading courses…")));
+    }, LOADING_AFTER_MS);
+  }
   const show = (...nodes) => {
     if (!live()) return;
     view.replaceChildren(...nodes);
