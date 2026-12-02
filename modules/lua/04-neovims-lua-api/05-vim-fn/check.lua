@@ -19,7 +19,9 @@ local SYSTEM_FEATURES = {
 -- One line put in front of the learner's first line, so line numbers in
 -- error messages stay the learner's own. has() (and vim.call("has", …))
 -- answers 1 or 0 for the system features, and Neovim's own answer for the
--- rest (versions and the like).
+-- rest (versions and the like). The rest goes to the saved vim.call, not the
+-- saved vim.fn.has: Neovim's vim.fn.has looks vim.call up when it runs, so
+-- it would find the fake one and call itself for ever.
 local function fake(yes)
   local on, sys = {}, {}
   for _, f in ipairs(yes) do
@@ -28,8 +30,8 @@ local function fake(yes)
   for _, f in ipairs(SYSTEM_FEATURES) do
     sys[f] = true
   end
-  return ("local __on, __sys, __has, __call = %s, %s, vim.fn.has, vim.call; "
-    .. "vim.fn.has = function(f) if __sys[f] then return __on[f] and 1 or 0 end return __has(f) end; "
+  return ("local __on, __sys, __call = %s, %s, vim.call; "
+    .. "vim.fn.has = function(f) if __sys[f] then return __on[f] and 1 or 0 end return __call('has', f) end; "
     .. "vim.call = function(n, ...) if n == 'has' then return vim.fn.has(...) end return __call(n, ...) end; ")
     :format(vim.inspect(on, { newline = "", indent = "" }), vim.inspect(sys, { newline = "", indent = "" }))
 end

@@ -92,7 +92,14 @@ function M.probe(text, code, others, name)
   if not ok then
     return nil, {}, 1, "E5112: Lua chunk: " .. tostring(err)
   end
-  local path, dir = M.copy(text .. "\n" .. code .. "\n", others)
+  -- The learner's file loads but the joined copy doesn't: the file ends in
+  -- a top-level return, and nothing may follow a return in Lua.
+  local joined = text .. "\n" .. code .. "\n"
+  if not loadstring(joined, "=copy") then
+    return nil, {}, 1,
+      "nothing may come after a return at the top level, so the check can't add its test after the last line: take that return out"
+  end
+  local path, dir = M.copy(joined, others)
   local lines, rc, out, stdout = M.run(path, dir)
   local found = stdout:match("@@([^\n]*)")
   local value
@@ -153,10 +160,28 @@ function M.set_local(text, name, value)
       return nil
     end
   else
-    -- The value ends at the line's end, a ; or a -- comment.
+    -- The value ends at the line's end, or at the first ; or -- comment
+    -- outside a quoted string, whichever comes first.
     local line_end = (text:find("\n", e + 1, true) or (#text + 1)) - 1
-    local cut = text:sub(e + 1, line_end):find("[;]") or text:sub(e + 1, line_end):find("%-%-")
-    stop = cut and (e + cut - 1) or line_end
+    stop = line_end
+    local quote
+    local i = e + 1
+    while i <= line_end do
+      local c = text:sub(i, i)
+      if quote then
+        if c == "\\" then
+          i = i + 1
+        elseif c == quote then
+          quote = nil
+        end
+      elseif c == '"' or c == "'" then
+        quote = c
+      elseif c == ";" or text:sub(i, i + 1) == "--" then
+        stop = i - 1
+        break
+      end
+      i = i + 1
+    end
     -- Keep the space before a ; or comment.
     while stop > e and text:sub(stop, stop):match("%s") do
       stop = stop - 1
