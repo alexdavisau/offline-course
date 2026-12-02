@@ -33,6 +33,7 @@ What else each course needs:
 | Regex | The built-in Python (from source, below), Python 3.10 or later for **Run**, and a Unix shell for the last chapter (WSL on Windows) |
 | Vim | Neovim 0.10 or later, and from source the built-in Python for two lessons |
 | Neovim config | Neovim 0.10 or later |
+| Lua | Neovim 0.10 or later (Neovim config's **Get set up** chapter installs it) |
 | Shell | A Unix shell: built in on macOS and Linux; WSL on Windows |
 | Security practitioner | A Unix shell, and from source the built-in Python |
 
@@ -60,7 +61,7 @@ Without it, those lessons say "the built-in Python is missing", and every other 
 
 ## The courses
 
-The repo ships 17 courses in `modules/`:
+The repo ships 18 courses in `modules/`:
 
 | Course | What it covers |
 | --- | --- |
@@ -69,6 +70,7 @@ The repo ships 17 courses in `modules/`:
 | Case 1: The dashboard that never blinked | A data mystery: the dashboard says 99% on time while customers ring about late parcels |
 | Data foundations | Plain-language data ideas: tables, keys and joins, metrics, the catalogue, lineage, data quality and governance. No coding |
 | Governance adventures | Choose-your-own-adventure stories about trusting data |
+| Lua | The Lua language for Neovim: values, tables, loops, functions and modules, then Neovim's own Lua API |
 | Neovim config | Write your own Neovim config in Lua, with no plugin manager |
 | Python | Python fundamentals: variables, types, decisions, lists, loops and functions |
 | Regex | Patterns for checking, extracting and cleaning text, in Python and then in grep and sed |

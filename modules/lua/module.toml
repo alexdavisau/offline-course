@@ -1,0 +1,7 @@
+id = "lua"
+version = "0.1.0"
+title = "Lua"
+kind = "tech"
+summary = "Lua, the language Neovim is configured in: values, tables, loops, functions and modules, then Neovim's own Lua API. Do Neovim config's Get set up chapter first."
+requires = ["local"]
+glyph = "lu"

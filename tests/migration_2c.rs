@@ -372,8 +372,9 @@ fn migration_keeps_local_verdicts() {
     // editor lessons, a SQL editor lesson and a SQL project), then part 4's
     // chapter 18 (a Python editor lesson and a script lesson), then Python
     // 0.3.0's chapters 7 to 14 (Content Wave 5), then Content Wave 6: SQL's
-    // chapters 9 to 11 and Vim's chapters 3 to 7.
-    const AFTER_2C: [(&str, &str); 39] = [
+    // chapters 9 to 11 and Vim's chapters 3 to 7, then Content Wave 7: the
+    // Lua course's chapters 1 to 4.
+    const AFTER_2C: [(&str, &str); 43] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
@@ -416,6 +417,10 @@ fn migration_keeps_local_verdicts() {
         ("vim", "05-repeat-and-macros"),
         ("vim", "06-jumps-buffers-and-windows"),
         ("vim", "07-formatting-and-ex-power"),
+        ("lua", "01-values-and-decisions"),
+        ("lua", "02-tables-and-loops"),
+        ("lua", "03-functions-and-modules"),
+        ("lua", "04-neovims-lua-api"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()
