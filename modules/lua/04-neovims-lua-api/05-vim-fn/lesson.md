@@ -59,8 +59,8 @@ Press **Run**, then **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
-If **Run** says `Windows` on a computer that isn't, look at what the test compares with.
+Look at what each `has` test compares with: `has` answers with a number, and Lua treats every number as true.
 
 ## Check
 
-`system` must match the system the check runs on, worked out with `vim.fn.has`, and the file must print it. A test without `== 1` gives `Windows` everywhere, which the check catches on macOS and Linux.
+The check runs `main.lua` three times, with `vim.fn.has` made to answer as Windows, macOS and Linux would. Each time, `system` must name that system, and the file must print it. So the check gives the same result on any computer, and a test without `== 1` is caught wherever you are.

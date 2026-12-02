@@ -24,19 +24,20 @@ end
 if not got then
   return L.fail("main.lua didn't run to the end")
 end
-if got.one and not got.two then
-  return
-end
 if got.leader == "<Space>" then
   return L.fail('the leader is the text <Space>, not a space: write it as " "')
 end
 if got.leader ~= " " then
   return L.fail("the leader isn't Space yet: store a string holding one space in vim.g.mapleader")
 end
+-- The leader is checked first, so mapping " n" directly doesn't pass.
+if got.one and not got.two then
+  return
+end
 if got.backslash then
   return L.fail("the mapping was made before the leader was set, so it uses a backslash: move the leader line above it")
 end
 if got.one and got.two then
-  return L.fail("Space then n turns number on, but pressing it again doesn't turn it off: use not to flip it")
+  return L.fail("Space then n turns number on, but pressing it again doesn't turn it off: the action must switch number to the opposite of what it is, each time")
 end
 L.fail("Space then n doesn't turn number on yet: map <leader>n in Normal mode")

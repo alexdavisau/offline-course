@@ -34,7 +34,7 @@ shows
 
 `vim.print(value)` does the same in one step: it prints `vim.inspect`'s text for the value.
 
-It's the quickest way to see what a function gave back, such as `vim.opt.wildignore:get()`.
+It's the quickest way to see what a function gave back, when that's a table.
 
 ## Example
 
@@ -56,14 +56,17 @@ table: 0x7f3a2c01b2c8
 
 ## Try it
 
-`main.lua` prints the table `opts`, but only its address shows. Change the last line so that **Run** shows what's inside `opts`, readably.
+`main.lua` holds a table, `opts`, and sets `wildignore`. Change it so that **Run** shows, readably:
 
-Press **Run**, then **Check**. The check also tries a different `opts`. Press **Reset** to go back to the starting file.
+1. what's inside `opts` (the last line prints only its address);
+2. then the list that `vim.opt.wildignore:get()` gives back.
+
+Press **Run**, then **Check**. The check also tries a different `opts` and a different `wildignore`. Press **Reset** to go back to the starting file.
 
 ## Hint
 
-Either print what `vim.inspect` gives for `opts`, or hand `opts` to `vim.print`.
+`print` of the list from `get()` shows an address too: it's a table like any other.
 
 ## Check
 
-`main.lua` must print exactly what `vim.inspect(opts)` gives, and no `table: 0x…` line. A copy with `opts` set to `{ tabstop = 8, list = true }` must print that table instead, so typed-in text fails.
+`main.lua` must print exactly what `vim.inspect(opts)` gives, then what `vim.inspect` gives for the `wildignore` list, and no `table: 0x…` line. A copy with `opts` set to `{ tabstop = 8, list = true }` and `wildignore` to `*.log` must print those instead, so typed-in text fails.

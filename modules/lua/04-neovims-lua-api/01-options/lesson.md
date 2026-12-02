@@ -11,7 +11,7 @@ timeout_secs = 10
 [run]
 cmd = ["nvim", "--clean", "-l", "main.lua"]
 +++
-# Options from Lua: vim.o and vim.opt
+# Options from Lua: vim.o
 
 ## Concept
 
@@ -22,57 +22,46 @@ vim.o.scrolloff = 5
 print(vim.o.scrolloff)
 ```
 
-The value must be the option's kind. A number option given `"5"` stops with *expected number, got string*, and a misspelt name stops with *Unknown option*.
-
-Some options hold a list, kept as one string with commas. `vim.opt` works like `vim.o`, with help for those:
-
-- `vim.opt.suffixes = { ".bak", ".old" }` sets one from a Lua list;
-- `vim.opt.suffixes:append(".swp")` adds an item;
-- `vim.opt.suffixes:get()` gives the items back as a Lua list.
-
-`:` calls a function stored in the value, and passes the value itself in.
+Each option holds one kind of value: a number (`scrolloff`), `true` or `false` for one that is on or off (`list`), or a string (`background`). Give it another kind, such as `"5"` for a number, and the file stops with an error (Neovim 0.12 says *expected number, got string*). A misspelt name stops it with *Unknown option*.
 
 `nvim -l` runs your file inside a real Neovim with no window, so these are its real options.
 
 ## Example
 
 ```lua
-vim.o.scrolloff = 5
-vim.opt.suffixes = { ".bak", ".old" }
-vim.opt.suffixes:append(".swp")
-print(vim.o.scrolloff)
-print(vim.o.suffixes)
+print(vim.o.background)
+vim.o.background = "light"
+print(vim.o.background)
 ```
 
 Output:
 
 ```
-5
-.bak,.old,.swp
+dark
+light
 ```
 
 ## Try it
 
 In `main.lua`:
 
-1. set `tabstop` to 4 with `vim.o`;
-2. set `wildignore`, the files Neovim leaves out when completing file names, to the list `"*.o"` and `"*.pyc"` with `vim.opt`;
-3. add `"*.tmp"` to it with `append`;
-4. print `vim.o.tabstop`, then `vim.o.wildignore`.
+1. set `tabstop` to 4;
+2. turn `wrap` off;
+3. print `vim.o.tabstop`, then `vim.o.wrap`.
 
 **Run** should print:
 
 ```
 4
-*.o,*.pyc,*.tmp
+false
 ```
 
 Press **Run**, then **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
-`append` is called with `:` after the option, not `.`.
+A number and `false` go without quotes.
 
 ## Check
 
-After `main.lua` runs, `tabstop` must be 4 and `wildignore` must hold `*.o`, `*.pyc` and `*.tmp` in that order, and the file must print the two lines above. Setting `vim.o.wildignore` to the whole string passes too: the option ends up the same.
+After `main.lua` runs, `tabstop` must be 4 and `wrap` must be off, and the file must print the two lines above.

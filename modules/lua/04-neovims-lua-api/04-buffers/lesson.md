@@ -66,7 +66,7 @@ Press **Run**, then **Check**. Press **Reset** to go back to the starting file.
 
 ## Hint
 
-The second line is line 1 when counting from 0, and its range stops before line 2.
+Count from 0, and make the range end at the first line that must stay as it is.
 
 ## Check
 

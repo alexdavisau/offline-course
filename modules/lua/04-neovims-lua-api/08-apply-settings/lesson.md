@@ -70,20 +70,18 @@ The six settings are the same ones the Neovim config course's first config sets 
 
 ## Example
 
-One step of it, on different data: setting options whose names are held in a table.
+One step of it, on a different option: setting an option whose name is held in a variable.
 
 ```lua
-local look = { cursorline = true, scrolloff = 3 }
-for name, value in pairs(look) do
-  vim.o[name] = value
-end
-print(vim.o.scrolloff)
+local name = "scrolloff"
+vim.o[name] = 3
+print(name .. " is " .. vim.o[name])
 ```
 
 Output:
 
 ```
-3
+scrolloff is 3
 ```
 
 `vim.o` is a table too, so `vim.o[name]` reads or sets the option whose name is in `name`.
@@ -114,13 +112,15 @@ To use the module in your own Neovim, copy `settings.lua` into the `lua` folder 
 require("settings").apply({})
 ```
 
+If you did the Neovim config course, its small config already has a `lua/settings.lua` that sets the same six options. This one replaces it: copy it over that file, and change that config's `require("settings")` line to the one above. A module only returns its table, so without `.apply({})` the options are never set.
+
 ## Check
 
-Six goals. Each runs in a fresh Neovim.
+Six goals. Each runs in a fresh Neovim. Apart from the first, each loads `settings.lua`, sets the six options to other values, and only then calls `apply`, so the options must be set by `apply` itself.
 
 - **runs without errors:** the ready-made `main.lua` runs to the end and prints `settings applied`.
-- **apply sets every option:** after `apply({})` from `settings.lua`, `number`, `relativenumber` and `expandtab` are on, `tabstop` and `shiftwidth` are 4, `signcolumn` is `yes`, and it returns the merged table.
+- **apply sets every option:** after `apply({})`, `number`, `relativenumber` and `expandtab` are on, `tabstop` and `shiftwidth` are 4, and `signcolumn` is `yes`. It returns the merged table, so `apply({ tabstop = 2 })` returns one with `tabstop` 2.
 - **overrides reach Neovim:** `apply({ tabstop = 2 })` sets `tabstop` to 2 and the rest to the defaults; `apply({ wrapp = true })` still stops with `unknown setting: wrapp`.
-- **line numbers on**, **tabs are four spaces** (a tab shows 4 columns wide, and `>>` indents by 4 spaces), **sign column always shown:** true after `main.lua` runs, as in the Neovim config course's first config, and set through `settings.apply`.
+- **line numbers on**, **tabs are four spaces** (a tab shows 4 columns wide, and `>>` indents by 4 spaces), **sign column always shown:** true after `apply({})`, as in the Neovim config course's first config.
 
-It draws on: Options from Lua: vim.o and vim.opt; Testing headless: assert; Project: the settings module; Looping over a map: pairs; and Modules and require.
+It draws on: Options from Lua: vim.o; Testing headless: assert; Project: the settings module; Looping over a map: pairs; and Modules and require.

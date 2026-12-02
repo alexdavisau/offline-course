@@ -15,7 +15,7 @@ cmd = ["nvim", "--clean", "-l", "main.lua"]
 
 ## Concept
 
-`nvim --headless` starts Neovim with no screen. With `-l file` it runs the Lua file, then quits. **Run** works this way, and so does every check in this course, so a program can try out a config with no one at the keyboard.
+`nvim -l file` runs a Lua file in Neovim **headless**, with no screen, then quits. **Run** works this way (`nvim --clean -l`, which leaves your own config out), and so does every check in this course, so a program can try out a config with no one at the keyboard.
 
 `assert(test, message)` does nothing when `test` is true. When it's false, it stops the file with `message`, and Neovim quits with an exit code of 1 instead of 0, which the program that started it can see:
 
@@ -35,15 +35,29 @@ assert(vim.o.wrap == false, "wrap should be off")
 print("look ok")
 ```
 
-**Run** stops at the assert and shows this (older Neovim versions word the start of the line differently):
+**Run** stops at the assert and shows this (older Neovim versions word the first line differently):
 
 ```
 E5113: Lua chunk: main.lua:2: wrap should be off
+stack traceback:
+	[C]: in function 'assert'
+	main.lua:2: in main chunk
 ```
+
+The first line holds the message; the lines under it say where the file stopped.
 
 ## Try it
 
-The lesson has two files. `config.lua` is a small config, ready made. `main.lua` loads it; below that, write three asserts, each with its own message:
+The lesson has two files. `config.lua` is a small config, ready made (the editor shows only `main.lua`):
+
+```lua
+-- A small config, ready made.
+vim.o.tabstop = 4
+vim.o.shiftwidth = 4
+vim.o.expandtab = true
+```
+
+`main.lua` loads it; below that, write three asserts, each with its own message:
 
 1. `tabstop` is 4;
 2. `expandtab` is on;
@@ -59,4 +73,4 @@ Each test is a comparison: `==` with the value, or with the other option.
 
 ## Check
 
-`main.lua` must print `config ok` with the config as given. The check then runs it against three broken configs (`tabstop` 8, `expandtab` off, `shiftwidth` 2): each run must stop with an error, and the message must be your own, not `assertion failed!`.
+`main.lua` must print `config ok` with the config as given. The check then runs it against four broken configs (`tabstop` 8; `tabstop` and `shiftwidth` both 8; `expandtab` off; `shiftwidth` 2): each run must stop with an error, and the message must be your own, not `assertion failed!`.

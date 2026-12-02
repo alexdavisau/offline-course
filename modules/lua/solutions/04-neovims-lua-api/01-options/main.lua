@@ -1,12 +1,9 @@
--- 1. tabstop to 4, with vim.o:
+-- 1. tabstop to 4:
 vim.o.tabstop = 4
 
--- 2. wildignore to "*.o" and "*.pyc", with vim.opt:
-vim.opt.wildignore = { "*.o", "*.pyc" }
+-- 2. wrap off:
+vim.o.wrap = false
 
--- 3. Add "*.tmp" to wildignore:
-vim.opt.wildignore:append("*.tmp")
-
--- 4. Print vim.o.tabstop, then vim.o.wildignore:
+-- 3. Print vim.o.tabstop, then vim.o.wrap:
 print(vim.o.tabstop)
-print(vim.o.wildignore)
+print(vim.o.wrap)
