@@ -444,7 +444,7 @@ fn run_local(
             let busy = e.kind() == std::io::ErrorKind::AddrInUse;
             if busy && port != 0 && rt.block_on(older_app(port)) {
                 anyhow::bail!(
-                    "cannot bind 127.0.0.1:{port}: an older copy of Offline Course is running \
+                    "cannot bind 127.0.0.1:{port}: an older copy of the app is running \
                      there. Quit it (or restart the computer), then open the app again"
                 );
             }

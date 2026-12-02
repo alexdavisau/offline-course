@@ -187,3 +187,34 @@ fn trainer_local_listens_before_it_loads() {
         "{seen:#?}"
     );
 }
+
+/// `--watch` leaves a library on its first load alone: a change made while
+/// it loads is not swapped in under it (the first load reads it anyway).
+#[tokio::test]
+async fn the_watcher_waits_for_the_first_load() {
+    let modules_dir = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let modules = Arc::new(SharedModules::pending(LibrarySource::Local {
+        modules_dir: modules_dir.path().to_path_buf(),
+        data_dir: Some(data.path().to_path_buf()),
+    }));
+    trainer::watch::spawn(
+        modules.clone(),
+        modules_dir.path().to_path_buf(),
+        trainer::watch::WatchConfig {
+            poll: Duration::from_millis(10),
+            settle: Duration::from_millis(10),
+        },
+    );
+    std::fs::write(modules_dir.path().join("changed.txt"), "x").unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        !modules.is_loaded(),
+        "the watcher swapped in a set before the first load"
+    );
+    let loading = modules.clone();
+    tokio::task::spawn_blocking(move || loading.load_first())
+        .await
+        .unwrap();
+    assert!(modules.is_loaded());
+}
