@@ -1,4 +1,4 @@
-//! Working files on the server (design §3.11): each user's lesson files and
+//! Working files on the server: each user's lesson files and
 //! answer drafts, kept as rows in `progress.db`. The server never writes
 //! them to disk and never runs them.
 //!
@@ -117,11 +117,11 @@ pub enum FileError {
 /// What a conflict may do to an existing `<name>.conflict` copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConflictGuard {
-    /// Replace it (sync push, §3.11).
+    /// Replace it (a sync push: the device already holds both versions).
     Replace,
     /// Refuse to replace a live copy with different content made by a
-    /// device other than the writer's (a page save, Plan 2f D1): someone
-    /// has to use or dismiss it first.
+    /// device other than the writer's (a page save): someone has to use
+    /// or dismiss it first, so that device's version is never lost.
     KeepOtherDevices,
 }
 
@@ -166,8 +166,8 @@ struct Place<'a> {
 
 /// Deletes every working file (tombstones and conflict copies included)
 /// and the change counter of `team_id`, a table's `team:` id, on `conn`
-/// (inside the caller's transaction): only a test event's delete does this
-/// (Plan 2d.1). No device ever syncs a table's files (P2), so no tombstone
+/// (inside the caller's transaction): only a test event's delete does this.
+/// No device ever syncs a table's files, so no tombstone is needed and none
 /// is left. Any other id is refused. Returns how many files went.
 pub fn delete_team_files(conn: &Connection, team_id: &str) -> anyhow::Result<usize> {
     if !crate::progress::is_team_id(team_id) {
@@ -306,8 +306,8 @@ impl FileStore {
         Ok(live_rows(&conn, &place)?)
     }
 
-    /// Writes `content` as `name` from a device that last saw `base_seq`
-    /// (§3.11). With no live row, or `base_seq` equal to the row's `seq`,
+    /// Writes `content` as `name` from a device that last saw `base_seq`.
+    /// With no live row, or `base_seq` equal to the row's `seq`,
     /// it is stored. The same content is `Unchanged`. Otherwise both sides
     /// changed: the later `edited_at` holds the name (a tie goes to the
     /// higher `device_id`, then to this write) and the other is kept as
@@ -469,7 +469,7 @@ impl FileStore {
     /// file at `base_seq` and saves after another device goes through the
     /// same conflict rule, so neither version is lost; but where its loser
     /// would replace another device's waiting `.conflict` copy, nothing is
-    /// written ([`FileError::UnresolvedConflict`], Plan 2f D1).
+    /// written ([`FileError::UnresolvedConflict`]).
     #[allow(clippy::too_many_arguments)]
     pub fn save(
         &self,
@@ -513,8 +513,8 @@ impl FileStore {
 
     /// [`delete`](Self::delete), but only of the version a page saw: with
     /// `seen`, a live file stored at another `seq` (a newer save replaced
-    /// it since) is left as it is ([`FileError::CopyChanged`]). Plan 2f N8:
-    /// a Dismiss or a Use it acts only on the copy the person was shown.
+    /// it since) is left as it is ([`FileError::CopyChanged`]). So a
+    /// Dismiss or a Use it acts only on the copy the person was shown.
     pub fn dismiss(
         &self,
         user: &str,

@@ -1,13 +1,13 @@
-//! Paired devices (design §3.11): pairing keys and device tokens.
+//! Paired devices on the server: pairing keys and device tokens.
 //!
 //! A signed-in user asks for a pairing key, types it into the local app,
 //! and the local app trades it for a device token. The key and the token
 //! go to their holder once; the tables keep only their SHA-256 digests.
 //!
-//! The phone app's sign-ins are devices too (Phase 17, PWA design
-//! section 3.4), of kind [`DeviceKind::App`]: made by a sign-in that names
-//! the device, used through a session linked to it (`sessions.device_id`),
-//! and never through a token. Revoking one deletes its sessions.
+//! The phone app's sign-ins (the installed web app) are devices too, of
+//! kind [`DeviceKind::App`]: made by a sign-in that names the device, used
+//! through a session linked to it (`sessions.device_id`), and never through
+//! a token. Revoking one deletes its sessions.
 
 use std::fmt;
 use std::path::Path;
