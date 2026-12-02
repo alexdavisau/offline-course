@@ -555,7 +555,10 @@ async fn wait_for_courses(State(state): State<AppState>, req: Request, next: Nex
 }
 
 /// Whether a request for `path` may read the courses: every API route and
-/// module asset, except the few the window needs before they load.
+/// module asset, except the few the window needs before they load. The page
+/// (web/app.js `route`) shows "Loading courses…" only after `/api/theme` and
+/// `/api/me` answer, so a new call made before those must be listed here too
+/// or the window stays blank while the courses load.
 fn reads_courses(path: &str) -> bool {
     const AT_ONCE: [&str; 3] = ["/api/theme", "/api/me", "/api/local/quit"];
     let api = path == "/api" || path.starts_with("/api/");
@@ -986,4 +989,32 @@ async fn service_worker() -> Response {
         text,
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod reads_courses_tests {
+    use super::reads_courses;
+
+    #[test]
+    fn the_window_s_own_routes_answer_at_once_and_the_rest_wait() {
+        for path in [
+            "/",
+            "/app.js",
+            "/theme.css",
+            "/healthz",
+            "/api/theme",
+            "/api/me",
+            "/api/local/quit",
+        ] {
+            assert!(!reads_courses(path), "{path} should answer at once");
+        }
+        for path in [
+            "/api",
+            "/api/modules",
+            "/api/prefs",
+            "/module-assets/m/img.png",
+        ] {
+            assert!(reads_courses(path), "{path} should wait for the courses");
+        }
+    }
 }

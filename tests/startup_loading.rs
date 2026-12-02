@@ -166,7 +166,17 @@ fn trainer_local_listens_before_it_loads() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    // Stopped even when an assertion below panics.
+    struct KillOnDrop(std::process::Child);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let stdout = child.stdout.take().unwrap();
+    let _child = KillOnDrop(child);
+    let lines = BufReader::new(stdout).lines();
     let mut seen = Vec::new();
     for line in lines {
         let line = line.unwrap();
@@ -176,8 +186,6 @@ fn trainer_local_listens_before_it_loads() {
             break;
         }
     }
-    let _ = child.kill();
-    let _ = child.wait();
     let running = seen
         .iter()
         .position(|l| l.starts_with("Training is running at"));

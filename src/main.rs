@@ -473,14 +473,19 @@ fn run_local(
         // and a check that comes before it is ready waits for it.
         let sandbox = local_sandbox(sandbox_runtime, data_dir);
         let state = AppState::local(modules.clone(), data_dir, port, sandbox)?;
-        // Paired profiles sync at start, every minute and after changes.
-        // After the courses load: a sync against an empty library would
-        // park every pulled file and offer courses already installed.
+        // Paired profiles sync at start, every minute and after changes, but
+        // only once the courses have loaded: a sync against an empty library
+        // would park every pulled file and offer courses already installed.
+        // A load that fails leaves sync off until the app is opened again.
+        let (loaded_ok, courses_loaded) = tokio::sync::oneshot::channel::<bool>();
         if let Some(sync) = &state.sync {
-            let (sync, modules) = (sync.clone(), state.modules.clone());
+            let sync = sync.clone();
             tokio::spawn(async move {
-                modules.wait_loaded().await;
-                sync.run_loop().await;
+                if courses_loaded.await == Ok(true) {
+                    sync.run_loop().await;
+                } else {
+                    eprintln!("sync is off: the courses did not load");
+                }
             });
         }
         if watch {
@@ -492,7 +497,12 @@ fn run_local(
         }
         let url = format!("http://127.0.0.1:{port}/");
         println!("Training is running at {url}");
-        tokio::spawn(load_courses(state.modules.clone(), modules_dir.clone()));
+        let loading = (state.modules.clone(), modules_dir.clone());
+        tokio::spawn(async move {
+            let ok = load_courses(loading.0, loading.1).await;
+            // No receiver without a paired profile; nothing to tell then.
+            let _ = loaded_ok.send(ok);
+        });
         if let Some(hint) = trainer::platform::ssh_tunnel_hint(&|k| std::env::var(k).ok(), port) {
             println!("{hint}");
         }
@@ -531,8 +541,9 @@ fn run_local(
 
 /// Loads the local app's courses off the async workers and reports what
 /// loaded. A load that panics still ends the wait, with the problem shown
-/// in the library, so no request is left waiting for it.
-async fn load_courses(modules: Arc<trainer::web::SharedModules>, modules_dir: PathBuf) {
+/// in the library, so no request is left waiting for it. Returns whether
+/// the load finished (a load with problems in some modules still counts).
+async fn load_courses(modules: Arc<trainer::web::SharedModules>, modules_dir: PathBuf) -> bool {
     let loading = modules.clone();
     match tokio::task::spawn_blocking(move || loading.load_first()).await {
         Ok(notes) => {
@@ -549,6 +560,7 @@ async fn load_courses(modules: Arc<trainer::web::SharedModules>, modules_dir: Pa
                 modules_dir.display(),
                 set.load_errors.len()
             );
+            true
         }
         Err(e) => {
             eprintln!("could not load the courses: {e}");
@@ -560,6 +572,7 @@ async fn load_courses(modules: Arc<trainer::web::SharedModules>, modules_dir: Pa
                     message: format!("the courses could not be loaded: {e}"),
                 }],
             );
+            false
         }
     }
 }
