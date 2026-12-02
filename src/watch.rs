@@ -67,6 +67,9 @@ pub fn spawn(modules: Arc<SharedModules>, dir: PathBuf, cfg: WatchConfig) {
     // returns is still seen as a change.
     let mut seen = fingerprint(&dir);
     tokio::spawn(async move {
+        // A library still on its first load is not swapped under it: a
+        // change made meanwhile is seen by the first poll after it.
+        modules.wait_loaded().await;
         loop {
             tokio::time::sleep(cfg.poll).await;
             let Some(mut now) = fingerprint_of(&dir).await else {

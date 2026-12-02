@@ -474,8 +474,14 @@ fn run_local(
         let sandbox = local_sandbox(sandbox_runtime, data_dir);
         let state = AppState::local(modules.clone(), data_dir, port, sandbox)?;
         // Paired profiles sync at start, every minute and after changes.
+        // After the courses load: a sync against an empty library would
+        // park every pulled file and offer courses already installed.
         if let Some(sync) = &state.sync {
-            tokio::spawn(sync.clone().run_loop());
+            let (sync, modules) = (sync.clone(), state.modules.clone());
+            tokio::spawn(async move {
+                modules.wait_loaded().await;
+                sync.run_loop().await;
+            });
         }
         if watch {
             trainer::watch::spawn(
