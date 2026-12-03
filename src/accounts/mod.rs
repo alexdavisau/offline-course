@@ -1,4 +1,4 @@
-//! Server accounts (design §3.11): users, their roles and password hashes,
+//! Server accounts: users, their roles and password hashes,
 //! kept in `progress.db` beside the event log.
 
 pub mod devices;

@@ -61,9 +61,17 @@ test("a failed request is reported and the page stays", async () => {
   assert.deepEqual(calls.failed, [err]);
 });
 
+test("the quit question names no installer's name", () => {
+  assert.doesNotMatch(QUIT_ASK, /Offline Course/);
+  assert.doesNotMatch(QUIT_ASK_UNSAVED, /Offline Course/);
+});
+
 test("the stopped page says how to start again", () => {
   const text = walk(stoppedView()).map((n) => n.textContent || "").join(" ");
   assert.match(text, /The app has stopped/);
   assert.match(text, /close this tab/);
-  assert.match(text, /open Offline Course again/);
+  assert.match(text, /open the app again/);
+  // The Windows Start menu says Trainersaurus and a Mac's Applications folder says
+  // Offline Course, so the page names neither.
+  assert.doesNotMatch(text, /Offline Course/);
 });

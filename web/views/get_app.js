@@ -84,7 +84,7 @@ export function firstLaunchSteps(family) {
     ];
   if (family === "windows")
     return [
-      "Run the installer, then open Offline Course from the Start menu. Or unzip the archive and double-click trainer.exe: it opens the app in your browser.",
+      "Run the installer, then open Trainersaurus from the Start menu. Or unzip the archive and double-click trainer.exe: it opens the app in your browser.",
       "The first time, Windows SmartScreen says it protected your PC. Choose More info, then Run anyway.",
     ];
   return [

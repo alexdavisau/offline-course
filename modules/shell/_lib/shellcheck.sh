@@ -7,7 +7,8 @@
 # run by a check), which writes the generated fixtures and the blocks between
 # its "generated" markers in each check.sh; tests/shell_fixtures.rs keeps them in step.
 #
-# Checks see only the working copy, never what was typed (AUTHORING §8.1), and
+# Checks see only the working copy, never what was typed (docs/AUTHORING.md,
+# "Terminal lessons"), and
 # never compare absolute paths: a saved pwd is tested by its ending only.
 
 # No filename globbing: names and lists are split on spaces in loops such as
@@ -75,7 +76,7 @@ norm() {
 }
 
 # names_in FILE: the names in a saved listing, one per line, sorted, each once.
-# Terminal lessons run a clean course shell with no aliases (AUTHORING §8.1),
+# Terminal lessons run a clean course shell with no aliases (docs/AUTHORING.md),
 # but the system's ls still differs (BSD or GNU, columns or not), so: colour
 # codes are dropped; a long-listing line (ls -l, -la) gives only its last word;
 # other lines are split into words, so columns work too; a trailing / * @ = | or

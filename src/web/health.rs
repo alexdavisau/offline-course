@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::AppState;
 
-/// 200 `{"ok": true, "app": "trainer", "version", "role", "sandbox"}` only when the database
+/// 200 `{"ok": true, "app": "trainer", "version", "role", "sandbox", "courses"}` only when the database
 /// answers `SELECT 1`, a probe file can be written to and removed from the
 /// data directory, and, on a server with a sandbox, its last self-test
 /// passed (`"sandbox": "ok"`; `"off"` without one). Otherwise 503
@@ -19,8 +19,14 @@ use super::AppState;
 /// public, so the detail (a database error, a path, the self-test's output)
 /// goes to the server log, never here.
 ///
+/// `"courses"` is `"loading"` while the local app is still loading its
+/// courses after it started listening, then `"ready"` (the server loads
+/// before it listens, so it is always `"ready"` there). Loading is still
+/// 200: the app is serving, and a request that reads the courses waits for
+/// them, so a second launch can reuse the window while it loads.
+///
 /// On the server role the 200 body also carries `"updates": {"last_check":
-/// <unix seconds or null>, "ok": <bool or null>}` (Plan 2e Task 6),
+/// <unix seconds or null>, "ok": <bool or null>}`, the last course check,
 /// informational only: a failed course check (GitHub down) leaves
 /// `/healthz` at 200. It names no source, URL or reason, and the 503 body
 /// never carries it, so a keyword monitor for `"ok":true` can't match an
@@ -33,7 +39,12 @@ pub(super) async fn healthz(State(state): State<AppState>) -> Response {
         })?;
         let sandbox = sandbox_status(&state)?;
         let updates = state.server.as_ref().map(|s| s.updates.health());
-        Ok((state.role.as_str(), sandbox, updates))
+        let courses = if state.modules.is_loaded() {
+            "ready"
+        } else {
+            "loading"
+        };
+        Ok((state.role.as_str(), sandbox, updates, courses))
     })
     .await
     .unwrap_or_else(|e| {
@@ -41,13 +52,14 @@ pub(super) async fn healthz(State(state): State<AppState>) -> Response {
         Err(HEALTH_PROBE_FAILED.to_string())
     });
     match probe {
-        Ok((role, sandbox, updates)) => {
+        Ok((role, sandbox, updates, courses)) => {
             let mut body = json!({
                 "ok": true,
                 "app": APP_MARKER,
                 "version": env!("CARGO_PKG_VERSION"),
                 "role": role,
                 "sandbox": sandbox,
+                "courses": courses,
             });
             if let Some(u) = updates {
                 body["updates"] = u;

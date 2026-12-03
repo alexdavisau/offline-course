@@ -1,4 +1,4 @@
-//! The login rate limiter (design §3.11): in memory, keyed separately on
+//! The server's login rate limiter: in memory, keyed separately on
 //! `user:<lowercased username>` and `ip:<client ip>`.
 //!
 //! Failures 1–4 are free. From the 5th, the key is locked for

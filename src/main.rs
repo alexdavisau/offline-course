@@ -444,7 +444,7 @@ fn run_local(
             let busy = e.kind() == std::io::ErrorKind::AddrInUse;
             if busy && port != 0 && rt.block_on(older_app(port)) {
                 anyhow::bail!(
-                    "cannot bind 127.0.0.1:{port}: an older copy of Offline Course is running \
+                    "cannot bind 127.0.0.1:{port}: an older copy of the app is running \
                      there. Quit it (or restart the computer), then open the app again"
                 );
             }
@@ -457,26 +457,13 @@ fn run_local(
         }
     };
 
-    // The modules folder, plus the modules downloaded from a server.
-    let (modules, notes) = SharedModules::library(LibrarySource::Local {
+    // The modules folder, plus the modules downloaded from a server. They
+    // load after the app starts listening (see `load_courses`), so the
+    // window opens at once and says "Loading courses…" until they are in.
+    let modules = Arc::new(SharedModules::pending(LibrarySource::Local {
         modules_dir: modules_dir.to_path_buf(),
         data_dir: Some(data_dir.to_path_buf()),
-    });
-    let set = modules.snapshot();
-    for d in &set.load_errors {
-        println!("{d}");
-    }
-    for d in &notes {
-        println!("note: {d}");
-    }
-    println!(
-        "loaded {} modules from {} and its downloads ({} problems)",
-        set.modules.len(),
-        modules_dir.display(),
-        set.load_errors.len()
-    );
-    drop(set);
-    let modules = Arc::new(modules);
+    }));
 
     let modules_dir = modules_dir.to_path_buf();
     let served = rt.block_on(async move {
@@ -486,9 +473,20 @@ fn run_local(
         // and a check that comes before it is ready waits for it.
         let sandbox = local_sandbox(sandbox_runtime, data_dir);
         let state = AppState::local(modules.clone(), data_dir, port, sandbox)?;
-        // Paired profiles sync at start, every minute and after changes.
+        // Paired profiles sync at start, every minute and after changes, but
+        // only once the courses have loaded: a sync against an empty library
+        // would park every pulled file and offer courses already installed.
+        // A load that fails leaves sync off until the app is opened again.
+        let (loaded_ok, courses_loaded) = tokio::sync::oneshot::channel::<bool>();
         if let Some(sync) = &state.sync {
-            tokio::spawn(sync.clone().run_loop());
+            let sync = sync.clone();
+            tokio::spawn(async move {
+                if courses_loaded.await == Ok(true) {
+                    sync.run_loop().await;
+                } else {
+                    eprintln!("sync is off: the courses did not load");
+                }
+            });
         }
         if watch {
             trainer::watch::spawn(
@@ -499,6 +497,12 @@ fn run_local(
         }
         let url = format!("http://127.0.0.1:{port}/");
         println!("Training is running at {url}");
+        let loading = (state.modules.clone(), modules_dir.clone());
+        tokio::spawn(async move {
+            let ok = load_courses(loading.0, loading.1).await;
+            // No receiver without a paired profile; nothing to tell then.
+            let _ = loaded_ok.send(ok);
+        });
         if let Some(hint) = trainer::platform::ssh_tunnel_hint(&|k| std::env::var(k).ok(), port) {
             println!("{hint}");
         }
@@ -533,6 +537,44 @@ fn run_local(
     // rather than waited for.
     rt.shutdown_timeout(QUIT_GRACE);
     served
+}
+
+/// Loads the local app's courses off the async workers and reports what
+/// loaded. A load that panics still ends the wait, with the problem shown
+/// in the library, so no request is left waiting for it. Returns whether
+/// the load finished (a load with problems in some modules still counts).
+async fn load_courses(modules: Arc<trainer::web::SharedModules>, modules_dir: PathBuf) -> bool {
+    let loading = modules.clone();
+    match tokio::task::spawn_blocking(move || loading.load_first()).await {
+        Ok(notes) => {
+            let set = modules.snapshot();
+            for d in &set.load_errors {
+                println!("{d}");
+            }
+            for d in &notes {
+                println!("note: {d}");
+            }
+            println!(
+                "loaded {} modules from {} and its downloads ({} problems)",
+                set.modules.len(),
+                modules_dir.display(),
+                set.load_errors.len()
+            );
+            true
+        }
+        Err(e) => {
+            eprintln!("could not load the courses: {e}");
+            modules.swap(
+                vec![],
+                vec![trainer::diag::Diagnostic {
+                    file: modules_dir,
+                    line: None,
+                    message: format!("the courses could not be loaded: {e}"),
+                }],
+            );
+            false
+        }
+    }
 }
 
 /// How long a quit waits for requests in flight, and then for the tasks

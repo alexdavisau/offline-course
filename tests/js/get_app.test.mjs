@@ -52,6 +52,7 @@ test("first-launch steps per OS", () => {
   // The zip has no shortcut: trainer.exe on its own opens the app (I1).
   assert.match(win, /double-click trainer\.exe/);
   assert.match(win, /Start menu/);
+  assert.match(win, /open Trainersaurus from the Start menu/);
   assert.match(firstLaunchSteps("linux").join(" "), /\.\/trainer from the folder/);
 });
 

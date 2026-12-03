@@ -48,6 +48,8 @@ async fn healthz_sandbox_off_without_one() {
     let (status, v) = healthz(&app(state(data.path()))).await;
     assert_eq!(status, StatusCode::OK, "{v}");
     assert_eq!(v["sandbox"], "off", "{v}");
+    // A library loaded before the app is built is ready at once.
+    assert_eq!(v["courses"], "ready", "{v}");
 }
 
 /// `serve` with a runtime it can't load exits non-zero with the reason, and

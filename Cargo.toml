@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.90"
 # `cargo run` runs the app; trainer-test-helper is for tests only.
 default-run = "trainer"
-description = "Offline course trainer: the local training app and the shared server"
+description = "Trainersaurus: the local training app and the shared server"
 license = "0BSD"
 authors = ["Alex Davis"]
 
@@ -127,7 +127,7 @@ name = "offline-course"
 maintainer = "Alex Davis <alexdavisau@users.noreply.github.com>"
 section = "education"
 priority = "optional"
-extended-description = "The local app for the offline course: lessons, practice and checks in your browser."
+extended-description = "Trainersaurus, the local training app: lessons, practice and checks in your browser."
 depends = "libc6 (>= 2.28)"
 assets = [
     ["target/release/trainer", "usr/bin/trainer", "755"],
