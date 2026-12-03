@@ -9,4 +9,8 @@ answer = "3"
 
 [[fail]]
 why = "two lines named"
-answer = "line 5 and line 4"
+answer = "line 6 and line 4"
+
+[[fail]]
+why = "picked the line after cups changes"
+answer = "5"

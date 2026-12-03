@@ -10,7 +10,10 @@ fn main() {
     if !expect_lines(&ran, &["before: 6", "after: 22"], "") {
         return;
     }
-    if has_code(src, "mut") {
+    let uses_mut = code_only(src)
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(|word| word == "mut");
+    if uses_mut {
         fail("do it without mut: make a new width with let, using the old one");
         return;
     }

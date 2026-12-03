@@ -6,6 +6,23 @@ use checkkit::*;
 const TITLE: &str = "Temperature table";
 const READINGS: [&str; 3] = ["morning", "noon", "night"];
 
+/// True when the line that makes `name` with `let` gives it a value with a
+/// decimal point (`let morning = 12.0;`), so a copy keeps that kind of value.
+fn decimal_reading(src: &str, name: &str) -> bool {
+    let code = code_only(src);
+    for line in code.lines() {
+        let Some(at) = line.find(&format!("let {name}")) else { continue };
+        let after = &line[at + 4 + name.len()..];
+        if after.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        let Some((_, value)) = after.split_once('=') else { continue };
+        let value = value.split(';').next().unwrap_or("");
+        return value.contains('.');
+    }
+    false
+}
+
 /// A row `12 C = 53.6 F` as ("12", "53.6"), or None.
 fn split_row(line: &str) -> Option<(String, String)> {
     let (c, rest) = line.split_once(" C = ")?;
@@ -76,7 +93,12 @@ fn main() {
             let other = [-4, 30, 0];
             let mut variant = src.clone();
             for (name, value) in READINGS.iter().zip(other) {
-                match set_let(&variant, name, &value.to_string()) {
+                let text = if decimal_reading(src, name) {
+                    format!("{value}.0")
+                } else {
+                    value.to_string()
+                };
+                match set_let(&variant, name, &text) {
                     Some(v) => variant = v,
                     None => {
                         fail(&format!(

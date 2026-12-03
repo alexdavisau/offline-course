@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(5|five)(\s*[:,;(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(6|six)(\s*[:,;(—-].*|\s+(because|since|as)\b.*)?'''
 match = "regex"
 hint = "look for a variable that's given a new value without being marked as one that can change."
 +++
@@ -56,9 +56,9 @@ Predict the result. Which line of this program stops it compiling?
 fn main() {
     let mut cups = 2;
     let spoons = 3;
-    cups = cups + 1;
-    spoons = spoons + 1;
-    println!("done");
+    cups = 4;
+    println!("ready");
+    spoons = 1;
 }
 ```
 
@@ -66,4 +66,4 @@ Type the line number (a whole number) in the answer box, then press **Check**. P
 
 ## Check
 
-The answer must be line 5 (`5`, `line 5`, `five`, or `line 5:5` as the compiler writes it, with a reason after it allowed). `cups` on line 4 changes, but it was made with `let mut`; `spoons` wasn't. Measured with cargo 1.90: `error[E0384]: cannot assign twice to immutable variable spoons`, `--> src/main.rs:5:5`.
+The answer must be line 6 (`6`, `line 6`, `six`, or `6:5` as the compiler writes it, with a reason after it allowed). `cups` on line 4 changes, but it was made with `let mut`; `spoons` wasn't. Measured with cargo 1.90: `error[E0384]: cannot assign twice to immutable variable spoons`, `--> src/main.rs:6:5`.

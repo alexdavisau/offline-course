@@ -93,7 +93,7 @@ Press **Run** as you go, and **Check** whenever you like: each goal ticks off on
 Four goals. Each runs `src/main.rs`; a compiler error or a panic fails them all with its message.
 
 - **title line first:** the first line is `Temperature table`.
-- **each row worked out from its reading:** three rows of the form `N C = X F`, and nothing more. The check also runs a copy with `morning = -4`, `noon = 30` and `night = 0`, whose rows must show those readings, with Fahrenheit within 1 of 24.8, 86.0 and 32.0 (so whole-number maths still passes this goal).
+- **each row worked out from its reading:** three rows of the form `N C = X F`, and nothing more. The check also runs a copy with `morning = -4`, `noon = 30` and `night = 0`, (written `-4.0`, `30.0` and `0.0` where the learner wrote a reading with a decimal point), whose rows must show those readings, with Fahrenheit within 1 of 24.8, 86.0 and 32.0 (so whole-number maths still passes this goal).
 - **Fahrenheit keeps its fraction:** the rows show 53.6, 77.0 and 44.6 to within 0.05. Whole-number maths (53 and 44) gets a message saying so.
 - **one decimal place:** each Fahrenheit shows exactly one digit after the point (`{}` alone shows `77`).
 
