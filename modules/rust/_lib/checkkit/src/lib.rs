@@ -422,11 +422,12 @@ impl LessonLock {
                     });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let age = fs::metadata(path)
-                        .and_then(|m| m.modified())
-                        .ok()
-                        .and_then(|t| t.elapsed().ok());
-                    if age.is_some_and(|a| a >= stale) {
+                    // A lock dated in the future (the clock moved back)
+                    // counts as stale too, or it would block for ever.
+                    let modified = fs::metadata(path).and_then(|m| m.modified()).ok();
+                    let stale_now =
+                        modified.is_some_and(|t| t.elapsed().map_or(true, |a| a >= stale));
+                    if stale_now {
                         let _ = fs::remove_file(path);
                         continue;
                     }

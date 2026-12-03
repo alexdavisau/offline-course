@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|it prints|prints|cost is)\s+)?(16|sixteen)(\s*[:,;(—-]?\s*(because|since|as|so|the|it|that|which|price|cost)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|it prints|prints|cost is)\s+)?(16|sixteen)(\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
 match = "regex"
 hint = "a line ending in ; works its value out and throws it away, so look for the line without one."
 +++
@@ -73,4 +73,4 @@ Type the number (a whole number) in the answer box, then press **Check**. Press 
 
 ## Check
 
-The answer must be 16 (`16`, `sixteen`, `it prints 16`, with a reason after it allowed when it starts with a word such as `because` or `price`, so a second number such as `16, 22` fails). `price * 2;` works out 12 and throws it away, and `price` stays 6, so the block's value is `price + 10`. Measured with cargo 1.90: the program prints `16`, with the warning "unused arithmetic operation that must be used" at `src/main.rs:4:9`. The Example's output (`21`) and its E0277 message with the `;` added are from real runs too.
+The answer must be 16 (`16`, `sixteen`, `it prints 16`, with a reason in words after it allowed (one without digits), so a second number such as `16, 22` fails). `price * 2;` works out 12 and throws it away, and `price` stays 6, so the block's value is `price + 10`. Measured with cargo 1.90: the program prints `16`, with the warning "unused arithmetic operation that must be used" at `src/main.rs:4:9`. The Example's output (`21`) and its E0277 message with the `;` added are from real runs too.

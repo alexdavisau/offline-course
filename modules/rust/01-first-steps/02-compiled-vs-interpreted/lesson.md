@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|there are|there[’']?d be)\s+)?(0|zero|none|nothing|no)(\s+(lines?|output|of (them|it)|at all|lines of output|of the lines))*(\s*[:,;(—-]?\s*(because|since|as|so|the|it|its|that|which|nothing|none|printn|typo|compil\w*|there)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|there are|there[’']?d be)\s+)?(0|zero|none|nothing|no)(\s+(lines?|output|of (them|it)|at all|lines of output|of the lines))*(\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
 match = "regex"
 hint = "think about what the compiler does before anything runs."
 +++
@@ -58,4 +58,4 @@ Type the number (a whole number) in the answer box, then press **Check**. Press 
 
 ## Check
 
-The answer must be 0 (`0`, `zero`, `none`, `nothing`, `no lines`, `0 lines`, with a reason after it allowed when it starts with a word such as `because`, `so` or `nothing`, so a second number such as `0, maybe 4` fails): the typo stops the compile, so no program file is made and none of the lines run. Measured with cargo 1.90, which reports `cannot find macro printn` and shows none of the program's lines.
+The answer must be 0 (`0`, `zero`, `none`, `nothing`, `no lines`, `0 lines`, with a reason in words after it allowed (one without digits), so a second number such as `0, maybe 4` fails): the typo stops the compile, so no program file is made and none of the lines run. Measured with cargo 1.90, which reports `cannot find macro printn` and shows none of the program's lines.
