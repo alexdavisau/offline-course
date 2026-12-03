@@ -54,7 +54,7 @@ timeout_secs = 30
 
 This is the chapter's project. There's no new idea in it: you'll use structs, enums, `match`, `Option` and `if let` to turn each line of a server's log into an **entry**, a struct with one field per part of the line.
 
-It's the start of **logtally**, a log summariser this course builds a piece at a time: the next chapters read many lines and count these entries, by level and by source. So the package in `Cargo.toml` is called `logtally`.
+It's the start of **logtally**, a log summariser: grown further, it would read many lines and count these entries, by level and by source. So the package in `Cargo.toml` is called `logtally`.
 
 A log line here has four parts: a time, a level, the program that wrote it (its **source**), then `: ` and the message.
 

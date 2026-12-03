@@ -27,7 +27,7 @@ fn main() {
     };
     if let Some(ran) = lesson.run(&variant) {
         if !expect_lines(&ran, &["before: 10", "after: 34"], "with width = 10") {
-            fail("work the new width out from the old one, don't type the number in");
+            fail("work the new width out from the old one, not typed in, and check the maths");
         }
     }
 }

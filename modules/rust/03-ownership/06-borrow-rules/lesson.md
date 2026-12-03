@@ -139,9 +139,10 @@ Breaking the rule is an error:
 ```rust
 fn main() {
     let mut menu = String::from("soup");
-    let view = &menu;
     let edit = &mut menu;
     edit.push_str(", bread");
+    let view = &menu;
+    edit.push_str(", butter");
     println!("{view}");
 }
 ```
@@ -149,19 +150,19 @@ fn main() {
 It doesn't compile:
 
 ```
-error[E0502]: cannot borrow `menu` as mutable because it is also borrowed as immutable
- --> src/main.rs:4:16
+error[E0502]: cannot borrow `menu` as immutable because it is also borrowed as mutable
+ --> src/main.rs:5:16
   |
-3 |     let view = &menu;
-  |                ----- immutable borrow occurs here
-4 |     let edit = &mut menu;
-  |                ^^^^^^^^^ mutable borrow occurs here
-5 |     edit.push_str(", bread");
-6 |     println!("{view}");
-  |                ---- immutable borrow later used here
+3 |     let edit = &mut menu;
+  |                --------- mutable borrow occurs here
+4 |     edit.push_str(", bread");
+5 |     let view = &menu;
+  |                ^^^^^ immutable borrow occurs here
+6 |     edit.push_str(", butter");
+  |     ---- mutable borrow later used here
 ```
 
-"Immutable" means a `&` borrow. Move `println!("{view}");` up, above `let edit`, and it compiles: `view` is finished before `edit` is made.
+"Immutable" means a `&` borrow, "mutable" a `&mut` one. `edit` is used again on line 6, so its `&mut` borrow is still alive when `view` borrows on line 5. Move `edit.push_str(", butter");` up, above `let view`, and it compiles and prints `soup, bread, butter`: `edit` is finished before `view` is made.
 
 ## Try it
 
@@ -169,4 +170,4 @@ Predict the result. For each of the four snippets, pick whether it compiles, and
 
 ## Check
 
-Four questions, three options each. Snippet 1 compiles (two `&` borrows, both finished before `push_str`; prints `Waltzing Waltzing` then `Waltzing Matilda`). Snippet 2 breaks the two-`&mut` rule (E0499 at 4:18). Snippet 3 breaks the `&`-with-`&mut` rule (E0502 at 4:5, the `push_str` line). Snippet 4 compiles (the `&mut` borrow ends before the `&` one; prints `Call Jo at 5`), the trap for a learner who thinks a borrow lasts to the end of the block. Every verdict, and the Example's message and its reordered version (which compiles and prints `soup`), were measured with cargo 1.90.
+Four questions, three options each. Snippet 1 compiles (two `&` borrows, both finished before `push_str`; prints `Waltzing Waltzing` then `Waltzing Matilda`). Snippet 2 breaks the two-`&mut` rule (E0499 at 4:18). Snippet 3 breaks the `&`-with-`&mut` rule (E0502 at 4:5, the `push_str` line). Snippet 4 compiles (the `&mut` borrow ends before the `&` one; prints `Call Jo at 5`), the trap for a learner who thinks a borrow lasts to the end of the block. Every verdict, and the Example's message and its reordered version (which compiles and prints `soup, bread, butter`), were measured with cargo 1.90.

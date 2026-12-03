@@ -29,7 +29,7 @@ fn main() {
 
 [[fail]]
 why = "the average typed in"
-message = "don't type it in"
+message = "not typed in"
 [fail.files]
 "src/main.rs" = """
 fn main() {

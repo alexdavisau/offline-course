@@ -132,7 +132,7 @@ fn main() {
                 let right_f = f.parse::<f64>().is_ok_and(|x| (x - want).abs() < 1.0);
                 if !right_f {
                     fail(&format!(
-                        "row {}{what} should be `{value} C = {want:.1} F`, but is `{c} C = {f} F`: work each row out from its reading, don't type it in",
+                        "row {}{what} should be `{value} C = {want:.1} F`, but is `{c} C = {f} F`: work each row out from its reading, and check the maths: Celsius times 9, divided by 5, plus 32, keeping the fraction",
                         i + 1
                     ));
                     return;

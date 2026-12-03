@@ -1,7 +1,7 @@
 # Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
 [[fail]]
 why = "printed original before the move"
-message = "make backup with .clone()"
+message = "make backup with original.clone()"
 [fail.files]
 "src/main.rs" = """
 fn main() {
@@ -15,7 +15,7 @@ fn main() {
 
 [[fail]]
 why = "backup made with its own String::from"
-message = "make backup with .clone()"
+message = "make backup with original.clone()"
 [fail.files]
 "src/main.rs" = """
 fn main() {
@@ -38,5 +38,19 @@ fn main() {
     let backup = original.clone();
     println!("original: {original}");
     println!("backup: Draft 1: the plan");
+}
+"""
+
+[[fail]]
+why = "moved, then cloned while printing"
+message = "make backup with original.clone()"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let original = String::from("Draft 1: the plan");
+    // Keep original as it is, and make backup a copy of it.
+    let backup = original;
+    println!("original: {}", backup.clone());
+    println!("backup: {backup}");
 }
 """

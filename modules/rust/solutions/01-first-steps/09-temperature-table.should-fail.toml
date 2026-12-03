@@ -99,3 +99,21 @@ fn main() {
     println!("{} C = {:.1} F", night, fahrenheit);
 }
 """
+
+[[fail]]
+why = "9 / 5 in whole numbers is 1"
+message = "check the maths"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let morning = 12;
+    let noon = 25;
+    let night = 7;
+
+    // Print the title line, then one row for each reading.
+    println!("Temperature table");
+    println!("{} C = {:.1} F", morning, (morning * (9 / 5)) as f64 + 32.0);
+    println!("{} C = {:.1} F", noon, (noon * (9 / 5)) as f64 + 32.0);
+    println!("{} C = {:.1} F", night, (night * (9 / 5)) as f64 + 32.0);
+}
+"""

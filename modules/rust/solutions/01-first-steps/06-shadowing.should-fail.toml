@@ -29,7 +29,7 @@ fn main() {
 
 [[fail]]
 why = "the new width typed in"
-message = "don't type the number in"
+message = "not typed in"
 [fail.files]
 "src/main.rs" = """
 fn main() {

@@ -69,4 +69,4 @@ Work it out from the variables: the check also tries other starting values. Pres
 
 ## Check
 
-`src/main.rs` must print exactly `score: 24`. The code must use `let mut`. The check also runs a copy with `points = 3` and `score = 5`, which must print `score: 11`, so a typed-in number fails.
+`src/main.rs` must print exactly `score: 24`. `score` must be made with `let mut score` (outside comments and strings), so `let mut` on another variable fails. The check also runs a copy with `points = 3` and `score = 5`, which must print `score: 11`, so a typed-in number, or `score` worked out in the line that makes it, fails.

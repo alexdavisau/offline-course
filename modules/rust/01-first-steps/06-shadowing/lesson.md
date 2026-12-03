@@ -71,7 +71,7 @@ Work it out from `width`: the check also tries another starting value. Press **R
 
 ## Hint
 
-`width = width * 3;` changes a variable, and `width` wasn't made with `mut`. Start the line with `let` instead.
+Without `mut`, `width` can't be given a new value, but a new `width` can be made. Which word makes a variable?
 
 ## Check
 

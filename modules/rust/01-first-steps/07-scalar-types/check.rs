@@ -33,7 +33,7 @@ fn main() {
         let what = format!("with total = {total} and count = {count}");
         let Some(ran) = lesson.run(&variant) else { return };
         if !expect_lines(&ran, &[want], &what) {
-            fail("work the average out from total and count, don't type it in");
+            fail("work the average out from total and count, not typed in, and check the maths");
             return;
         }
     }
