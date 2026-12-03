@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `tools/tester/validate-course.mjs`: one command that builds `trainer`, runs `validate`, `validate --sandbox` and the course tester (import vetting, then clean and messy), and reports each stage as ok, problems, could not run or skipped. Exit 0 only when every stage ran clean. See `docs/AUTHORING.md` section 9.1.
 - The course tester's `summary.json` records each course's import vetting (`imports`: lessons run against their solution, of all, and those checked statically only).
 
+### Changed
+
+- The local app opens its page at once and says "Loading courses…" while it loads them in the background; requests that read the courses wait for the load. `/healthz` gains `"courses": "loading"` or `"ready"` and stays 200 while loading. A paired profile starts syncing only after the courses have loaded. `trainer serve` is unchanged.
+- The installers show the name Trainersaurus: the Windows product name, Start menu shortcut and downgrade message, the macOS bundle and display names, the disk image's volume name, the start-failure alert and the deb/rpm descriptions. The bundle id, Windows upgrade code and registry key, package names, folders, binaries and `~/.offline-course` keep the old name, so 0.18.0 installs upgrade in place.
+- Code comments in the account code, the shell course's check library and the Dockerfile explain the code rather than citing internal plans.
+
 ## [0.18.0] - 2026-12-01
 
 ### Added

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use trainer::platform::app_launcher::{alert, alert_message, launch, Outcome};
 
-const TITLE: &str = "Offline Course could not start";
+const TITLE: &str = "Trainersaurus could not start";
 const LOG_SHOWN_AS: &str = "~/Library/Logs/Offline Course/trainer.log";
 
 fn main() {

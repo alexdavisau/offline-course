@@ -1,4 +1,4 @@
-//! Per-user preferences (design section 3.11): one JSON row per user in
+//! Per-user preferences on the server: one JSON row per user in
 //! `progress.db`. A save merges into the stored row, key by key, so an
 //! older app's save (which knows fewer keys) never drops a newer app's.
 
@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 /// The editor font sizes a learner may pick, in CSS pixels.
 pub const EDITOR_FONT_PX: std::ops::RangeInclusive<u8> = 12..=24;
 
-/// The OS names a learner may practise on (design sections 3.4 and 3.5),
-/// as `web/practice_os.js` names them.
+/// The operating systems a learner may say they practise on, which pick a
+/// setup lesson's OS blocks, as `web/practice_os.js` names them.
 pub const OS_NAMES: [&str; 6] = [
     "windows",
     "macos",
@@ -73,7 +73,7 @@ pub struct Prefs {
     /// Read leniently: a value that isn't a string reads as none.
     #[serde(default, deserialize_with = "string_or_none")]
     pub avatar: Option<String>,
-    /// The learner's theme (Phase 15), a theme's folder name; `None`
+    /// The learner's own theme, a theme's folder name; `None`
     /// follows the site default. Whether it may be chosen depends on the
     /// theme's approval and who may use it, so the server's save handler
     /// and sync push check that, not [`Prefs::problem`]; a choice that

@@ -5,8 +5,8 @@
 
 import { h, icon } from "../ui.js";
 
-export const QUIT_ASK = "Quit the app? This page stops working until you open Offline Course again.";
-export const QUIT_ASK_UNSAVED = "Some of your typing isn't saved yet and will be lost.\n\nQuit the app anyway? This page stops working until you open Offline Course again.";
+export const QUIT_ASK = "Quit the app? This page stops working until you open the app again.";
+export const QUIT_ASK_UNSAVED = "Some of your typing isn't saved yet and will be lost.\n\nQuit the app anyway? This page stops working until you open the app again.";
 
 /**
  * Asks, then stops the app. `d`: `confirm(question)`, `quit()` (the
@@ -40,6 +40,6 @@ export function stoppedView() {
     "main",
     { class: "page" },
     h("h1", {}, "The app has stopped"),
-    h("p", {}, "You can close this tab. To carry on, open Offline Course again (or run trainer): your progress is kept."),
+    h("p", {}, "You can close this tab. To carry on, open the app again (or run trainer): your progress is kept."),
   );
 }

@@ -1,8 +1,8 @@
-//! Login sessions (design §3.11). The browser holds a random secret in the
+//! Login sessions on the server. The browser holds a random secret in the
 //! `trainer_session` cookie; the table keeps only its SHA-256 digest.
 //!
 //! Two kinds share the table. A browser session lives 30 days after it was
-//! last used. A phone app's session (PWA design section 3.4) is linked to
+//! last used. A phone app's session (the installed web app) is linked to
 //! an app device (`device_id`) and never expires through use: it ends when
 //! the person signs out, the device is revoked, or the account is
 //! disabled or its password reset (which delete every session of the

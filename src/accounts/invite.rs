@@ -1,4 +1,4 @@
-//! Invite and reset links (design §3.11). An admin creates a user without a
+//! Invite and reset links for server accounts. An admin creates a user without a
 //! password and hands them a link; the same kind of link resets a forgotten
 //! password. The secret travels only in the link's fragment and in request
 //! bodies; the table keeps its SHA-256 digest.
