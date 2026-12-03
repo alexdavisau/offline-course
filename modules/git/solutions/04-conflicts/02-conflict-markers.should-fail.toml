@@ -1,0 +1,14 @@
+[[fail]]
+why = "never started the merge"
+steps = "git status\n"
+message = "No merge is going on"
+
+[[fail]]
+why = "merged main into spicy instead"
+steps = "git switch -q spicy\ngit merge main || true\n"
+message = "not main"
+
+[[fail]]
+why = "aborted the merge before checking"
+steps = "git merge spicy || true\ngit merge --abort\n"
+message = "No merge is going on"

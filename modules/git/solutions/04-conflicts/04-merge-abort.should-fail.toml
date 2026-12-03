@@ -1,0 +1,14 @@
+[[fail]]
+why = "left the merge in progress"
+steps = "git status\n"
+message = "still in progress"
+
+[[fail]]
+why = "committed the conflicted file"
+steps = "git add pancakes.md\ngit commit -q -m \"Merge oat-milk\"\n"
+message = "new merge commit"
+
+[[fail]]
+why = "fixed the file instead of stopping"
+steps = "printf '%s\\n' '# Pancakes' '' '## Ingredients' '' '- 1 cup flour' '- 1 egg' '- 1 cup buttermilk' '' '## Method' '' '1. Whisk everything together.' '2. Cook spoonfuls on a hot pan.' > pancakes.md\ngit add pancakes.md\n"
+message = "still in progress"

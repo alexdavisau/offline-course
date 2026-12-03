@@ -1,0 +1,29 @@
+[[fail]]
+why = "checked out the old commit (detached HEAD)"
+steps = "git checkout -q \"HEAD@{1}\"\n"
+message = "detached"
+
+[[fail]]
+why = "put it on a new branch instead of main"
+steps = "git branch rescue \"HEAD@{1}\"\n"
+message = "on the branch rescue"
+
+[[fail]]
+why = "made a copy with cherry-pick"
+steps = "git cherry-pick \"HEAD@{1}\"\n"
+message = "copy"
+
+[[fail]]
+why = "soft reset left the files behind"
+steps = "git reset -q --soft \"HEAD@{1}\"\n"
+message = "don't match"
+
+[[fail]]
+why = "recommitted the file by hand with the same message"
+steps = "git checkout \"HEAD@{1}\" -- curry.md\ngit commit -q -m \"Add pumpkin curry\"\n"
+message = "copy"
+
+[[fail]]
+why = "cherry-picked then reset the author date"
+steps = "git cherry-pick \"HEAD@{1}\"\ngit commit -q --amend --reset-author --no-edit\n"
+message = "copy"

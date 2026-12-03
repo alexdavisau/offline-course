@@ -1,0 +1,24 @@
+[[fail]]
+why = "committed with the markers still in"
+steps = "git merge winter || true\ngit add pancakes.md\ngit commit -q -m \"Merge winter\"\n"
+message = "no conflict markers left"
+
+[[fail]]
+why = "took winter's side of both conflicts"
+steps = "git merge winter || true\nprintf '%s\\n' '# Pancakes' '' '## Ingredients' '' '- 1 cup flour' '- 1 egg' '- 1 cup milk, warmed' '' '## Method' '' '1. Whisk everything together.' '2. Cook spoonfuls on a hot pan, then serve with stewed apple.' > pancakes.md\ngit add pancakes.md\ngit commit -q -m \"Merge winter\"\n"
+message = "buttermilk"
+
+[[fail]]
+why = "kept both milk lines"
+steps = "git merge winter || true\nprintf '%s\\n' '# Pancakes' '' '## Ingredients' '' '- 1 cup flour' '- 1 egg' '- 1 cup buttermilk' '- 1 cup milk, warmed' '' '## Method' '' '1. Whisk everything together.' '2. Cook spoonfuls on a hot pan until bubbles appear.' '3. Serve with stewed apple.' > pancakes.md\ngit add pancakes.md\ngit commit -q -m \"Merge winter\"\n"
+message = "2 lines mention milk"
+
+[[fail]]
+why = "settled the file but never committed"
+steps = "git merge winter || true\nprintf '%s\\n' '# Pancakes' '' '## Ingredients' '' '- 1 cup flour' '- 1 egg' '- 1 cup warm buttermilk' '' '## Method' '' '1. Whisk everything together.' '2. Cook spoonfuls on a hot pan until bubbles appear.' '3. Serve with stewed apple.' > pancakes.md\ngit add pancakes.md\n"
+message = "everything committed"
+
+[[fail]]
+why = "edited main by hand instead of merging"
+steps = "printf '%s\\n' '# Pancakes' '' '## Ingredients' '' '- 1 cup flour' '- 1 egg' '- 1 cup warm buttermilk' '' '## Method' '' '1. Whisk everything together.' '2. Cook spoonfuls on a hot pan until bubbles appear, then serve with stewed apple.' > pancakes.md\ngit commit -q -am \"Winter pancakes\"\n"
+message = "isn't a merge of winter"
