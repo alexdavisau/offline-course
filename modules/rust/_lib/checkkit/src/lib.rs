@@ -251,6 +251,8 @@ pub struct Ran {
     pub stderr: String,
     pub success: bool,
     pub timed_out: bool,
+    /// It printed more than [`OUTPUT_CAP`] bytes and was stopped.
+    pub overflowed: bool,
 }
 
 impl Ran {
@@ -269,29 +271,59 @@ impl Ran {
     }
 }
 
-/// Runs a program with empty stdin, stopping it after `secs` seconds.
+/// The most a program may print on stdout or on stderr: past it, the check
+/// stops the program and reports it ([`Ran::overflowed`]).
+pub const OUTPUT_CAP: usize = 1 << 20;
+
+/// Reads a pipe to its end, keeping the first [`OUTPUT_CAP`] bytes. It goes
+/// on reading (and dropping) past the cap, so the program never meets a
+/// closed pipe and dies of it before the check stops it; `over` is set once
+/// the cap is passed.
+fn read_capped(mut r: impl Read, over: &AtomicBool) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match r.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let room = OUTPUT_CAP.saturating_sub(kept.len());
+                kept.extend_from_slice(&buf[..n.min(room)]);
+                if n > room {
+                    over.store(true, Ordering::SeqCst);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    kept
+}
+
+/// Runs a program with empty stdin, stopping it after `secs` seconds, or
+/// as soon as it has printed more than [`OUTPUT_CAP`] bytes.
 pub fn run_limited(mut cmd: Command, secs: u64) -> std::io::Result<Ran> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd.spawn()?;
-    let mut out = child.stdout.take().expect("piped stdout");
-    let mut err = child.stderr.take().expect("piped stderr");
-    let t_out = std::thread::spawn(move || {
-        let mut v = Vec::new();
-        let _ = out.by_ref().take(1 << 20).read_to_end(&mut v);
-        v
-    });
-    let t_err = std::thread::spawn(move || {
-        let mut v = Vec::new();
-        let _ = err.by_ref().take(1 << 20).read_to_end(&mut v);
-        v
-    });
+    let out = child.stdout.take().expect("piped stdout");
+    let err = child.stderr.take().expect("piped stderr");
+    let over = std::sync::Arc::new(AtomicBool::new(false));
+    let (o1, o2) = (over.clone(), over.clone());
+    let t_out = std::thread::spawn(move || read_capped(out, &o1));
+    let t_err = std::thread::spawn(move || read_capped(err, &o2));
     let start = Instant::now();
     let mut timed_out = false;
+    let mut overflowed = false;
     let status = loop {
         if let Some(s) = child.try_wait()? {
             break Some(s);
+        }
+        if over.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            overflowed = true;
+            break None;
         }
         if start.elapsed() > Duration::from_secs(secs) {
             let _ = child.kill();
@@ -308,8 +340,21 @@ pub fn run_limited(mut cmd: Command, secs: u64) -> std::io::Result<Ran> {
         stderr,
         success: status.is_some_and(|s| s.success()),
         timed_out,
+        // A program that printed past the cap and then ended by itself
+        // still printed too much.
+        overflowed: overflowed || over.load(Ordering::SeqCst),
     })
 }
+
+/// The `[profile.dev]` every crate a Check builds uses, the launcher's
+/// included (`_lib/checkkit/Cargo.toml` says the same), so the checkkit
+/// library is built once for all of them. Without debug information the
+/// course's build output is a fraction of the size.
+pub const PROFILE: &str = "[profile.dev]\ndebug = 0\n";
+
+/// What a check says about a program that printed past [`OUTPUT_CAP`].
+pub const OVERFLOW_MESSAGE: &str =
+    "your program printed more than 1 MB: is there a loop that never ends?";
 
 /// The shared target folder: this program is `<target>/debug/<name>`.
 pub fn target_root() -> PathBuf {
@@ -334,6 +379,75 @@ pub fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
         fs::create_dir_all(p)?;
     }
     fs::write(path, text)
+}
+
+// ---------------------------------------------------------------- one at a time
+
+/// How long a Check waits for another Check of the same lesson to finish.
+pub const LOCK_WAIT_SECS: u64 = 45;
+/// A lock older than this is left over from a Check that was stopped (the
+/// app stops a Check after 60 s at most), so it is cleared.
+pub const LOCK_STALE_SECS: u64 = 90;
+
+/// Holds a lesson's lock file: while it lives, no other Check of the same
+/// lesson runs, because the two would share the same scratch crates and
+/// programs. The file is removed when the lock is dropped.
+#[derive(Debug)]
+pub struct LessonLock {
+    path: PathBuf,
+}
+
+impl LessonLock {
+    /// Takes the lock at `path`, waiting up to `wait` for another holder
+    /// and clearing a lock file older than `stale`. `Err` says why not.
+    pub fn take(path: &Path, wait: Duration, stale: Duration) -> Result<LessonLock, String> {
+        if let Some(p) = path.parent() {
+            fs::create_dir_all(p)
+                .map_err(|e| format!("the check couldn't set up its scratch folder: {e}"))?;
+        }
+        let start = Instant::now();
+        loop {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+            {
+                Ok(mut f) => {
+                    use std::io::Write;
+                    let _ = writeln!(f, "{}", std::process::id());
+                    return Ok(LessonLock {
+                        path: path.to_path_buf(),
+                    });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let age = fs::metadata(path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok());
+                    if age.is_some_and(|a| a >= stale) {
+                        let _ = fs::remove_file(path);
+                        continue;
+                    }
+                }
+                // Windows refuses to open a file that is being deleted.
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {}
+                Err(e) => return Err(format!("the check couldn't set up its scratch folder: {e}")),
+            }
+            if start.elapsed() >= wait {
+                return Err(
+                    "another Check of this lesson is still running: wait for it to finish, then press Check again"
+                        .to_string(),
+                );
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+impl Drop for LessonLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 /// A TOML basic string holding a path, with `/` separators.
@@ -374,6 +488,22 @@ pub fn first_error(stderr: &str) -> Option<(usize, String)> {
     None
 }
 
+/// True when cargo's output says the build failed for want of a linker (the
+/// program that joins compiled code into a program file): `cc` on Linux and
+/// macOS, Microsoft's `link.exe` on Windows. That's the computer's set-up,
+/// not the learner's code.
+pub fn linker_problem(stderr: &str) -> bool {
+    stderr.lines().any(|l| {
+        let l = l.trim();
+        (l.starts_with("error: linker `") && l.contains("not found"))
+            || (l.starts_with("error: linking with `link.exe`") && l.contains("failed"))
+            || l.contains("link.exe` not found")
+    })
+}
+
+/// What a check says when [`linker_problem`] is true.
+pub const LINKER_MESSAGE: &str = "Rust can't find a linker on this computer: go back to Install Rust and follow its steps for your system";
+
 /// "[E0384]: cannot assign …" becomes "cannot assign … (E0384)".
 fn tidy_error(msg: &str) -> String {
     let msg = msg.trim();
@@ -395,8 +525,10 @@ pub fn panic_message(stderr: &str) -> Option<(String, usize)> {
             continue;
         };
         let rest = &l[at + "panicked at ".len()..];
+        // Windows prints `src\main.rs`.
         let line_of = |s: &str| -> usize {
             s.find("src/main.rs:")
+                .or_else(|| s.find("src\\main.rs:"))
                 .and_then(|p| s[p + 12..].split(':').next())
                 .and_then(|n| n.trim().parse().ok())
                 .unwrap_or(0)
@@ -416,7 +548,9 @@ pub fn panic_message(stderr: &str) -> Option<(String, usize)> {
 }
 
 /// The test program cargo built, from the `Executable unittests src/main.rs
-/// (<path>)` line `cargo test --no-run` prints. A relative path is taken
+/// (<path>)` line `cargo test --no-run` prints. The path runs from the first
+/// ` (` (the label before it holds none) to the line's last `)`, so a folder
+/// such as `C:\Users\Alex (Work)` is kept whole. A relative path is taken
 /// from `dir`, where cargo ran.
 pub fn test_executable(stderr: &str, dir: &Path) -> Option<PathBuf> {
     for l in stderr.lines() {
@@ -424,8 +558,8 @@ pub fn test_executable(stderr: &str, dir: &Path) -> Option<PathBuf> {
         if !l.starts_with("Executable") {
             continue;
         }
-        let open = l.rfind('(')?;
-        let path = l[open + 1..].strip_suffix(')')?;
+        let (_, rest) = l.split_once(" (")?;
+        let path = rest.strip_suffix(')')?;
         let p = PathBuf::from(path);
         return Some(if p.is_absolute() { p } else { dir.join(p) });
     }
@@ -497,7 +631,7 @@ impl Lesson {
         let lib = self.module.join("_lib").join("checkkit");
         let manifest = format!(
             "[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n\n\
-             [dependencies]\n\n[dev-dependencies]\ncheckkit = {{ path = {} }}\n",
+             [dependencies]\n\n[dev-dependencies]\ncheckkit = {{ path = {} }}\n\n{PROFILE}",
             toml_path(&lib)
         );
         write_if_changed(&dir.join("Cargo.toml"), &manifest)?;
@@ -533,6 +667,10 @@ impl Lesson {
         if ran.success {
             return Some(ran);
         }
+        if linker_problem(&ran.stderr) {
+            fail(LINKER_MESSAGE);
+            return None;
+        }
         let lines = source.lines().count().min(self.lines);
         match first_error(&ran.stderr) {
             Some((line, msg)) if line > lines => fail(&format!(
@@ -558,6 +696,10 @@ impl Lesson {
     /// and gives `None`.
     pub fn run(&self, source: &str) -> Option<Ran> {
         let ran = self.run_raw(source)?;
+        if ran.overflowed {
+            fail(OVERFLOW_MESSAGE);
+            return None;
+        }
         if ran.timed_out {
             fail(&format!("your program was still running after {RUN_SECS} s: is there a loop that never ends?"));
             return None;
@@ -682,6 +824,10 @@ impl Lesson {
         }
         if reported {
             FAILED.store(true, Ordering::SeqCst);
+            return false;
+        }
+        if ran.overflowed {
+            fail("the check's calls to your code printed more than 1 MB: is there a loop that never ends?");
             return false;
         }
         if ran.timed_out {
@@ -862,12 +1008,125 @@ mod tests {
 
     #[test]
     fn hidden_tests_start_after_the_last_line() {
-        for src in ["fn main() {}\n\n\n", "fn main() {}\n\n\n\r\n", "fn main() {}"] {
+        for src in [
+            "fn main() {}\n\n\n",
+            "fn main() {}\n\n\n\r\n",
+            "fn main() {}",
+        ] {
             let full = with_tests(src, "    // tests");
             let at = full.lines().position(|l| l == "#[cfg(test)]").unwrap();
             assert_eq!(at, src.lines().count(), "{src:?}");
             assert!(full.starts_with(src.trim_end_matches('\n')));
         }
+    }
+
+    #[test]
+    fn windows_panics_are_read() {
+        let new = "thread 'main' panicked at src\\main.rs:9:5:\nboom\n";
+        assert_eq!(panic_message(new), Some(("boom".to_string(), 9)));
+        let old = "thread 'main' panicked at 'boom', src\\main.rs:7:5\n";
+        assert_eq!(panic_message(old), Some(("boom".to_string(), 7)));
+    }
+
+    #[test]
+    fn test_executable_keeps_brackets_and_spaces() {
+        let dir = Path::new("/scratch");
+        let unix = "   Compiling l-x v0.1.0\n    Finished `test` profile\n  Executable unittests src/main.rs (/home/a b/Alex (Work)/.rust-target/debug/deps/l_x-1a2b)\n";
+        assert_eq!(
+            test_executable(unix, dir),
+            Some(PathBuf::from(
+                "/home/a b/Alex (Work)/.rust-target/debug/deps/l_x-1a2b"
+            ))
+        );
+        let win = "  Executable unittests src\\main.rs (C:\\Users\\Alex (Work)\\AppData\\work\\rust\\.rust-target\\debug\\deps\\l_x-1a2b.exe)\n";
+        let got = test_executable(win, dir).unwrap();
+        assert!(got.to_string_lossy().ends_with(
+            "C:\\Users\\Alex (Work)\\AppData\\work\\rust\\.rust-target\\debug\\deps\\l_x-1a2b.exe"
+        ));
+        assert_eq!(test_executable("no such line\n", dir), None);
+    }
+
+    #[test]
+    fn a_missing_linker_is_recognised() {
+        let cc = "   Compiling p v0.1.0\nerror: linker `cc` not found\n  |\n  = note: No such file or directory (os error 2)\n\nerror: could not compile `p` (bin \"p\") due to 1 previous error\n";
+        assert!(linker_problem(cc));
+        let msvc = "error: linker `link.exe` not found\n  |\n  = note: program not found\n";
+        assert!(linker_problem(msvc));
+        let failed = "error: linking with `link.exe` failed: exit code: 1181\n";
+        assert!(linker_problem(failed));
+        let code =
+            "error[E0384]: cannot assign twice to immutable variable `x`\n --> src/main.rs:4:5\n";
+        assert!(!linker_problem(code));
+        // A learner's string mentioning a linker is not cargo's message.
+        assert!(!linker_problem("warning: unused variable: `linker`\n"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn endless_output_is_stopped_not_broken() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "while :; do echo 'endless line of output'; done"]);
+        let start = Instant::now();
+        let ran = run_limited(cmd, 20).unwrap();
+        assert!(ran.overflowed);
+        assert!(!ran.timed_out);
+        assert_eq!(ran.stdout.len(), OUTPUT_CAP);
+        assert!(start.elapsed() < Duration::from_secs(10));
+
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo hi; echo oops >&2"]);
+        let ran = run_limited(cmd, 5).unwrap();
+        assert!(!ran.overflowed && ran.success);
+        assert_eq!(
+            (ran.stdout.as_str(), ran.stderr.as_str()),
+            ("hi\n", "oops\n")
+        );
+    }
+
+    #[test]
+    fn read_capped_reads_past_the_cap() {
+        let data = vec![b'x'; OUTPUT_CAP + 5000];
+        let over = AtomicBool::new(false);
+        let mut cursor = std::io::Cursor::new(&data);
+        let kept = read_capped(&mut cursor, &over);
+        assert_eq!(kept.len(), OUTPUT_CAP);
+        assert!(over.load(Ordering::SeqCst));
+        // Everything was read, so the writer never met a closed pipe.
+        assert_eq!(cursor.position() as usize, data.len());
+    }
+
+    #[test]
+    fn one_check_of_a_lesson_at_a_time() {
+        let dir = std::env::temp_dir().join(format!("checkkit-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("locks").join("check-x.lock");
+        let long = Duration::from_secs(60);
+        let first = LessonLock::take(&path, long, long).unwrap();
+        assert!(path.exists());
+        let start = Instant::now();
+        let second = LessonLock::take(&path, Duration::from_millis(300), long);
+        assert!(second.unwrap_err().contains("another Check of this lesson"));
+        assert!(start.elapsed() >= Duration::from_millis(300));
+
+        // A waiting Check goes ahead once the first is done.
+        let waiter = {
+            let path = path.clone();
+            std::thread::spawn(move || LessonLock::take(&path, long, long).is_ok())
+        };
+        std::thread::sleep(Duration::from_millis(250));
+        drop(first);
+        assert!(waiter.join().unwrap());
+        // The waiter's lock was dropped with its thread.
+        assert!(!path.exists());
+
+        // A lock left over from a stopped Check is cleared when stale.
+        fs::write(&path, "1\n").unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let third = LessonLock::take(&path, Duration::from_millis(200), Duration::from_millis(10));
+        assert!(third.is_ok());
+        drop(third);
+        assert!(!path.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
