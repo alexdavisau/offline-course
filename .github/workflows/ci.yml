@@ -85,7 +85,9 @@ jobs:
     # alone took 12 min), then hit 60 min in the next step. It no longer runs the server build's
     # clippy and tests (below), which leaves about 60 min; 100 is headroom for a slow runner, not a
     # target. Windows minutes bill at twice Linux's, so a hung Windows job costs up to 200.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 100 || 60 }}
+    # Linux gets 90: its suite takes about 54 min, and with the Lua course (0.19.0) it grew past
+    # 60, so runs were cancelled at the limit while still passing. macOS stays at 60.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 100 || matrix.os == 'ubuntu-latest' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:
