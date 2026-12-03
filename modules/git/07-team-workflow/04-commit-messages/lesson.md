@@ -38,14 +38,14 @@ $ git commit -m "Shorten the meeting time" -m "Members asked to finish by 8 pm."
 $ git log -1
 commit 5a8c2e0d9b7f41c3a6e2d8f0b1c4e7a9d3f6b2c8
 Author: Sam Learner <sam@example.com>
-Date:   Tue Mar 3 10:00 2026 +1100
+Date:   Tue Mar 3 10:00:00 2026 +1100
 
     Shorten the meeting time
 
     Members asked to finish by 8 pm.
 ```
 
-Your prompt and paths will look different, and so will the commit's ID and date.
+Your prompt and paths will look different. Your IDs will be different. So will the date.
 
 ## Try it
 

@@ -46,7 +46,7 @@ To /home/sam/work/club.git
    8c41d07..b2e5f90  main -> main
 ```
 
-Your prompt, paths and commit IDs will look different.
+Your prompt and paths will look different. Your IDs will be different.
 
 ## Try it
 

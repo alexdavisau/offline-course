@@ -45,7 +45,7 @@ ended)
   if bisecting; then
     fail "The bisect is still open: end it with git bisect reset."
   elif [ "$(head_branch)" != main ]; then
-    fail "You aren't back on main: git bisect reset takes you back."
+    fail "You're not on the main branch yet: git bisect reset takes you back to it."
   fi
   ;;
 unchanged)

@@ -15,7 +15,7 @@ timeout_secs = 10
 
 ## Concept
 
-`git rebase <branch>` replays the commits of the branch you're on onto the tip of `<branch>`. So, to move your branch `topic` onto the latest `main`:
+`git rebase <branch>` replays the commits of the branch you're on onto the tip of `<branch>`: put a branch name in place of `<branch>`. So, to move your branch `topic` onto the latest `main`:
 
 ```
 $ git switch topic

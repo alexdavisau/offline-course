@@ -58,7 +58,7 @@ Your prompt and paths will look different.
 
 ## Try it
 
-In `recipes`, Sam has committed a change to the pancakes ("Serve pancakes with lemon") but hasn't pushed it. Since he cloned, Priya has pushed a curry recipe to `shared.git`.
+In `recipes`, Sam has committed a change to the pancakes ("Serve pancakes with lemon") but hasn't pushed it. Since Sam cloned, Priya has pushed a curry recipe to `shared.git`.
 
 Share the work, so that both commits end up in `recipes` and in `shared.git`:
 
@@ -72,7 +72,7 @@ Press **Check** at any point: each goal ticks off on its own. Press **Reset** to
 
 ## Hint
 
-Try `git push` first and read why it's refused. `git pull` may stop and ask how to combine the two lines of work: `git pull --no-rebase --no-edit` tells it to merge and keep Git's own message; or `git fetch`, then `git merge --no-edit origin/main`, does the same in two steps you know. On older Git (before 2.33) a plain `git pull` merges straight away and opens an editor for the merge message: leave it as it is and close the editor (in vi, `Esc` then `:wq` and Enter; in nano, **Ctrl+X**). `git log --oneline --all` shows where everything is.
+Try `git push` first and read why it's refused. `git pull` may stop and ask how to combine the two lines of work: `git pull --no-rebase --no-edit` tells it to merge and keep Git's own message; or `git fetch`, then `git merge --no-edit origin/main`, does the same in two steps you know. On older Git (before 2.33) a plain `git pull` merges straight away and opens an editor for the merge message: leave it as it is and close the editor (in vi, press `Esc`, type `:wq`, Enter; in nano, **Ctrl+X**). `git log --oneline --all` shows where everything is.
 
 ## Check
 

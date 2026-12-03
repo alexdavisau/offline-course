@@ -15,7 +15,7 @@ timeout_secs = 10
 
 ## Concept
 
-Something worked once and is broken now. `git bisect` finds the commit that broke it by halving the search each time, so even 1,000 commits take about 10 tests.
+`git bisect` finds the commit that broke something by halving the search each time: 1,000 commits take about 10 tests.
 
 ```
 $ git bisect start
@@ -23,15 +23,15 @@ $ git bisect bad
 $ git bisect good <commit>
 ```
 
-`bad` marks the commit you're on (it's broken); `good` marks one that worked, by hash or tag. Git then checks out a commit halfway between. Test it, and tell Git `git bisect good` or `git bisect bad`. It checks out the next one, until it prints "<ID> is the first bad commit".
+Put a commit that worked, its ID or a tag, in place of `<commit>`. `bad` marks the commit you're on. Git then checks out one halfway between: test it, and tell Git `git bisect good` or `git bisect bad`. It repeats until it prints "<ID> is the first bad commit". While bisecting you're on no branch; `git status` calls it a detached HEAD.
 
-If a script can do the test, exiting 0 for good and anything else for bad, Git can run it on each commit for you:
+`sh test.sh` runs a script. If one can do the test, exiting 0 for good and anything else for bad, Git can run it on each commit for you:
 
 ```
 $ git bisect run sh check.sh
 ```
 
-`git bisect reset` ends the bisect and takes you back to where you started.
+`git bisect reset` ends the bisect and takes you back where you started.
 
 ## Example
 
