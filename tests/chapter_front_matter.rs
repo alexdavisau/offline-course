@@ -50,14 +50,18 @@ fn intro_needs_complete_when() {
         fs::write(d.join("module.toml"), cut).unwrap();
     })
     .unwrap_err();
-    assert!(errs.iter().any(|e| e.contains("`intro` needs routes")), "{errs:?}");
+    assert!(
+        errs.iter().any(|e| e.contains("`intro` needs routes")),
+        "{errs:?}"
+    );
 }
 
 #[test]
 fn intro_after_a_route_is_refused() {
     let errs = load_edited(|d| intro(d, "03-nosql", "Without SQL")).unwrap_err();
     assert!(
-        errs.iter().any(|e| e.contains("03-nosql") && e.contains("before every route chapter")),
+        errs.iter()
+            .any(|e| e.contains("03-nosql") && e.contains("before every route chapter")),
         "{errs:?}"
     );
 }
@@ -78,7 +82,11 @@ fn unknown_chapter_key_is_refused() {
         .unwrap()
     })
     .unwrap_err();
-    assert!(errs.iter().any(|e| e.contains("02-sql") && e.contains("route")), "{errs:?}");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("02-sql") && e.contains("route")),
+        "{errs:?}"
+    );
 }
 
 #[test]

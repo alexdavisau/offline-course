@@ -221,7 +221,9 @@ fn class_end(c: &[char], start: usize) -> Result<usize, String> {
     while i < c.len() {
         match c[i] {
             ']' => return Ok(i),
-            '[' => return Err("a `[` inside a class (such as `[:alpha:]` or a nested class)".into()),
+            '[' => {
+                return Err("a `[` inside a class (such as `[:alpha:]` or a nested class)".into())
+            }
             '\\' => {
                 i += 1;
                 match c.get(i) {

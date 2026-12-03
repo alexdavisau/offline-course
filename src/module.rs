@@ -226,10 +226,7 @@ struct RawChapter {
 
 /// `_chapter.md`'s title and front matter, or what is wrong with them.
 fn read_chapter(cfile: &Path, text: &str, diags: &mut Vec<Diagnostic>) -> (Option<String>, bool) {
-    let starts_fenced = text
-        .lines()
-        .next()
-        .is_some_and(|l| l.trim_end() == "+++");
+    let starts_fenced = text.lines().next().is_some_and(|l| l.trim_end() == "+++");
     if !starts_fenced {
         return (first_heading(text), false);
     }

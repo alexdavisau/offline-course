@@ -1441,7 +1441,10 @@ async fn app_devices_show_last_use_and_this_device() {
     }
     // From the old one, the marker moves.
     let list = by_cookie(&s.devices(&old).await);
-    assert!(list.iter().all(|(id, this, ..)| *this == (*id == old_id)), "{list:?}");
+    assert!(
+        list.iter().all(|(id, this, ..)| *this == (*id == old_id)),
+        "{list:?}"
+    );
 
     // Used within the hour: not written.
     s.clock.advance(Duration::from_secs(30 * 60));
