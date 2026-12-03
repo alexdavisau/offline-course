@@ -1,0 +1,119 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "1000 counted as Low"
+message = "disk_state(1000) should give Disk::Fine"
+[fail.files]
+"src/main.rs" = """
+// Define the enum Disk and the function disk_state here, above main.
+#[derive(Debug)]
+enum Disk {
+    Fine,
+    Low(u32),
+    Full,
+}
+
+fn disk_state(free_mb: u32) -> Disk {
+    if free_mb == 0 {
+        Disk::Full
+    } else if free_mb <= 1000 {
+        Disk::Low(free_mb)
+    } else {
+        Disk::Fine
+    }
+}
+
+fn main() {
+    println!("{:?}", disk_state(8000));
+    println!("{:?}", disk_state(350));
+    println!("{:?}", disk_state(0));
+}
+"""
+
+[[fail]]
+why = "0 tested after under 1000"
+message = "should be `Full`"
+[fail.files]
+"src/main.rs" = """
+// Define the enum Disk and the function disk_state here, above main.
+#[derive(Debug)]
+enum Disk {
+    Fine,
+    Low(u32),
+    Full,
+}
+
+fn disk_state(free_mb: u32) -> Disk {
+    if free_mb < 1000 {
+        Disk::Low(free_mb)
+    } else if free_mb == 0 {
+        Disk::Full
+    } else {
+        Disk::Fine
+    }
+}
+
+fn main() {
+    println!("{:?}", disk_state(8000));
+    println!("{:?}", disk_state(350));
+    println!("{:?}", disk_state(0));
+}
+"""
+
+[[fail]]
+why = "no derive(Debug)"
+message = "doesn't implement `Debug`"
+[fail.files]
+"src/main.rs" = """
+// Define the enum Disk and the function disk_state here, above main.
+enum Disk {
+    Fine,
+    Low(u32),
+    Full,
+}
+
+fn disk_state(free_mb: u32) -> Disk {
+    if free_mb == 0 {
+        Disk::Full
+    } else if free_mb < 1000 {
+        Disk::Low(free_mb)
+    } else {
+        Disk::Fine
+    }
+}
+
+fn main() {
+    println!("{:?}", disk_state(8000));
+    println!("{:?}", disk_state(350));
+    println!("{:?}", disk_state(0));
+}
+"""
+
+[[fail]]
+why = "Low fitted to main's 350"
+message = "disk_state(999) should give Disk::Low(999)"
+[fail.files]
+"src/main.rs" = """
+// Define the enum Disk and the function disk_state here, above main.
+#[derive(Debug)]
+enum Disk {
+    Fine,
+    Low(u32),
+    Full,
+}
+
+fn disk_state(free_mb: u32) -> Disk {
+    if free_mb == 0 {
+        Disk::Full
+    } else if free_mb < 1000 {
+        Disk::Low(350)
+    } else {
+        Disk::Fine
+    }
+}
+
+fn main() {
+    println!("{:?}", disk_state(8000));
+    println!("{:?}", disk_state(350));
+    println!("{:?}", disk_state(0));
+}
+"""

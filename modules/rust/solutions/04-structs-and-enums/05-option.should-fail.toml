@@ -1,0 +1,144 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "no _ arm in parse_level"
+message = "non-exhaustive patterns"
+[fail.files]
+"src/main.rs" = """
+#[derive(Debug)]
+enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+// Write parse_level and level_of here, above main.
+fn parse_level(word: &str) -> Option<Level> {
+    match word {
+        "INFO" => Some(Level::Info),
+        "WARN" => Some(Level::Warn),
+        "ERROR" => Some(Level::Error),
+    }
+}
+
+fn level_of(line: &str) -> Option<Level> {
+    match line.split_once(' ') {
+        Some((first, _)) => parse_level(first),
+        None => None,
+    }
+}
+
+fn main() {
+    println!("{:?}", parse_level("WARN"));
+    println!("{:?}", parse_level("warn"));
+    println!("{:?}", level_of("ERROR disk full"));
+    println!("{:?}", level_of("hello"));
+}
+"""
+
+[[fail]]
+why = "unknown words become Info"
+message = "should be `None`"
+[fail.files]
+"src/main.rs" = """
+#[derive(Debug)]
+enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+// Write parse_level and level_of here, above main.
+fn parse_level(word: &str) -> Option<Level> {
+    match word {
+        "INFO" => Some(Level::Info),
+        "WARN" => Some(Level::Warn),
+        "ERROR" => Some(Level::Error),
+        _ => Some(Level::Info),
+    }
+}
+
+fn level_of(line: &str) -> Option<Level> {
+    match line.split_once(' ') {
+        Some((first, _)) => parse_level(first),
+        None => None,
+    }
+}
+
+fn main() {
+    println!("{:?}", parse_level("WARN"));
+    println!("{:?}", parse_level("warn"));
+    println!("{:?}", level_of("ERROR disk full"));
+    println!("{:?}", level_of("hello"));
+}
+"""
+
+[[fail]]
+why = "level_of reads the whole line"
+message = "should be `Some(Error)`"
+[fail.files]
+"src/main.rs" = """
+#[derive(Debug)]
+enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+// Write parse_level and level_of here, above main.
+fn parse_level(word: &str) -> Option<Level> {
+    match word {
+        "INFO" => Some(Level::Info),
+        "WARN" => Some(Level::Warn),
+        "ERROR" => Some(Level::Error),
+        _ => None,
+    }
+}
+
+fn level_of(line: &str) -> Option<Level> {
+    parse_level(line)
+}
+
+fn main() {
+    println!("{:?}", parse_level("WARN"));
+    println!("{:?}", parse_level("warn"));
+    println!("{:?}", level_of("ERROR disk full"));
+    println!("{:?}", level_of("hello"));
+}
+"""
+
+[[fail]]
+why = "level_of reads the second part"
+message = "should be `Some(Error)`"
+[fail.files]
+"src/main.rs" = """
+#[derive(Debug)]
+enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+// Write parse_level and level_of here, above main.
+fn parse_level(word: &str) -> Option<Level> {
+    match word {
+        "INFO" => Some(Level::Info),
+        "WARN" => Some(Level::Warn),
+        "ERROR" => Some(Level::Error),
+        _ => None,
+    }
+}
+
+fn level_of(line: &str) -> Option<Level> {
+    match line.split_once(' ') {
+        Some((_, rest)) => parse_level(rest),
+        None => None,
+    }
+}
+
+fn main() {
+    println!("{:?}", parse_level("WARN"));
+    println!("{:?}", parse_level("warn"));
+    println!("{:?}", level_of("ERROR disk full"));
+    println!("{:?}", level_of("hello"));
+}
+"""

@@ -1,0 +1,61 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "split at the colon only"
+message = "should be `cron says nightly backup started`"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let entry = "cron: nightly backup started";
+    // Split entry at ": " with if let, then print one line.
+    if let Some((source, message)) = entry.split_once(':') {
+        println!("{source} says {message}");
+    } else {
+        println!("no source: {entry}");
+    }
+}
+"""
+
+[[fail]]
+why = "match instead of if let"
+message = "split entry with if let"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let entry = "cron: nightly backup started";
+    // Split entry at ": " with if let, then print one line.
+    match entry.split_once(": ") {
+        Some((source, message)) => println!("{source} says {message}"),
+        None => println!("no source: {entry}"),
+    }
+}
+"""
+
+[[fail]]
+why = "the line typed in"
+message = "don't type the line in"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let entry = "cron: nightly backup started";
+    // Split entry at ": " with if let, then print one line.
+    if let Some((_, _)) = Some((1, 2)) {
+        println!("cron says nightly backup started");
+    } else {
+        println!("no source: {entry}");
+    }
+}
+"""
+
+[[fail]]
+why = "no else"
+message = "kernel panic"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let entry = "cron: nightly backup started";
+    // Split entry at ": " with if let, then print one line.
+    if let Some((source, message)) = entry.split_once(": ") {
+        println!("{source} says {message}");
+    }
+}
+"""
