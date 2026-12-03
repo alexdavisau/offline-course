@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Content Wave 9: Rust 0.1.0, a new course, **Rust**, in four chapters (local app only). First steps (installing Rust and checking `cargo --version`, compiled programs, `fn main` and `println!`, immutability, `let` and `mut`, shadowing, scalar types, reading a compiler error; the temperature table); Control flow and functions (expressions and statements, `if` as an expression, loops and ranges, functions, tuples; receipt maths, the Python course's bill in Rust); Ownership (stack and heap, moves, `.clone()`, borrowing with `&` and `&mut`, the borrow rules, `String` and `&str`, slices; fix the borrow errors); and Structs and enums (structs, methods, enums, `match`, `Option`, `if let`; parsing a log line, the start of the `logtally` project). Checks are Rust: each lesson's `check.rs` uses the std-only helper crate `modules/rust/_lib/checkkit`, which builds the learner's code in a scratch crate, runs it and hidden tests, and explains compiler errors in plain words. Every `cargo` command runs `--offline`, with one shared build folder per learner next to their working copies. The course needs Rust's `cargo` 1.70 or later.
+
 ## [0.19.0] - 2026-12-03
 
 ### Added

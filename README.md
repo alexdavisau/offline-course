@@ -34,6 +34,7 @@ What else each course needs:
 | Vim | Neovim 0.10 or later, and from source the built-in Python for two lessons |
 | Neovim config | Neovim 0.10 or later |
 | Lua | Neovim 0.10 or later (Neovim config's **Get set up** chapter installs it) |
+| Rust | Rust's `cargo` 1.70 or later, and the local app (its first lesson, **Install Rust**, walks you through it) |
 | Shell | A Unix shell: built in on macOS and Linux; WSL on Windows |
 | Security practitioner | A Unix shell, and from source the built-in Python |
 
@@ -61,7 +62,7 @@ Without it, those lessons say "the built-in Python is missing", and every other 
 
 ## The courses
 
-The repo ships 18 courses in `modules/`:
+The repo ships 19 courses in `modules/`:
 
 | Course | What it covers |
 | --- | --- |
@@ -74,6 +75,7 @@ The repo ships 18 courses in `modules/`:
 | Neovim config | Write your own Neovim config in Lua, with no plugin manager |
 | Python | Python fundamentals: variables, types, decisions, lists, loops and functions |
 | Regex | Patterns for checking, extracting and cleaning text, in Python and then in grep and sed |
+| Rust | Rust from the start: values, control flow, functions, ownership and borrowing, structs and enums, towards a log summariser |
 | Security basics, part 1 | The ideas behind cyber security: risk, controls, access and protecting data |
 | Security basics, part 2 | Networks, zero trust, the cloud, security operations and incidents; with part 1, prepares you for ISC2 CC |
 | Security practitioner, part 1 | Concepts, change, cryptography, threats and weaknesses (Security+ SY0-801, part 1 of 4) |
