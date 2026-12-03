@@ -34,12 +34,18 @@ impl From<io::Error> for WorkspaceError {
 /// Per-learner working copies of lesson files under `{data}/work/`.
 pub struct Workspace {
     data_dir: PathBuf,
+    /// One lock per working copy, held while it is made, set up or reset,
+    /// so two tabs (or a Reset during a setup) never wipe a copy another
+    /// is setting up or using.
+    locks:
+        std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<std::sync::Mutex<()>>>>,
 }
 
 impl Workspace {
     pub fn new(data_dir: &Path) -> Self {
         Workspace {
             data_dir: data_dir.to_path_buf(),
+            locks: Default::default(),
         }
     }
 
@@ -70,6 +76,23 @@ impl Workspace {
     /// code. [`prepare`](Self::prepare) runs it.
     pub fn ensure(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
         let dir = self.dir(learner_id, m, l)?;
+        if dir.exists() {
+            return Ok(dir);
+        }
+        let lock = self.lock_for(&dir);
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.ensure_locked(&dir, l)
+    }
+
+    /// The working copy's lock ([`Workspace::locks`]).
+    fn lock_for(&self, dir: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+        let mut locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
+        locks.entry(dir.to_path_buf()).or_default().clone()
+    }
+
+    /// [`ensure`](Self::ensure)'s work, with the copy's lock held.
+    fn ensure_locked(&self, dir: &Path, l: &Lesson) -> io::Result<PathBuf> {
+        let dir = dir.to_path_buf();
         if !dir.exists() {
             if l.setup.is_some() {
                 if let Some(parent) = dir.parent() {
@@ -102,7 +125,10 @@ impl Workspace {
         m: &Module,
         l: &Lesson,
     ) -> Result<PathBuf, PrepareError> {
-        let dir = self.ensure(learner_id, m, l)?;
+        let dir = self.dir(learner_id, m, l)?;
+        let lock = self.lock_for(&dir);
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = self.ensure_locked(&dir, l)?;
         let marker = pending_marker(&dir);
         if l.setup.is_none() || !marker.exists() {
             return Ok(dir);
@@ -130,10 +156,12 @@ impl Workspace {
     /// when it next opens ([`prepare`](Self::prepare)).
     pub fn reset(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
         let dir = self.dir(learner_id, m, l)?;
+        let lock = self.lock_for(&dir);
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
-        self.ensure(learner_id, m, l)
+        self.ensure_locked(&dir, l)
     }
 
     fn target(

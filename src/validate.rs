@@ -385,6 +385,12 @@ pub fn start_lesson(root: &Path, key: &str, work: &Path) -> Result<(), StartErro
             m.id
         )));
     };
+    if l.setup.is_some() && !cfg!(feature = "local") {
+        return Err(refused(crate::process::LOCAL_ONLY.to_string()));
+    }
+    if l.setup.is_some() && is_downloaded(&m) {
+        return Err(refused(downloaded_refusal(&m)));
+    }
     match fs::read_dir(work) {
         Ok(mut entries) => {
             if entries.next().is_some() {
@@ -399,12 +405,6 @@ pub fn start_lesson(root: &Path, key: &str, work: &Path) -> Result<(), StartErro
                 .map_err(|e| refused(format!("cannot make {}: {e}", work.display())))?;
         }
         Err(e) => return Err(refused(format!("cannot read {}: {e}", work.display()))),
-    }
-    if l.setup.is_some() && !cfg!(feature = "local") {
-        return Err(refused(crate::process::LOCAL_ONLY.to_string()));
-    }
-    if l.setup.is_some() && is_downloaded(&m) {
-        return Err(refused(downloaded_refusal(&m)));
     }
     copy_starter(l, work).map_err(|e| refused(format!("cannot copy starter: {e}")))?;
     crate::setup::run_setup(&m, l, work).map_err(StartError::Setup)
@@ -427,6 +427,11 @@ trait Runner {
     ) -> CheckOutcome;
     /// The report's notes for the lessons skipped, as (key, reason).
     fn notes(&self, skipped: &[(&str, &str)]) -> Vec<String>;
+    /// Whether this runner runs a lesson's setup and steps (programs on
+    /// this computer): only the local build's own runners do.
+    fn runs_scripts(&self) -> bool {
+        cfg!(feature = "local")
+    }
     /// Whether a run since the last call was refused and ran nothing (a
     /// busy sandbox), clearing it.
     fn refused(&self) -> bool {
@@ -496,6 +501,10 @@ impl<'a> InSandbox<'a> {
 
 #[cfg(feature = "sandbox")]
 impl Runner for InSandbox<'_> {
+    fn runs_scripts(&self) -> bool {
+        false
+    }
+
     fn skip(&self, l: &Lesson) -> Option<&'static str> {
         if l.setup.is_some() {
             return Some("its setup runs a program, which only the local app does");
@@ -777,7 +786,9 @@ fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOut
         )
     })?;
     if let Some(script) = &steps {
-        crate::setup::run_steps(m, l, work.path(), script).map_err(|e| {
+        let text = fs::read_to_string(script)
+            .map_err(|e| format!("cannot read the solution steps: {e}"))?;
+        crate::setup::run_steps(m, l, work.path(), &text).map_err(|e| {
             format!(
                 "solution steps solutions/{}/{}{STEPS_SUFFIX}: {e}",
                 l.chapter_dir, l.lesson_dir
@@ -818,12 +829,7 @@ fn should_fail_with(
                     .map_err(|e| format!("cannot write {}: {e}", rel.display()))?;
             }
             if let Some(text) = &e.steps {
-                // Outside the working copy, so the check never sees it.
-                let dir =
-                    tempfile::tempdir().map_err(|e| format!("cannot create temp dir: {e}"))?;
-                let script = dir.path().join("steps.sh");
-                fs::write(&script, text).map_err(|e| format!("cannot write the steps: {e}"))?;
-                crate::setup::run_steps(m, l, work.path(), &script)
+                crate::setup::run_steps(m, l, work.path(), text)
                     .map_err(|e| format!("its steps didn't run: {e}"))?;
             }
             runner.run(m, l, work.path(), Some(""), None)
@@ -1411,7 +1417,17 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
             skipped.push((&l.key, why));
             continue;
         }
-        if downloaded && runs_module_code(l) {
+        // Solution or should-fail steps are the module's programs too.
+        let has_steps =
+            steps::lesson_steps(&m, l).is_some() || wrong.entries.iter().any(|e| e.steps.is_some());
+        if has_steps && !runner.runs_scripts() {
+            skipped.push((
+                &l.key,
+                "its solution steps run a program, which only the local app does",
+            ));
+            continue;
+        }
+        if downloaded && (runs_module_code(l) || has_steps) {
             diagnostics.extend(answers_solution_problem(&m, l).map(|(d, _)| d));
             refused += 1;
             continue;

@@ -375,3 +375,43 @@ mod with_git {
         }
     }
 }
+
+#[test]
+fn steps_inside_a_solution_folder_are_a_problem() {
+    let (_t, root) = fixture_copy();
+    fs::write(
+        root.join("solutions/01-git/02-second-commit/x.steps.sh"),
+        "true\n",
+    )
+    .unwrap();
+    let p = problems(&root);
+    assert!(
+        p.iter().any(|d| d.contains("x.steps.sh: solution steps go beside the solution folder, in solutions/01-git/02-second-commit.steps.sh")),
+        "{p:#?}"
+    );
+}
+
+#[cfg(all(unix, feature = "local"))]
+#[test]
+fn two_prepares_at_once_set_up_once() {
+    use trainer::workspace::Workspace;
+    let data = tempfile::tempdir().unwrap();
+    let m = load_module(Path::new(FIXTURE)).unwrap();
+    let ws = std::sync::Arc::new(Workspace::new(data.path()));
+    let (a, b) = (ws.clone(), ws.clone());
+    let m2 = m.clone();
+    let t = std::thread::spawn(move || {
+        a.prepare("u1", &m2, m2.lesson("second-commit").unwrap())
+            .unwrap()
+    });
+    let d1 = b
+        .prepare("u1", &m, m.lesson("second-commit").unwrap())
+        .unwrap();
+    let d2 = t.join().unwrap();
+    assert_eq!(d1, d2);
+    fs::write(d1.join("mine.txt"), "x").unwrap();
+    // A third, after both: set up already, so the learner's file stays.
+    ws.prepare("u1", &m, m.lesson("second-commit").unwrap())
+        .unwrap();
+    assert!(d1.join("mine.txt").is_file());
+}

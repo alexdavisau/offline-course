@@ -40,10 +40,10 @@ pub(crate) fn lesson_steps(m: &Module, l: &Lesson) -> Option<PathBuf> {
 /// plain file.
 pub(crate) fn problems(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
     let file = steps_file(m, l);
+    let mut out = misplaced(m, l);
     let Ok(md) = fs::symlink_metadata(&file) else {
-        return vec![];
+        return out;
     };
-    let mut out = Vec::new();
     let mut push = |message: String| {
         out.push(Diagnostic {
             file: file.clone(),
@@ -97,4 +97,27 @@ pub(crate) fn stray_steps(m: &Module) -> Vec<Diagnostic> {
             ),
         })
         .collect()
+}
+
+/// A `*.steps.sh` inside the lesson's solution folder: it would be laid
+/// over the working copy as a file, never run.
+fn misplaced(m: &Module, l: &Lesson) -> Vec<Diagnostic> {
+    let sol = crate::validate::solution_dir(m, l);
+    let Ok(entries) = fs::read_dir(&sol) else {
+        return vec![];
+    };
+    let mut out: Vec<Diagnostic> = entries
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(STEPS_SUFFIX))
+        .map(|e| Diagnostic {
+            file: e.path(),
+            line: None,
+            message: format!(
+                "solution steps go beside the solution folder, in solutions/{}/{}{STEPS_SUFFIX}: inside it they're laid over the working copy as a file",
+                l.chapter_dir, l.lesson_dir
+            ),
+        })
+        .collect();
+    out.sort_by(|a, b| a.file.cmp(&b.file));
+    out
 }

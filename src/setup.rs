@@ -32,13 +32,17 @@ fn outcome(what: &str, secs: u64, out: Result<ProcessOutput, String>) -> Result<
     if p.exit_code == Some(0) {
         return Ok(());
     }
-    let last = p
-        .stderr
-        .lines()
-        .chain(p.stdout.lines())
-        .map(str::trim)
-        .rfind(|l| !l.is_empty())
-        .unwrap_or("no error output");
+    // stderr's last line, else stdout's: a script's progress goes to
+    // stdout and its reason to stderr.
+    let last_of = |t: &str| {
+        t.lines()
+            .map(str::trim)
+            .rfind(|l| !l.is_empty())
+            .map(str::to_string)
+    };
+    let last = last_of(&p.stderr)
+        .or_else(|| last_of(&p.stdout))
+        .unwrap_or_else(|| "no error output".to_string());
     let code = p.exit_code.map_or_else(
         || "it was stopped".to_string(),
         |c| format!("exit code {c}"),
@@ -75,11 +79,12 @@ pub fn run_setup(m: &Module, l: &Lesson, work: &Path) -> Result<(), String> {
     )
 }
 
-/// Runs the shell script `script` (an absolute path, outside `work`) with
-/// `sh` in `work`: a solution's or a should-fail entry's steps.
-pub fn run_steps(m: &Module, l: &Lesson, work: &Path, script: &Path) -> Result<(), String> {
-    let script = std::path::absolute(script).map_err(|e| format!("cannot resolve path: {e}"))?;
-    let argv = vec!["sh".to_string(), script.to_string_lossy().into_owned()];
+/// Runs the shell commands `text` with `sh -c` in `work`: a solution's
+/// or a should-fail entry's steps. The text goes as an argument, not a
+/// file path, so it reaches `sh` inside WSL on Windows unchanged (as
+/// `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR`, which are expanded).
+pub fn run_steps(m: &Module, l: &Lesson, work: &Path, text: &str) -> Result<(), String> {
+    let argv = vec!["sh".to_string(), "-c".to_string(), text.to_string()];
     outcome(
         "the steps",
         STEPS_SECS,
@@ -118,6 +123,22 @@ mod tests {
         assert_eq!(
             e,
             "the setup failed (exit code 128): fatal: not a git repository"
+        );
+    }
+
+    #[test]
+    fn stderr_wins_over_stdout_progress() {
+        let mut p = out(Some(1), "fatal: bad\n").unwrap();
+        p.stdout = "step 1\nstep 2\n".into();
+        assert_eq!(
+            outcome("the setup", 10, Ok(p)).unwrap_err(),
+            "the setup failed (exit code 1): fatal: bad"
+        );
+        let mut p = out(Some(1), "").unwrap();
+        p.stdout = "only here\n".into();
+        assert_eq!(
+            outcome("the setup", 10, Ok(p)).unwrap_err(),
+            "the setup failed (exit code 1): only here"
         );
     }
 
