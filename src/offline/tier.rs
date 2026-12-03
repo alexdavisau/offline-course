@@ -71,8 +71,9 @@ pub fn regex_needs_signal(l: &Lesson) -> Option<String> {
     if !checks_without_code(l) {
         return None;
     }
+    // A pattern that doesn't compile is already a validation problem.
     let one = |mode: MatchMode, expected: &str| {
-        (mode == MatchMode::Regex)
+        (mode == MatchMode::Regex && Regex::new(expected).is_ok())
             .then(|| offline_regex_problem(expected))
             .flatten()
     };

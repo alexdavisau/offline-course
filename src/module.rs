@@ -237,6 +237,19 @@ fn read_chapter(cfile: &Path, text: &str, diags: &mut Vec<Diagnostic>) -> (Optio
             return (None, false);
         }
     };
+    // An app before 0.20 reads the whole file for its first `# ` heading,
+    // so a TOML comment there would become its chapter title.
+    if let Some(n) = fm
+        .toml
+        .lines()
+        .position(|l| l.trim_start().starts_with('#'))
+    {
+        diags.push(diag(
+            cfile,
+            Some(fm.toml_first_line + n),
+            "no comments in chapter front matter: apps before 0.20 would show one as the chapter title",
+        ));
+    }
     let raw = match toml::from_str::<RawChapter>(&fm.toml) {
         Ok(r) => r,
         Err(e) => {
@@ -1099,7 +1112,7 @@ fn intro_errors(root: &Path, spec: &CertificateSpec, chapters: &[Chapter]) -> Ve
         } else {
             continue;
         };
-        out.push(diag(&file, Some(2), problem));
+        out.push(diag(&file, None, problem));
     }
     out
 }

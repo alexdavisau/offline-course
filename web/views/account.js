@@ -509,8 +509,9 @@ export async function removeFromPhone(store, id, { userId = null, caches = globa
 export async function freePhoneSpace({ store, userId, deleteDatabase, caches = globalThis.caches, log = console.error }) {
   try {
     if ((await store.pendingChanges()).length || (await store.refused()).length) return false;
-    if (caches) await caches.delete(assetCacheName(userId));
+    // The courses first: a failure after it leaves only unused images.
     await deleteDatabase(dbName(userId));
+    if (caches) await caches.delete(assetCacheName(userId));
     return true;
   } catch (e) {
     log("The phone's storage wasn't freed after signing out:", e);

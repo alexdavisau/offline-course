@@ -130,8 +130,8 @@ export async function offlineModuleView({ id }, ctx) {
   const total = Object.keys(bundle.revision_map || {}).length || lessons.length;
   const done = lessons.filter((l) => l.done).length;
   const w = bundle.window || {};
-  const stop = w.blocked_offline;
-  const stopAs = stopState(w);
+  // Every route's stop (backlog T10), each with its calm card.
+  const stops = blockers(w, "offline");
   const status = moduleStatus(done, total);
   return h(
     "section",
@@ -162,11 +162,15 @@ export async function offlineModuleView({ id }, ctx) {
         h("ol", { class: "lessons" }, c.lessons.map((l) => lessonRow(id, l))),
       ),
     ),
-    stopAs
+    stops.length
       ? h(
           "section",
           { class: "chapter card" },
-          h("ol", { class: "lessons" }, awayRow(id, { key: stop, title: "The next lesson", done: false }, stopAs)),
+          h(
+            "ol",
+            { class: "lessons" },
+            stops.map((key, n) => awayRow(id, { key, title: n === 0 ? "The next lesson" : "The next lesson on another route", done: false }, stopState(w, key))),
+          ),
         )
       : null,
   );

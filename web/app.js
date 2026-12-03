@@ -171,7 +171,8 @@ async function phoneStoreFor(userId) {
 
 /** The phone store for the installed app's signed-in person, else null. */
 async function currentPhoneStore() {
-  return standalone() && isServer() && me && me.id ? phoneStoreFor(me.id) : null;
+  // Not while signing out: the store may be about to be freed (M7).
+  return !signingOut && standalone() && isServer() && me && me.id ? phoneStoreFor(me.id) : null;
 }
 
 /** The last sync's result (web/offline/sync.js syncNow), for the phone screens. */
@@ -579,6 +580,8 @@ async function signOut(ev) {
   // images go too (backlog M7). The cached store is dropped first, so the
   // next sign-in opens a fresh one.
   if (leaving) {
+    // No sync starts and no answer is saved while it is freed.
+    signingOut = true;
     try {
       const store = await phoneStoreFor(leaving);
       phoneStore = null;
@@ -586,6 +589,8 @@ async function signOut(ev) {
     } catch (e) {
       phoneStore = null;
       console.error("The phone's storage couldn't be opened after signing out:", e);
+    } finally {
+      signingOut = false;
     }
   }
   signedOut();

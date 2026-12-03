@@ -97,3 +97,22 @@ fn unclosed_front_matter_is_refused() {
     .unwrap_err();
     assert!(errs.iter().any(|e| e.contains("closing +++")), "{errs:?}");
 }
+
+/// Review: an older app would read a TOML comment as the chapter's `# `
+/// title, so front matter comments are refused.
+#[test]
+fn comment_in_chapter_front_matter_is_refused() {
+    let errs = load_edited(|d| {
+        fs::write(
+            d.join("01-intro/_chapter.md"),
+            "+++\n# every route starts here\nintro = true\n+++\n# Before you start\n",
+        )
+        .unwrap()
+    })
+    .unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("01-intro") && e.contains("no comments")),
+        "{errs:?}"
+    );
+}

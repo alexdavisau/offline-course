@@ -116,7 +116,7 @@ intro = true
 # Before you start
 ```
 
-On a phone, an intro chapter leads every route rather than being a route of its own: a lesson in it that the phone can't do stops every route, and the closing part opens only when the intro and one route are passed (section 8.3.1, "The phone window"). `intro` is the only key. `validate` refuses it in a module without `complete_when`, on a chapter after a route chapter, and on the closing part (the chapter holding a `complete_when` lesson, or one after it). Apps before 0.20 read only the heading, so they carry the front matter and keep their older window, where the intro counts as a route.
+On a phone, an intro chapter leads every route rather than being a route of its own: a lesson in it that the phone can't do stops every route, and the closing part opens only when the intro and one route are passed (section 8.3.1, "The phone window"). `intro` is the only key, and the front matter takes no comments (an older app would show a `# ` comment as the title). `validate` refuses it in a module without `complete_when`, on a chapter after a route chapter, and on the closing part (the chapter holding a `complete_when` lesson, or one after it). Apps before 0.20 read only the heading, so they carry the front matter and keep their older window, where the intro counts as a route.
 
 **Every chapter ends in a project:** its last lesson (by folder order) must have `project = true`. `validate` rejects a chapter that doesn't (section 11).
 
