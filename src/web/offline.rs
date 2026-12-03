@@ -456,6 +456,10 @@ async fn answers(
                 .get("change_id")
                 .and_then(Value::as_str)
                 .map(str::to_string);
+            // Whether the change's course is still loaded: a duplicate for
+            // one deleted since carries no outcome, since the phone is
+            // about to drop it (no "Open the lesson to try again").
+            let mut course_here = false;
             let status = match parse_change(raw) {
                 Err(why) => Status::Refused(why),
                 Ok(c) => match take(&state, &who.id, &c, &mut versions) {
@@ -465,6 +469,12 @@ async fn answers(
                                 .entry((c.module_id.clone(), c.module_version.clone()))
                                 .or_default() += 1;
                         }
+                        course_here = state
+                            .modules
+                            .snapshot()
+                            .modules
+                            .iter()
+                            .any(|m| m.id == c.module_id);
                         status
                     }
                     Err(e) => {
@@ -474,7 +484,7 @@ async fn answers(
                 },
             };
             let mut result = status.json(id.as_deref(), game);
-            if let (Status::Duplicate, Some(id)) = (&status, id.as_deref()) {
+            if let (Status::Duplicate, Some(id), true) = (&status, id.as_deref(), course_here) {
                 // A resend after a lost reply: the outcome stored the first
                 // time, so the phone still keeps a pass or shows a server
                 // fail (M8, M10).

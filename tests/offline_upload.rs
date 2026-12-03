@@ -645,3 +645,28 @@ async fn offline_upload_duplicate_carries_the_stored_outcome() {
         "{again:?}"
     );
 }
+
+/// A resend after a lost reply for a course deleted since: "duplicate"
+/// with no `passed`, so the phone doesn't say "Open the lesson to try
+/// again" (or mark anything done) for a course it is about to drop
+/// (backlog, PR #62 re-review).
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_duplicate_for_a_deleted_course_has_no_outcome() {
+    let env = Env::new();
+    env.import(&larch("1.0.0", "blue")).await;
+    let sent = json!([
+        // The phone passed it; the server fails it.
+        change("g1", "1.0.0", "colour", json!("red"), true, now() - 60),
+        change("g2", "1.0.0", "colour", json!("blue"), true, now() - 50),
+    ]);
+    let first = env.statuses(&env.lee, sent.clone()).await;
+    assert_eq!(status_of(&first), ["recorded"; 2], "{first:?}");
+    assert_eq!(first[0]["passed"], json!(false), "{first:?}");
+    env.remove().await;
+    assert_eq!(env.loaded(), None);
+    let again = env.statuses(&env.lee, sent).await;
+    assert_eq!(status_of(&again), ["duplicate"; 2], "{again:?}");
+    for r in &again {
+        assert!(r.get("passed").is_none(), "{again:?}");
+    }
+}
