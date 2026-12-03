@@ -1091,8 +1091,10 @@ async fn sandbox_off_keeps_code_local() {
     // lesson (hash-the-evidence) and script lesson (build-a-timeline), Python's
     // Content Wave 5 chapters, and
     // SQL's Content Wave 6 chapters: Changing data's seven editor lessons,
-    // Window functions' six, and Modelling and performance's three.
-    assert_eq!(seen, 230, "editor lessons");
+    // Window functions' six, and Modelling and performance's three, and
+    // Content Wave 7's Lua course, chapters 1 to 4: 27 editor lessons (its
+    // other five are answer lessons).
+    assert_eq!(seen, 257, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 
