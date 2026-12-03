@@ -12,13 +12,13 @@ hint = "an i32 is copied, a String is moved: find the line that uses a String af
 
 ## Concept
 
-Every value has one **owner**: the variable that holds it. When the owner **goes out of scope**, at the `}` that ends the block it was made in, the value is **dropped**: its heap memory is given back. One owner means it's given back exactly once.
+Every value has one **owner**: the variable that holds it. When the owner **goes out of scope**, at the `}` ending the block it was made in, the value is **dropped**: its heap memory is given back. One owner means it's given back exactly once.
 
 So `let b = a;` with a `String` **moves** the value: `b` owns it now, and `a` can't be used again. Rust doesn't copy the heap text, which could be slow.
 
 A value that lives wholly on the stack, such as an `i32`, is cheap to copy, so `let b = a;` with an `i32` **copies** it: both stay usable. The compiler calls such types `Copy`.
 
-Using a moved variable is error E0382, "borrow of moved value". `println!` only looks at a value, which Rust calls **borrowing**; the lesson *Borrowing* has more.
+Using a moved variable is error E0382: "use of moved value" for another move (`let c = a;`), or "borrow of moved value" for `println!`, which only looks at a value: Rust calls that **borrowing** (see the lesson *Borrowing*).
 
 ## Example
 

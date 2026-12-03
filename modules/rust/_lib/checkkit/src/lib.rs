@@ -348,9 +348,11 @@ pub fn run_limited(mut cmd: Command, secs: u64) -> std::io::Result<Ran> {
 
 /// The `[profile.dev]` every crate a Check builds uses, the launcher's
 /// included (`_lib/checkkit/Cargo.toml` says the same), so the checkkit
-/// library is built once for all of them. Without debug information the
-/// course's build output is a fraction of the size.
-pub const PROFILE: &str = "[profile.dev]\ndebug = 0\n";
+/// library is built once for all of them. Without debug information or
+/// incremental caches, a Check of every editor lesson leaves 72 MB in the
+/// shared target folder instead of 563 MB (measured with cargo 1.90); the
+/// course's crates are small enough that a rebuild stays about a second.
+pub const PROFILE: &str = "[profile.dev]\ndebug = 0\nincremental = false\n";
 
 /// What a check says about a program that printed past [`OUTPUT_CAP`].
 pub const OVERFLOW_MESSAGE: &str =

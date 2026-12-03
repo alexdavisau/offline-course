@@ -33,7 +33,7 @@ impl Book {
 
 Inside it, **`Self`** means the struct the block is for, here `Book`.
 
-A function whose first parameter is `&self` is a **method**. Call it with a dot, `novel.is_thick()`, and `self` is a reference to `novel`, so `self.pages` reads its field. A method doesn't take ownership, so `novel` can still be used afterwards.
+A function whose first parameter is `self`, usually `&self`, is a **method**. Call it with a dot, `novel.is_thick()`. With `&self`, `self` is a reference to `novel`, so `self.pages` reads its field, and the method doesn't take ownership: `novel` can still be used afterwards.
 
 A function with no `self`, such as `new`, is an **associated function**: call it on the type, with `::`, as in `Book::new("Emma")`, which starts at 0 pages. You've used one already: `String::from`. `new` is only the usual name for one that makes a value.
 

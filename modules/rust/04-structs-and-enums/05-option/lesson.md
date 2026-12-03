@@ -17,7 +17,7 @@ timeout_secs = 30
 
 ## Concept
 
-Some questions have no answer, such as half of an odd number, in whole numbers. Rust has no "nothing" value: a function that may have no answer returns an **`Option`**.
+Some questions have no answer, such as half of an odd number, in whole numbers. Rust has no **null**, the empty value other languages allow: a function that may have no answer returns an **`Option`**.
 
 `Option<u32>` is an enum with two variants: `Some(n)`, holding a `u32`, or `None`, holding nothing. Rust knows it so well that `Some` and `None` need no `Option::` in front. `Option<Order>` holds an `Order` the same way.
 

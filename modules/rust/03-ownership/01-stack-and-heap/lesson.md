@@ -12,17 +12,19 @@ hint = "only one kind of value here can grow, so only it needs room on the heap.
 
 ## Concept
 
-A running program keeps values in two areas of memory.
+A program keeps values in two areas of memory.
 
-The **stack** holds values whose size is fixed when the program compiles: `i32`, `f64`, `bool`, `char`, and tuples of them. It's fast; a function's values are cleared when it ends.
+The **stack** holds values whose size is fixed when the program compiles: `i32`, `f64`, `bool`, `char`, and tuples of them. It's fast; a function's values go when it ends.
 
-Growable text has no fixed size, so it goes on the **heap**, where a program asks for room while it runs. `String::from("hi")` makes a **`String`**, text that can grow, by copying `hi` onto the heap. The variable itself, on the stack, holds three numbers:
+Growable text has no fixed size, so it goes on the **heap**, where a program asks for room as it runs. `String::from("hi")` makes a **`String`**, text that can grow, by copying `hi` onto the heap. The variable, on the stack, holds three numbers:
 
 | Part | What it is |
 | --- | --- |
 | pointer | where the text starts on the heap |
-| length | how many bytes of text it holds |
-| capacity | how many bytes of room are reserved |
+| length | bytes of text it holds |
+| capacity | bytes of room reserved |
+
+A **byte** is one unit of memory; the letter `h` takes one.
 
 Quoted text, like `"hi"`, never changes: it's stored in the program file. `.len()` gives a `String`'s length.
 

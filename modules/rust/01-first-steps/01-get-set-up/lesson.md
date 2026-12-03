@@ -30,7 +30,13 @@ You need cargo 1.70 or later. Ask it for its version to prove it's there.
    winget install Rustlang.Rustup
    ```
 
-2. Rust on Windows needs Microsoft's C++ build tools. If the installer offers to install them, accept: without them cargo can't finish a build.
+2. Rust also needs a **linker**: the program that joins compiled code into a program file. On Windows it comes with Microsoft's C++ build tools, which winget doesn't always install. Install them (a large download that takes a while) with:
+
+   ```
+   winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   ```
+
+   Without them `cargo --version` still works, but every **Run** and **Check** fails with "linker `link.exe` not found".
 3. Close PowerShell, open a new one, then run `cargo --version`. It prints a line that starts `cargo 1.90.0`, or another version number.
 <!-- /os -->
 
@@ -41,7 +47,7 @@ Open **Terminal** (press Cmd+Space, type `Terminal` and press Enter) and run:
 brew install rust
 ```
 
-Then run `cargo --version`. It prints a line that starts `cargo 1.90.0`, or another version number. If `brew` isn't found, install Homebrew first by following the steps at [brew.sh](https://brew.sh).
+Then run `cargo --version`. It prints a line that starts `cargo 1.90.0`, or another version number. If `brew` isn't found, install Homebrew first by following the steps at [brew.sh](https://brew.sh). When it finishes, it prints **Next steps**: run the commands listed there, which let your terminal find `brew`, then run `brew install rust` again.
 
 Use Homebrew even if you've seen the rustup installer recommended elsewhere. The app, opened from Finder, only finds programs in Homebrew's folders and the system's own. rustup puts cargo in `~/.cargo/bin`, a folder in your home that the app doesn't look in, so it would say cargo isn't installed.
 <!-- /os -->
@@ -53,19 +59,19 @@ Open a terminal (Ctrl+Alt+T on Ubuntu) and run:
 sudo apt install cargo
 ```
 
-`sudo` runs a command as the computer's administrator. It asks for your password and shows nothing while you type it. Then run `cargo --version`. If the version is older than 1.70, remove the package (`sudo apt remove cargo`) and install Rust with rustup, following the steps at [rustup.rs](https://rustup.rs).
+`sudo` runs a command as the computer's administrator. It asks for your password and shows nothing while you type it. Then run `cargo --version`. If the version is older than 1.70, remove the package (`sudo apt remove cargo`) and install Rust with rustup, following the steps at [rustup.rs](https://rustup.rs). rustup puts cargo in `~/.cargo/bin`, a folder in your home: log out and back in afterwards, so the app, started from your desktop, finds it there. rustup also needs a **linker**, the program that joins compiled code into a program file: install it with `sudo apt install build-essential`.
 <!-- /os -->
 
 <!-- os: linux-dnf -->
-Open a terminal and run `sudo dnf install cargo`. `sudo` runs a command as the computer's administrator; it asks for your password and shows nothing while you type it. Then run `cargo --version`. If the version is older than 1.70, install Rust with rustup instead, following the steps at [rustup.rs](https://rustup.rs).
+Open a terminal and run `sudo dnf install cargo`. `sudo` runs a command as the computer's administrator; it asks for your password and shows nothing while you type it. Then run `cargo --version`. If the version is older than 1.70, install Rust with rustup instead, following the steps at [rustup.rs](https://rustup.rs). rustup puts cargo in `~/.cargo/bin`, a folder in your home: log out and back in afterwards, so the app, started from your desktop, finds it there. rustup also needs a **linker**, the program that joins compiled code into a program file: install it with `sudo dnf install gcc`.
 <!-- /os -->
 
 <!-- os: linux-pacman -->
-Open a terminal and run `sudo pacman -S rust`. `sudo` runs a command as the computer's administrator; it asks for your password and shows nothing while you type it. The `rust` package includes cargo. Then run `cargo --version`.
+Open a terminal and run `sudo pacman -S rust`. `sudo` runs a command as the computer's administrator; it asks for your password and shows nothing while you type it. The `rust` package includes cargo. Then run `cargo --version`. If a **Check** later says Rust can't find a linker (the program that joins compiled code into a program file), run `sudo pacman -S base-devel`.
 <!-- /os -->
 
 <!-- os: linux-other -->
-Install cargo with your distribution's package manager: the package is usually called `cargo` or `rust`. Then open a terminal and run `cargo --version`. If the version is older than 1.70, or there's no package, install Rust with rustup, following the steps at [rustup.rs](https://rustup.rs).
+Install cargo with your distribution's package manager: the package is usually called `cargo` or `rust`. Then open a terminal and run `cargo --version`. If the version is older than 1.70, or there's no package, install Rust with rustup, following the steps at [rustup.rs](https://rustup.rs). rustup puts cargo in `~/.cargo/bin`, a folder in your home: log out and back in afterwards, so the app, started from your desktop, finds it there. rustup also needs a **linker**, the program that joins compiled code into a program file: install your distribution's C compiler (usually a package called `gcc` or `build-essential`).
 <!-- /os -->
 
 ## Try it

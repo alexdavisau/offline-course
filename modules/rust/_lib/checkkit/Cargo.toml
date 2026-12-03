@@ -13,3 +13,4 @@ publish = false
 # library is built once for all of them.
 [profile.dev]
 debug = 0
+incremental = false

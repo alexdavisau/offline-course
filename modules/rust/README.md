@@ -7,10 +7,11 @@ The app doesn't read this file (AUTHORING section 1). It says what the course ne
 - **The local app.** Every editor lesson builds and runs Rust with `cargo`, which a server never does (AUTHORING section 8.3). On a server or a phone the course shows its text, and its answer lessons work; the editor lessons say to use the local app.
 - **Rust's `cargo`, version 1.70 or later**, on the `PATH` the app starts with. The first lesson, **Install Rust** (key `get-set-up`), teaches the install for each system and checks `cargo --version`; every later editor lesson names it in `needs_setup`. Only 1.90 has been tried.
   - **macOS:** install with Homebrew (`brew install rust`). An app opened from Finder gets a fixed `PATH` (`packaging/Info.plist`) that holds `/opt/homebrew/bin` but not `~/.cargo/bin`, so a rustup install isn't found unless the app is started from a terminal.
-  - **Windows:** rustup (`winget install Rustlang.Rustup`), which also needs Microsoft's C++ build tools.
-  - **Linux:** the distribution's `cargo` package if it's 1.70 or later, else rustup.
+  - **Windows:** rustup (`winget install Rustlang.Rustup`), and Microsoft's C++ build tools for the linker (`link.exe`), which winget may skip: the install lesson gives the `winget install Microsoft.VisualStudio.2022.BuildTools` command with the C++ workload. Without them `cargo --version` passes but every build fails.
+  - **Linux:** the distribution's `cargo` package if it's 1.70 or later, else rustup, which needs a C linker (`build-essential`, `gcc` or `base-devel`) and a log-out and back in before an app started from the desktop sees `~/.cargo/bin`.
+- **No linker:** a Check whose build fails with `linker ... not found` (or `linking with link.exe failed`) says "Rust can't find a linker on this computer: go back to Install Rust and follow its steps for your system", not that the learner's code is wrong (`checkkit::linker_problem`).
 - **No crates, no network.** Every lesson uses the standard library only, and every `cargo` command runs `--offline`.
-- **Disk:** about 50 MB of build output for the whole course, in `<app data>/work/<learner>/rust/.rust-target`.
+- **Disk:** about 75 MB of build output after a Check of every editor lesson, and about 95 MB once each lesson has been **Run** too, in `<app data>/work/<learner>/rust/.rust-target` (measured with cargo 1.90 on Linux: 72 MB and 92 MB). The crates a Check builds use `[profile.dev]` with `debug = 0` and `incremental = false` (`checkkit::PROFILE`, and the same in `_lib/checkkit/Cargo.toml`); with cargo's defaults the same Checks left 563 MB.
 
 ## How the checks work
 
@@ -34,12 +35,14 @@ Checks are Rust, as the Lua course's are Lua: the only program a learner needs i
 - **`_lib/checkkit`** is a std-only crate. Its program (`src/main.rs`) copies the lesson's `check.rs` into a crate under `.rust-target/trainer/checks/`, builds it against the library and runs it with the goal as its first argument. `Cargo.lock` is shipped (version 3) so cargo never writes into the module folder.
 - **`check.rs`** in each lesson folder is a Rust program (`fn main`) using `checkkit::*`:
   - `Lesson::open()` reads the learner's `src/main.rs`.
-  - `lesson.run_main()` / `lesson.run(&variant)` builds and runs a copy in a scratch crate under `.rust-target/trainer/work/`, stopping it after 4 s. A compiler error, a panic or an endless loop is reported in plain words and gives `None`.
+  - `lesson.run_main()` / `lesson.run(&variant)` builds and runs a copy in a scratch crate under `.rust-target/trainer/work/`, stopping it after 4 s, or as soon as it has printed more than 1 MB (`OUTPUT_CAP`: the pipe is read to its end, so an endless `println!` loop is reported as "printed more than 1 MB: is there a loop that never ends?", never as a broken-pipe panic). A compiler error, a panic or an endless loop is reported in plain words and gives `None`.
   - `expect_lines(&ran, &[...], "for the starting values")` compares the output line by line.
   - `set_let(&src, "name", "value")` gives `let name = …;` another value, so a check can tell worked-out output from typed-in output.
   - `has_code(&src, ".clone()")` looks for code outside comments and strings.
   - `lesson.test(&src, TESTS, "filter")` adds hidden `#[test]` functions in a module `trainer_check` (with `use super::*;`) and runs them for at most 6 s. Tests report with `check_eq`, `check_close` or `fail`, never `assert!`.
   - `goal()` is the project goal's name.
+- **One Check of a lesson at a time.** The launcher takes a lock file, `.rust-target/trainer/locks/check-<lesson>.lock`, made with `create_new` before it touches the lesson's scratch crates and removed when the check ends, so two Checks of one lesson (two windows) take turns instead of sharing scratch crates. A second Check waits up to 45 s; a lock older than 90 s is left from a stopped Check (the app stops one after 60 s) and is cleared.
+- The hidden tests' program is found from cargo's `Executable unittests src/main.rs (<path>)` line, reading from the first ` (` to the last `)`, so a data folder such as `C:\Users\Alex (Work)` works.
 - **A compiler error** reads: "your code doesn't compile yet. The first error is on line 4: cannot assign twice to immutable variable `x` (E0384). Press Run to see the compiler's full message". An error in the check's own hidden code (a function renamed) reads "your code compiles, but the check couldn't use it: …", with `lesson.keep_hint`.
 - **Edition 2021**, in every `Cargo.toml` and scratch crate.
 
