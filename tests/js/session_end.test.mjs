@@ -9,7 +9,7 @@ import { createStore } from "../../web/offline/store.js";
 import { memoryBackend } from "../../web/offline/memory.js";
 import { syncNow, stillSignedIn } from "../../web/offline/sync.js";
 import { sessionEnded, keptAtSignInText } from "../../web/views/phone.js";
-import { markSigningOut, SIGNING_OUT } from "../../web/views/account.js";
+import { markSigningOut, SIGNING_OUT, freePhoneSpace } from "../../web/views/account.js";
 
 const change = (id) => ({
   change_id: id, module_id: "m1", module_version: "1.0.0", lesson_key: "l1",
@@ -163,4 +163,45 @@ test("a refused sign-out redraws only the profile page it replaced (PR #62 revie
   // The same button still on screen, or none: restore() did the job.
   assert.equal(redrawAfterRefusedSignOut(shown, "#/account"), false);
   assert.equal(redrawAfterRefusedSignOut(null, "#/account"), false);
+});
+
+// Backlog M7: after signing out with nothing waiting, the person's stored
+// courses and images go (no phantom space, and nothing of theirs is left
+// for whoever uses the phone next). Anything waiting keeps it all.
+function fakeCaches() {
+  const deleted = [];
+  return { deleted, delete: async (name) => { deleted.push(name); return true; } };
+}
+
+test("signing out with nothing waiting frees this person's space", async () => {
+  const store = createStore(memoryBackend());
+  await store.putCourse({ id: "m1", title: "M", lessons: [], assets: ["/module-assets/m1/a.png"] });
+  const caches = fakeCaches();
+  const dropped = [];
+  const freed = await freePhoneSpace({ store, userId: "u1", caches, deleteDatabase: async (name) => dropped.push(name) });
+  assert.equal(freed, true);
+  assert.deepEqual(caches.deleted, ["offline-assets-u1"]);
+  assert.deepEqual(dropped, ["offline-course-u1"]);
+});
+
+test("signing out with answers waiting or refused keeps everything", async () => {
+  for (const settle of [null, { change_id: "a", status: "refused", reason: "no" }]) {
+    const store = createStore(memoryBackend());
+    await store.saveChange(change("a"));
+    if (settle) await store.markSettled([settle]);
+    const caches = fakeCaches();
+    const dropped = [];
+    const freed = await freePhoneSpace({ store, userId: "u1", caches, deleteDatabase: async (name) => dropped.push(name) });
+    assert.equal(freed, false);
+    assert.deepEqual(caches.deleted, []);
+    assert.deepEqual(dropped, []);
+    assert.equal((await store.pendingChanges()).length + (await store.refused()).length, 1);
+  }
+});
+
+test("a failure freeing space never stops the sign-out", async () => {
+  const store = createStore(memoryBackend());
+  const caches = { delete: async () => { throw new Error("cache gone"); } };
+  const freed = await freePhoneSpace({ store, userId: "u1", caches, deleteDatabase: async () => { throw new Error("blocked"); }, log: () => {} });
+  assert.equal(freed, false);
 });
