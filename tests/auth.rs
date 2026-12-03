@@ -1405,3 +1405,65 @@ async fn device_name_validated() {
     let list = s.devices(&cookie).await;
     assert_eq!(list[0]["name"], sixty.as_str());
 }
+
+/// Backlog T6/T7: an app device's last use, written at most once an hour,
+/// and the asking session's own device marked `this_device`, so a dead
+/// "iPhone" can be told from the one in hand.
+#[tokio::test]
+async fn app_devices_show_last_use_and_this_device() {
+    let s = Server::new();
+    let pw = generated();
+    s.user("sam", &pw);
+    let old = s.sign_in_app("sam", &pw, "iPhone").await;
+    s.clock.advance(Duration::from_secs(60));
+    let new = s.sign_in_app("sam", &pw, "iPhone").await;
+    let by_cookie = |list: &[Value]| -> Vec<(String, bool, i64, i64)> {
+        list.iter()
+            .map(|d| {
+                (
+                    d["id"].as_str().unwrap().to_string(),
+                    d["this_device"].as_bool().unwrap_or(false),
+                    d["created_at"].as_i64().unwrap(),
+                    d["last_seen"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let new_id = s.session_row(&new).unwrap().1.unwrap();
+    let old_id = s.session_row(&old).unwrap().1.unwrap();
+
+    // Asked from the new phone: only it is "this device"; neither used yet.
+    let list = by_cookie(&s.devices(&new).await);
+    assert_eq!(list.len(), 2);
+    for (id, this, created, seen) in &list {
+        assert_eq!(*this, *id == new_id, "{list:?}");
+        assert_eq!(seen, created, "not used since signing in: {list:?}");
+    }
+    // From the old one, the marker moves.
+    let list = by_cookie(&s.devices(&old).await);
+    assert!(list.iter().all(|(id, this, ..)| *this == (*id == old_id)), "{list:?}");
+
+    // Used within the hour: not written.
+    s.clock.advance(Duration::from_secs(30 * 60));
+    assert_eq!(s.status("/api/progress", &new).await, StatusCode::OK);
+    let seen = |list: Vec<(String, bool, i64, i64)>, id: &str| {
+        list.into_iter().find(|d| d.0 == id).unwrap().3
+    };
+    let created = 1_800_000_060;
+    assert_eq!(seen(by_cookie(&s.devices(&old).await), &new_id), created);
+    // Over an hour after signing in: written, once.
+    s.clock.advance(Duration::from_secs(31 * 60));
+    assert_eq!(s.status("/api/progress", &new).await, StatusCode::OK);
+    let used = created + 61 * 60;
+    assert_eq!(seen(by_cookie(&s.devices(&old).await), &new_id), used);
+    s.clock.advance(Duration::from_secs(10 * 60));
+    assert_eq!(s.status("/api/progress", &new).await, StatusCode::OK);
+    assert_eq!(seen(by_cookie(&s.devices(&old).await), &new_id), used);
+    // A browser session has no device: nothing is marked.
+    let browser = s.sign_in("sam", &pw).await;
+    assert!(s
+        .devices(&browser)
+        .await
+        .iter()
+        .all(|d| d["this_device"] != json!(true)));
+}

@@ -10,6 +10,7 @@ import { avatarPicker, chosenAvatar } from "../avatars.js";
 import { themePicker } from "../theme_choice.js";
 import { COMPUTER_NAME } from "../offline/install.js";
 import { waitingText, assetCacheName } from "../offline/sync.js";
+import { dbName } from "../offline/idb.js";
 import { syncButton } from "./phone.js";
 
 /** Shown where a pairing address would be, when the server has no https:// one. */
@@ -227,16 +228,27 @@ export function localTime(unixSeconds) {
 
 /** The line under a device's name, starting with its kind. A desktop
  * pairing (the local app): when it was paired and when it last synced. A
- * phone app sign-in (kind "app") never syncs, so only when it signed in.
+ * phone app sign-in (kind "app") never syncs: when it signed in, and when
+ * it was last used once the server has noted a use (to the hour).
  * `time` formats Unix seconds. */
 export function deviceSummary(d, time = localTime) {
-  if (d.kind === "app") return `${installedOnComputer(d) ? "Installed app" : "Phone app"}, signed in ${time(d.created_at)}`;
+  if (d.kind === "app") {
+    const used = d.last_seen > d.created_at ? ` · last used ${time(d.last_seen)}` : "";
+    return `${installedOnComputer(d) ? "Installed app" : "Phone app"}, signed in ${time(d.created_at)}${used}`;
+  }
   const synced = d.last_seen > d.created_at ? `last synced ${time(d.last_seen)}` : "not synced yet";
   return `Local app, paired ${time(d.created_at)} · ${synced}`;
 }
 
 /** An app sign-in from a desktop (offline/install.js names it "Computer"). */
 const installedOnComputer = (d) => d.kind === "app" && d.name === COMPUTER_NAME;
+
+/** The marker for the device the list is read from (`this_device`, the
+ * server's word for the asking app sign-in), or null. */
+export function thisDeviceLabel(d) {
+  if (!d || d.this_device !== true) return null;
+  return installedOnComputer(d) ? "This computer" : "This phone";
+}
 
 /** The device's icon: a phone for a phone app sign-in, else a laptop. */
 export function deviceKindIcon(d) {
@@ -290,7 +302,12 @@ export function deviceList({ load, revoke, ask, removed, none = "No devices yet.
           "li",
           { class: "device" },
           h("span", { class: "device-icon", "aria-hidden": "true" }, icon(deviceKindIcon(d), 18)),
-          h("span", { class: "device-text" }, h("span", { class: "device-name" }, d.name), h("span", { class: "meta" }, deviceSummary(d))),
+          h(
+            "span",
+            { class: "device-text" },
+            h("span", { class: "device-name" }, d.name, thisDeviceLabel(d) ? h("span", { class: "this-device" }, thisDeviceLabel(d)) : null),
+            h("span", { class: "meta" }, deviceSummary(d)),
+          ),
           remove,
         );
       }),
@@ -477,6 +494,28 @@ export async function removeFromPhone(store, id, { userId = null, caches = globa
   const used = new Set((await store.courses()).flatMap((b) => b.assets || []));
   const cache = await caches.open(assetCacheName(userId));
   for (const path of bundle.assets || []) if (!used.has(path)) await cache.delete(path);
+}
+
+/**
+ * After signing out of the installed app (backlog M7): when the person has
+ * no answers waiting or refused on this phone, deletes their storage (the
+ * stored courses, notices and Remove-from-phone marks) and their images
+ * cache, so nothing of theirs takes space or is left for the next person.
+ * With anything waiting, everything stays for when they sign in again.
+ * `deleteDatabase(name)` deletes one IndexedDB database. Resolves whether
+ * it freed the space; a failure is logged, never thrown, so sign-out goes
+ * on regardless.
+ */
+export async function freePhoneSpace({ store, userId, deleteDatabase, caches = globalThis.caches, log = console.error }) {
+  try {
+    if ((await store.pendingChanges()).length || (await store.refused()).length) return false;
+    if (caches) await caches.delete(assetCacheName(userId));
+    await deleteDatabase(dbName(userId));
+    return true;
+  } catch (e) {
+    log("The phone's storage wasn't freed after signing out:", e);
+    return false;
+  }
 }
 
 /**
