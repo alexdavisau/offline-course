@@ -1,0 +1,12 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "picked cups, which is let mut"
+answer = "4"
+
+[[fail]]
+why = "picked the let line the compiler's help points at"
+answer = "3"
+
+[[fail]]
+why = "two lines named"
+answer = "line 5 and line 4"

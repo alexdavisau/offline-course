@@ -727,13 +727,15 @@ pub fn expect_lines(ran: &Ran, expected: &[&str], what: &str) -> bool {
             None => {
                 if got.is_empty() {
                     fail(&format!(
-                        "your program printed nothing{what}: it should print {} lines",
-                        expected.len()
+                        "your program printed nothing{what}: it should print {} line{}",
+                        expected.len(),
+                        if expected.len() == 1 { "" } else { "s" }
                     ));
                 } else {
                     fail(&format!(
-                        "your program printed {} lines{what}, but it should print {}: line {} should be `{}`",
+                        "your program printed {} line{}{what}, but it should print {}: line {} should be `{}`",
                         got.len(),
+                        if got.len() == 1 { "" } else { "s" },
                         expected.len(),
                         i + 1,
                         want

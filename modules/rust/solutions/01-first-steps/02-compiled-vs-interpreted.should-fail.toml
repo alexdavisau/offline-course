@@ -1,0 +1,8 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "counted the lines before the typo, as an interpreter would"
+answer = "4"
+
+[[fail]]
+why = "counted every line"
+answer = "5"

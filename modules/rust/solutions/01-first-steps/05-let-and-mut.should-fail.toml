@@ -1,0 +1,43 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "no mut: score can't change"
+message = "line 5"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let points = 7;
+    let score = 10;
+    // Add points to score, twice, then print the score.
+    score = score + points;
+    score = score + points;
+    println!("score: {score}");
+}
+"""
+
+[[fail]]
+why = "the number typed in"
+message = "don't type the number in"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let points = 7;
+    let mut score = 10;
+    // Add points to score, twice, then print the score.
+    score = 24;
+    println!("score: {score}");
+}
+"""
+
+[[fail]]
+why = "points added once"
+message = "score: 24"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let points = 7;
+    let mut score = 10;
+    // Add points to score, twice, then print the score.
+    score = score + points;
+    println!("score: {score}");
+}
+"""

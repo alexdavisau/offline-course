@@ -1,0 +1,42 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "changed width with mut instead of shadowing"
+message = "without mut"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let mut width = 6;
+    println!("before: {width}");
+    // Make a new width here: three times the old one, then 4 more.
+    width = width * 3 + 4;
+    println!("after: {width}");
+}
+"""
+
+[[fail]]
+why = "assigned without let or mut"
+message = "doesn't compile"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let width = 6;
+    println!("before: {width}");
+    // Make a new width here: three times the old one, then 4 more.
+    width = width * 3 + 4;
+    println!("after: {width}");
+}
+"""
+
+[[fail]]
+why = "the new width typed in"
+message = "don't type the number in"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let width = 6;
+    println!("before: {width}");
+    // Make a new width here: three times the old one, then 4 more.
+    let width = 22;
+    println!("after: {width}");
+}
+"""

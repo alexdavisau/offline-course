@@ -1,0 +1,8 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "picked the line marked with a dash"
+answer = "2"
+
+[[fail]]
+why = "read the column as the line"
+answer = "13"
