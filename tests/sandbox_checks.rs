@@ -1018,7 +1018,7 @@ fn validate_sandbox_cli_names_skipped_lessons() {
             "note: vim: move-the-section skipped in the sandbox: this lesson uses a terminal on your computer",
             "note: vim: tidy-the-settings skipped in the sandbox: this lesson uses a terminal on your computer",
             "ok: vim — 61 lessons",
-            "ok: python — 114 lessons",
+            "ok: python — 114 lessons, 5 should-fail answers",
         ]
     );
 }

@@ -1877,6 +1877,14 @@ async fn case_fixtures_untouched() {
         "modules/vim/07-formatting-and-ex-power/",
         "modules/vim/solutions/07-formatting-and-ex-power/",
     ];
+    // Phase 20: the worked example of should-fail lists, new files beside
+    // Python chapter 2's solution folders (no lesson changes). The version
+    // bump is in module.toml, already listed.
+    const P20_SHOULD_FAIL: [&str; 3] = [
+        "modules/python/solutions/02-calculations/01-what-is-arithmetic.should-fail.toml",
+        "modules/python/solutions/02-calculations/02-arithmetic.should-fail.toml",
+        "modules/python/solutions/02-calculations/04-division.should-fail.toml",
+    ];
     if repo(".git").exists() {
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1920,10 +1928,11 @@ async fn case_fixtures_untouched() {
             .filter(|l| !P16_SHELL_NEW.iter().any(|p| l.starts_with(p)))
             .filter(|l| !WAVE5_PYTHON_NEW.iter().any(|p| l.starts_with(p)))
             .filter(|l| !CW6_NEW.iter().any(|p| l.starts_with(p)))
+            .filter(|l| !P20_SHOULD_FAIL.contains(l))
             .collect();
         assert!(
             changed.is_empty(),
-            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1, Phase 16 shell, Go public prep 2, Content Wave 5 and Content Wave 6: {changed:?}"
+            "modules/ changed since 23b040c beyond R4, Phase 10 Tasks 6 and 9, CI fix 2, 0.10.1, Phase 16 shell, Go public prep 2, Content Wave 5, Content Wave 6 and Phase 20: {changed:?}"
         );
     }
 }
