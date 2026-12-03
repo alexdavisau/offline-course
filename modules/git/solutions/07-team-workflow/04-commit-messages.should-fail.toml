@@ -1,0 +1,19 @@
+[[fail]]
+why = "subject only, no body"
+steps = "git commit -q -m \"Cut the salt in the tomato soup\"\n"
+message = "Add a body"
+
+[[fail]]
+why = "subject in the past tense"
+steps = "git commit -q -m \"Reduced the salt\" -m \"The stock is salty.\"\n"
+message = "as a command"
+
+[[fail]]
+why = "subject ends with a full stop"
+steps = "git commit -q -m \"Cut the salt.\" -m \"The stock is salty.\"\n"
+message = "full stop"
+
+[[fail]]
+why = "the whole story in a long subject"
+steps = "git commit -q -m \"Cut the salt in the tomato soup from two teaspoons to one because the stock is salty\" -m \"Too salty.\"\n"
+message = "characters long"

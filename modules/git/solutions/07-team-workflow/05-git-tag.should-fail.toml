@@ -1,0 +1,14 @@
+[[fail]]
+why = "tagged the newest commit"
+steps = "git tag -a v1.0 -m Menu\n"
+message = "not \"Add curry\""
+
+[[fail]]
+why = "made a lightweight tag"
+steps = "git tag v1.0 HEAD~2\n"
+message = "lightweight"
+
+[[fail]]
+why = "capital V in the name"
+steps = "git tag -a V1.0 -m Menu HEAD~2\n"
+message = "none called v1.0"

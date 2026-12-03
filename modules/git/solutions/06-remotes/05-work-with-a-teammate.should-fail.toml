@@ -1,0 +1,19 @@
+[[fail]]
+why = "forced the push and threw Priya's work away"
+steps = "cd recipes && git push -q --force origin main\n"
+message = "a push overwrote it"
+
+[[fail]]
+why = "merged but never pushed"
+steps = "cd recipes && git fetch -q && git merge -q -m Merge origin/main\n"
+message = "doesn't have your commits yet"
+
+[[fail]]
+why = "reset to origin/main and lost the pancake change"
+steps = "cd recipes && git fetch -q && git reset -q --hard origin/main && git push -q\n"
+message = "isn't in main any more"
+
+[[fail]]
+why = "only tried a push, which was refused"
+steps = "cd recipes && { git push -q 2>/dev/null || true; }\n"
+message = "curry commit isn't in your main"

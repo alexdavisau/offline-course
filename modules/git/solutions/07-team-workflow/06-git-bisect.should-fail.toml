@@ -1,0 +1,14 @@
+[[fail]]
+why = "ended the bisect before Check"
+steps = "git bisect start && git bisect bad && git bisect good v1.0 && git bisect run sh test.sh >/dev/null && git bisect reset >/dev/null\n"
+message = "No bisect is open"
+
+[[fail]]
+why = "stopped after the first mark"
+steps = "git bisect start && git bisect bad && git bisect good v1.0 >/dev/null\n"
+message = "hasn't finished yet"
+
+[[fail]]
+why = "marked the first checked-out commit without testing it"
+steps = "git bisect start && git bisect bad && git bisect good v1.0 >/dev/null && git bisect good >/dev/null\n"
+message = "marked good actually fails"

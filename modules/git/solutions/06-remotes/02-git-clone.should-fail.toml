@@ -1,0 +1,14 @@
+[[fail]]
+why = "left out the folder name"
+steps = "git clone shared.git\n"
+message = "folder called shared"
+
+[[fail]]
+why = "copied the bare repository with cp"
+steps = "cp -R shared.git recipes\n"
+message = "copy of the bare repository"
+
+[[fail]]
+why = "made a new empty repository instead"
+steps = "git init -q recipes\n"
+message = "no remote called origin"

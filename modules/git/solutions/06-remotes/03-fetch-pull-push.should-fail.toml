@@ -1,0 +1,14 @@
+[[fail]]
+why = "committed but never pushed"
+steps = "cd recipes && git pull -q && git add shopping.txt && git commit -q -m List\n"
+message = "send it with git push"
+
+[[fail]]
+why = "pushed without pulling, and the push was refused"
+steps = "cd recipes && git add shopping.txt && git commit -q -m List && { git push -q 2>/dev/null || true; }\n"
+message = "curry commit isn't in your main"
+
+[[fail]]
+why = "pulled but committed nothing"
+steps = "cd recipes && git pull -q\n"
+message = "shopping.txt isn't committed"
