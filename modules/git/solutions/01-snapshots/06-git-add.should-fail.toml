@@ -1,0 +1,19 @@
+[[fail]]
+why = "staged everything with git add ."
+steps = "git add .\n"
+message = "tomato-soup.md is staged too"
+
+[[fail]]
+why = "staged the wrong recipe"
+steps = "git add tomato-soup.md\n"
+message = "pancakes.md isn't staged"
+
+[[fail]]
+why = "went on to commit"
+steps = "git add pancakes.md\ngit commit -q -m \"Add pancakes\"\n"
+message = "new commit"
+
+[[fail]]
+why = "only looked with git status"
+steps = "git status\n"
+message = "Nothing is staged"

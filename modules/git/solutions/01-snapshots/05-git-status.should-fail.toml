@@ -1,0 +1,15 @@
+[[fail]]
+why = "thought a changed file is staged by itself"
+answer = "Changes to be committed"
+
+[[fail]]
+why = "thought an edited file is untracked"
+answer = "Untracked files"
+
+[[fail]]
+why = "gave the word on the file's line, not the heading"
+answer = "modified"
+
+[[fail]]
+why = "said staged"
+answer = "staged"

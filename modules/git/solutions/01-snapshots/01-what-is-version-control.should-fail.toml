@@ -1,0 +1,7 @@
+[[fail]]
+why = "counted every edit"
+answer = "6"
+
+[[fail]]
+why = "counted the uncommitted deletion"
+answer = "5"

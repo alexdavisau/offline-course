@@ -1,0 +1,14 @@
+[[fail]]
+why = "staged but never committed"
+steps = "git add pancakes.md\n"
+message = "staged, but there's no new commit"
+
+[[fail]]
+why = "committed without staging first"
+steps = "git commit -q -m \"Add pancakes\" || true\n"
+message = "isn't staged"
+
+[[fail]]
+why = "committed an empty snapshot"
+steps = "git commit -q --allow-empty -m \"Add pancakes\"\n"
+message = "doesn't hold pancakes.md"

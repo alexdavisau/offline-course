@@ -1,0 +1,79 @@
+[[fail]]
+why = "the whole recipe in one commit"
+steps = """
+printf '# Chickpea curry\\n\\n## Ingredients\\n- 1 onion\\n\\n## Method\\n1. Fry the onion.\\n' > curry.md
+git add curry.md
+git commit -q -m "Add a chickpea curry"
+"""
+message = "make at least three"
+
+[[fail]]
+why = "placeholder messages"
+steps = """
+echo '# Chickpea curry' >> curry.md
+echo '## Ingredients' >> curry.md
+echo '- 1 onion' >> curry.md
+git add curry.md
+git commit -q -m "update"
+echo '## Method' >> curry.md
+git add curry.md
+git commit -q -m "update curry"
+echo '1. Fry the onion.' >> curry.md
+git add curry.md
+git commit -q -m "Commit 3"
+"""
+message = "doesn't say what changed"
+
+[[fail]]
+why = "one commit only changes another file"
+steps = """
+echo '# Chickpea curry' >> curry.md
+echo '## Ingredients' >> curry.md
+echo '- 1 onion' >> curry.md
+git add curry.md
+git commit -q -m "Add curry ingredients"
+echo "# Sam's recipe book" > README.md
+git add README.md
+git commit -q -m "Add a README"
+echo '## Method' >> curry.md
+echo '1. Fry the onion.' >> curry.md
+git add curry.md
+git commit -q -m "Write the curry method"
+"""
+message = "the 2nd commit doesn't change curry.md"
+
+[[fail]]
+why = "last stage written but never committed"
+steps = """
+echo '# Chickpea curry' >> curry.md
+git add curry.md
+git commit -q -m "Add the curry title"
+echo '## Ingredients' >> curry.md
+echo '- 1 onion' >> curry.md
+git add curry.md
+git commit -q -m "List the curry ingredients"
+echo '## Method' >> curry.md
+git add curry.md
+git commit -q -m "Start the curry method"
+echo '1. Fry the onion.' >> curry.md
+"""
+message = "no numbered steps"
+
+[[fail]]
+why = "staged the last stage but didn't commit it"
+steps = """
+echo '# Chickpea curry' >> curry.md
+echo '## Ingredients' >> curry.md
+echo '- 1 onion' >> curry.md
+git add curry.md
+git commit -q -m "Add the curry ingredients"
+echo '## Method' >> curry.md
+git add curry.md
+git commit -q -m "Add a method heading"
+echo '1. Fry the onion.' >> curry.md
+git add curry.md
+git commit -q -m "Add the first step"
+echo '2. Add the paste.' >> curry.md
+git add curry.md
+"""
+message = "aren't committed yet"
