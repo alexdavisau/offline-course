@@ -1,0 +1,14 @@
+[[fail]]
+why = "merged main into soup-ideas"
+steps = "git switch -q soup-ideas\ngit merge -q --no-edit main\n"
+message = "soup-ideas has moved"
+
+[[fail]]
+why = "squash merge, one parent"
+steps = "git merge -q --squash soup-ideas\ngit commit -q -m 'Squash the soup ideas'\n"
+message = "two parents"
+
+[[fail]]
+why = "merge left unfinished"
+steps = "git merge -q --no-commit soup-ideas\n"
+message = "isn't finished"

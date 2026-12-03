@@ -1,0 +1,92 @@
+[[fail]]
+why = "all on main, branch made at the end"
+steps = """
+mkdir desserts
+printf '# Lemon slice\\n' > desserts/lemon-slice.md
+printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
+git add desserts README.md
+git commit -q -m 'Add lemon slice'
+printf 'lemons\\n' >> shopping.txt
+git commit -q -am 'Add lemons'
+git branch dessert
+"""
+message = "merge commit that joins dessert"
+
+[[fail]]
+why = "never merged"
+steps = """
+git switch -q -c dessert
+mkdir desserts
+printf '# Lemon slice\\n' > desserts/lemon-slice.md
+printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
+git add desserts README.md
+git commit -q -m 'Add lemon slice'
+git switch -q main
+printf 'lemons\\n' >> shopping.txt
+git commit -q -am 'Add lemons'
+"""
+message = "isn't merged into main"
+
+[[fail]]
+why = "lemons committed on dessert"
+steps = """
+git switch -q -c dessert
+mkdir desserts
+printf '# Lemon slice\\n' > desserts/lemon-slice.md
+printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
+printf 'lemons\\n' >> shopping.txt
+git add desserts README.md shopping.txt
+git commit -q -m 'Add lemon slice'
+git switch -q main
+git merge -q dessert
+"""
+message = "on main itself"
+
+[[fail]]
+why = "README replaced, not added to"
+steps = """
+git switch -q -c dessert
+mkdir desserts
+printf '# Lemon slice\\n' > desserts/lemon-slice.md
+printf '## Desserts\\n' > README.md
+git add desserts README.md
+git commit -q -m 'Add lemon slice'
+git switch -q main
+printf 'lemons\\n' >> shopping.txt
+git commit -q -am 'Add lemons'
+git merge -q --no-edit dessert
+"""
+message = "still start with the book's title"
+
+[[fail]]
+why = "dessert deleted after the merge"
+steps = """
+git switch -q -c dessert
+mkdir desserts
+printf '# Lemon slice\\n' > desserts/lemon-slice.md
+printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
+git add desserts README.md
+git commit -q -m 'Add lemon slice'
+git switch -q main
+printf 'lemons\\n' >> shopping.txt
+git commit -q -am 'Add lemons'
+git merge -q --no-edit dessert
+git branch -d dessert
+"""
+message = "dessert was deleted"
+
+[[fail]]
+why = "lemons committed before branching"
+steps = """
+printf 'lemons\\n' >> shopping.txt
+git commit -q -am 'Add lemons'
+git switch -q -c dessert
+mkdir desserts
+printf '# Lemon slice\\n' > desserts/lemon-slice.md
+printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
+git add desserts README.md
+git commit -q -m 'Add lemon slice'
+git switch -q main
+git merge -q dessert
+"""
+message = "after starting dessert"

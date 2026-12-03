@@ -34,8 +34,13 @@ seed_repo() {
 }
 
 # seed_config [DIR] [NAME] [EMAIL]: the repository's own settings: who
-# commits, no signing, no line-ending changes, and the default branch for
-# any clone made inside it.
+# commits, no signing and no line-ending changes. (A bare repository made
+# with `git init --bare` still starts on `master`: point its HEAD at main
+# with `git -C shared.git symbolic-ref HEAD refs/heads/main`.)
+#
+# Sourcing this file turns on `set -eu` for the rest of the setup script:
+# any failing command stops the setup, which then reports that command's
+# error.
 seed_config() {
   dir=${1:-.}
   git -C "$dir" config user.name "${2:-$SEED_NAME}"

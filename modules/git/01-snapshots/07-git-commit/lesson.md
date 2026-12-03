@@ -21,7 +21,7 @@ The **message** (after `-m`, in quotes) says what the commit does, for whoever r
 
 Git also records the **author**, a name and email address, and the date. This course's repositories already have their author set: Sam Learner.
 
-Always give `-m`. Without it, Git opens a text editor for the message: vi, or nano on Ubuntu and WSL. To leave with no commit made: in vi, press Esc, type `:q!` and press Enter; in nano, press Ctrl+X.
+Always give `-m`. Without it, Git opens a text editor for the message: vi, or nano on Ubuntu and WSL, or the editor you've set for Git. To leave with no commit made: in vi, press Esc, type `:q!` and press Enter; in nano, press **Ctrl+X**.
 
 ## Example
 

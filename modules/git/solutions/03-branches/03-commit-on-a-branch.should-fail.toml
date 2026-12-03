@@ -1,0 +1,14 @@
+[[fail]]
+why = "committed on main"
+steps = "echo '- 1 handful of basil' >> tomato-soup.md\ngit commit -q -am 'Add basil'\n"
+message = "new commit on main"
+
+[[fail]]
+why = "switched back without committing"
+steps = "git switch -q soup-ideas\necho '- 1 handful of basil' >> tomato-soup.md\ngit switch -q main\n"
+message = "no new commit"
+
+[[fail]]
+why = "never switched back"
+steps = "git switch -q soup-ideas\necho '- 1 handful of basil' >> tomato-soup.md\ngit commit -q -am 'Add basil'\n"
+message = "Switch back to main"

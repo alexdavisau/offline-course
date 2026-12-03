@@ -1,0 +1,19 @@
+[[fail]]
+why = "made the branch but stayed on main"
+steps = "git branch soup-ideas\n"
+message = "not on soup-ideas"
+
+[[fail]]
+why = "underscore in the name"
+steps = "git switch -c soup_ideas\n"
+message = "spelling"
+
+[[fail]]
+why = "switched to it, then back to main"
+steps = "git switch -q -c soup-ideas\ngit switch -q main\n"
+message = "not on soup-ideas"
+
+[[fail]]
+why = "committed on main first"
+steps = "git commit -q --allow-empty -m 'Notes'\ngit switch -q -c soup-ideas\n"
+message = "main has moved"

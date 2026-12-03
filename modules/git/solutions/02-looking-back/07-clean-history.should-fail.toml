@@ -1,0 +1,24 @@
+[[fail]]
+why = "committed everything as it was"
+steps = "git add -A\ngit commit -q -m 'Everything'\n"
+message = "no junk in the history"
+
+[[fail]]
+why = "ignored photos but left them staged"
+steps = "git restore tomato-soup.md\nprintf 'notes.tmp\\n.DS_Store\\nphotos/\\n' > .gitignore\ngit add .\ngit commit -q -m 'Tidy up'\n"
+message = "photos/ is still staged"
+
+[[fail]]
+why = "committed the soup typo"
+steps = "git restore --staged photos\nprintf 'notes.tmp\\n.DS_Store\\nphotos/\\n' > .gitignore\ngit add .\ngit commit -q -m 'Tidy up'\n"
+message = "soup typo was committed"
+
+[[fail]]
+why = "deleted the junk instead of ignoring it"
+steps = "git restore --staged photos\ngit restore tomato-soup.md\nrm -rf notes.tmp .DS_Store photos\nprintf 'scratch/\\n' > .gitignore\ngit add .\ngit commit -q -m 'Tidy up'\n"
+message = "was deleted"
+
+[[fail]]
+why = "gitignore written but never committed"
+steps = "git restore --staged photos\ngit restore tomato-soup.md\nprintf 'notes.tmp\\n.DS_Store\\nphotos/\\n' > .gitignore\ngit add curry.md pancakes.md\ngit commit -q -m 'Curry and pancakes'\n"
+message = "isn't committed yet"
