@@ -1,0 +1,10 @@
+[package]
+name = "checkkit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace, even inside another project's folder.
+[workspace]
+
+[dependencies]
