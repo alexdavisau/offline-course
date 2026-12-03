@@ -10,3 +10,7 @@ answer = "12"
 [[fail]]
 why = "two answers"
 answer = "16 or 22"
+
+[[fail]]
+why = "a second number after a comma"
+answer = "16, 22"

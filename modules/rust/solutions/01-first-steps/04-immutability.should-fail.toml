@@ -14,3 +14,11 @@ answer = "line 6 and line 4"
 [[fail]]
 why = "picked the line after cups changes"
 answer = "5"
+
+[[fail]]
+why = "a second line after a comma"
+answer = "6, 4"
+
+[[fail]]
+why = "changed the answer after a dash"
+answer = "line 6 - no, line 3"

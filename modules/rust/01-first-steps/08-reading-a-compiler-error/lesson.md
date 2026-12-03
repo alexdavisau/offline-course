@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(5|five)(\s*[:,;(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(5|five)(:\d+)?(\s*[:,;(—-]?\s*(because|since|as|so|where|the|it|that|which|speed|column)\b.*)?'''
 match = "regex"
 hint = "the arrow line names the file, then the line, then the column."
 +++
@@ -75,4 +75,4 @@ Type the line number (a whole number) in the answer box, then press **Check**. P
 
 ## Check
 
-The answer must be line 5 (`5`, `line 5`, `five`, or `5:13` as the arrow writes it, with a reason after it allowed). Line 2, marked with `-`, explains why an integer was expected but isn't where the error is. The message is from a real run with cargo 1.90.
+The answer must be line 5 (`5`, `line 5`, `five`, or `5:13` as the arrow writes it, with a reason after it allowed when it starts with a word such as `because`, `where` or `the`, so a second line such as `5, 2` fails). Line 2, marked with `-`, explains why an integer was expected but isn't where the error is. The message is from a real run with cargo 1.90.

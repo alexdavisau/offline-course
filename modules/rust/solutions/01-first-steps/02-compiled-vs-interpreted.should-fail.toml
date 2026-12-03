@@ -6,3 +6,11 @@ answer = "4"
 [[fail]]
 why = "counted every line"
 answer = "5"
+
+[[fail]]
+why = "a second number after a comma"
+answer = "no, 4"
+
+[[fail]]
+why = "a hedge with a second number"
+answer = "0, maybe 4"

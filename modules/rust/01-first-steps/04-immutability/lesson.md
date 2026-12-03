@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(6|six)(\s*[:,;(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(6|six)(:\d+)?(\s*[:,;(—-]?\s*(because|since|as|so|where|the|it|that|which|spoons)\b.*)?'''
 match = "regex"
 hint = "look for a variable that's given a new value without being marked as one that can change."
 +++
@@ -66,4 +66,4 @@ Type the line number (a whole number) in the answer box, then press **Check**. P
 
 ## Check
 
-The answer must be line 6 (`6`, `line 6`, `six`, or `6:5` as the compiler writes it, with a reason after it allowed). `cups` on line 4 changes, but it was made with `let mut`; `spoons` wasn't. Measured with cargo 1.90: `error[E0384]: cannot assign twice to immutable variable spoons`, `--> src/main.rs:6:5`.
+The answer must be line 6 (`6`, `line 6`, `six`, or `6:5` as the compiler writes it, with a reason after it allowed when it starts with a word such as `because`, `where` or `spoons`, so a second line such as `6, 4` fails). `cups` on line 4 changes, but it was made with `let mut`; `spoons` wasn't. Measured with cargo 1.90: `error[E0384]: cannot assign twice to immutable variable spoons`, `--> src/main.rs:6:5`.

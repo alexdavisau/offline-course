@@ -6,3 +6,7 @@ answer = "2"
 [[fail]]
 why = "read the column as the line"
 answer = "13"
+
+[[fail]]
+why = "a second line after a comma"
+answer = "5, 2"
