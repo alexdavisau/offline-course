@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-03
+
 ### Added
 
 - Content Wave 7: Lua 0.1.0, a new course, **Lua**, in four chapters of 32 lessons, each ending in a project. Values and decisions (`local`, `nil`, `..` and `tostring`, numbers, `if`, what counts as true; the option describer); Tables and loops (lists and maps, `#`, `ipairs`, `pairs`, `table.sort`, numeric `for`; the settings table); Functions and modules (functions, multiple returns, closures, `require`, `pcall`; the settings module with defaults and overrides); and Neovim's Lua API (`vim.o` and `vim.opt`, `vim.keymap.set`, buffers through `vim.api`, `vim.fn`, `vim.inspect`, headless tests with `assert`; applying the settings module in a headless Neovim). The finished `settings.lua` sets the same six options as the Neovim config course's first config, and passes that project's check when loaded from an `init.lua`. Editor lessons run as `nvim --clean -l main.lua`; checks are Lua scripts sharing `modules/lua/_lib/luacheck.lua`. The course needs Neovim 0.10 or later and the local app.
@@ -18,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The local app opens its page at once and says "Loading courses…" while it loads them in the background; requests that read the courses wait for the load. `/healthz` gains `"courses": "loading"` or `"ready"` and stays 200 while loading. A paired profile starts syncing only after the courses have loaded. `trainer serve` is unchanged.
 - The installers show the name Trainersaurus: the Windows product name, Start menu shortcut and downgrade message, the macOS bundle and display names, the disk image's volume name, the start-failure alert and the deb/rpm descriptions. The bundle id, Windows upgrade code and registry key, package names, folders, binaries and `~/.offline-course` keep the old name, so 0.18.0 installs upgrade in place.
 - Code comments in the account code, the shell course's check library and the Dockerfile explain the code rather than citing internal plans.
+- CI: the Linux gates job may run for 90 minutes (it was 60). The suite takes about 54 minutes and grew past 60 with the Lua course, so runs were being cancelled while still passing.
 
 ## [0.18.0] - 2026-12-01
 
