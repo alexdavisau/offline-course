@@ -1,0 +1,12 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "thought the i32 moved too"
+answer = "6"
+
+[[fail]]
+why = "picked the line where the value moved"
+answer = "5"
+
+[[fail]]
+why = "thought copying the i32 was the error"
+answer = "line 3"

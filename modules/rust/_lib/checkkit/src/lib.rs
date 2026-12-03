@@ -639,11 +639,7 @@ impl Lesson {
         if self.build(&plain.0, source, &["build", "-q"]).is_none() {
             return false;
         }
-        let full = format!(
-            "{}\n#[cfg(test)]\n#[allow(unused_imports, dead_code)]\nmod trainer_check {{\n    use super::*;\n    use checkkit::*;\n{}\n}}\n",
-            source.trim_end(),
-            tests
-        );
+        let full = with_tests(source, tests);
         let (dir, _) = match self.crate_for(&full) {
             Ok(d) => d,
             Err(e) => {
@@ -708,6 +704,18 @@ impl Lesson {
         }
         true
     }
+}
+
+/// `source` with `tests` added after it in a hidden module `trainer_check`.
+/// Every line of `source` is kept, blank lines at its end too, so the hidden
+/// code starts after the learner's last line and a compiler error in it is
+/// never reported as an error on one of the learner's lines.
+pub fn with_tests(source: &str, tests: &str) -> String {
+    format!(
+        "{}\n#[cfg(test)]\n#[allow(unused_imports, dead_code)]\nmod trainer_check {{\n    use super::*;\n    use checkkit::*;\n{}\n}}\n",
+        source.strip_suffix('\n').unwrap_or(source),
+        tests
+    )
 }
 
 // ---------------------------------------------------------------- comparing
@@ -850,6 +858,16 @@ mod tests {
         );
         let old = "thread 'main' panicked at 'boom', src/main.rs:7:5\n";
         assert_eq!(panic_message(old), Some(("boom".to_string(), 7)));
+    }
+
+    #[test]
+    fn hidden_tests_start_after_the_last_line() {
+        for src in ["fn main() {}\n\n\n", "fn main() {}\n\n\n\r\n", "fn main() {}"] {
+            let full = with_tests(src, "    // tests");
+            let at = full.lines().position(|l| l == "#[cfg(test)]").unwrap();
+            assert_eq!(at, src.lines().count(), "{src:?}");
+            assert!(full.starts_with(src.trim_end_matches('\n')));
+        }
     }
 
     #[test]

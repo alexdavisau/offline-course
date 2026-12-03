@@ -1,0 +1,13 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+# Picks are stored one string of letters per snippet (AUTHORING section 5.8).
+[[fail]]
+why = "thought a borrow lasts to the end of the block"
+answers = ["c", "b", "c", "c"]
+
+[[fail]]
+why = "thought push_str needs no borrow"
+answers = ["a", "b", "a", "a"]
+
+[[fail]]
+why = "mixed up the two errors"
+answers = ["a", "c", "b", "a"]
