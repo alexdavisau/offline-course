@@ -140,12 +140,27 @@ const OTHER: [&str; 4] = [
 /// line numbers stay) and a main calling report with other lines added at
 /// the end. None when there is no `fn main()`.
 fn other_main(src: &str) -> Option<String> {
+    // `fn main`, then `(` and `)`, with any spaces between (on one line).
     let code = code_only(src);
-    let at = code.find("fn main()")?;
+    let mut from = 0;
+    let (at, end) = loop {
+        let at = from + code[from..].find("fn main")?;
+        from = at + 7;
+        let rest = &code[from..];
+        let open = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        if !rest[open..].starts_with('(') {
+            continue;
+        }
+        let inner = &rest[open + 1..];
+        let close = inner.len() - inner.trim_start_matches([' ', '\t']).len();
+        if inner[close..].starts_with(')') {
+            break (at, from + open + 1 + close + 1);
+        }
+    };
     let mut out = String::with_capacity(src.len() + OTHER_MAIN.len() + 40);
     out.push_str(&src[..at]);
     out.push_str("#[allow(dead_code)] fn sample_main()");
-    out.push_str(&src[at + "fn main()".len()..]);
+    out.push_str(&src[end..]);
     if !out.ends_with('\n') {
         out.push('\n');
     }

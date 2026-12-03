@@ -124,7 +124,7 @@ The check also tries other lines. Press **Run** as you go, and **Check** wheneve
 
 ## Hint
 
-Take the line apart one `split_once` at a time: the time, before the first space; the level, before the next space; then the source and the message, either side of `: `. Each step can give `None`, so nest them with `if let` or `match`.
+Each `split_once` can give `None`, so nest them, each inside the one before, with `if let` or `match`.
 
 ## Check
 
@@ -134,6 +134,6 @@ Five goals. A compiler error fails them all with its message. A missing piece ge
 - **parse_line fills in every field of a good line:** `09:15:02 WARN nginx: upstream timed out`, `23:59:59 INFO backup: done` and `00:00:01 ERROR db: disk: full` (the message keeps its own `: `) give their time, level, source and message.
 - **parse_line gives None for a bad line:** the empty text, `09:15:02`, `09:15:02 WARN`, `09:15:02 NOTICE nginx: x`, `09:15:02 warn nginx: x`, `09:15:02 WARN nginx upstream timed out` and `09:15:02 WARN nginx:upstream` give `None`.
 - **summary shows an entry on one line:** entries built by their fields, one per level, give `[INFO] backup at 23:59:59: done`, `[WARN] disk at 08:00:00: 91% full` and `[ERROR] mail at 12:30:45: queue stuck`.
-- **the sample log printed exactly:** the six lines above, and then a copy whose `main` is swapped for one calling `report` with four other lines (an `ERROR` line, a line with no `: `, an unknown level, and a message holding `: `) must print their four lines, so a typed-in `main` fails. The swap needs `fn main()` kept.
+- **the sample log printed exactly:** the six lines above, and then a copy whose `main` is swapped for one calling `report` with four other lines (an `ERROR` line, a line with no `: `, an unknown level, and a message holding `: `) must print their four lines, so a typed-in `main` fails. The swap finds `fn main`, then `(` and `)` with any spaces between.
 
 It draws on: Structs, Methods, Enums, match, Option: a value or none, and if let. Measured with cargo 1.90: the Example's output and the solution's six lines.

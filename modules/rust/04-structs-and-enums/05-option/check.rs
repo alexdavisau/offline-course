@@ -44,7 +44,7 @@ const LEVEL_OF: &str = r#"
             fail("level_of(\"ERROR x\") should give Some(Level::Error)");
             return;
         }
-        for line in ["warn disk", "nothing", ""] {
+        for line in ["warn disk", "nothing", "", "ERROR"] {
             if !matches!(level_of(line), None) {
                 fail(&format!("level_of({line:?}) should give None"));
                 return;

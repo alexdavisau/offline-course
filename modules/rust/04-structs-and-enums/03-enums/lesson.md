@@ -72,7 +72,7 @@ Pickup
 Delivery(7)
 ```
 
-Above the output, **Run** also shows a warning, "field `0` is never read": showing a value with `{:?}` doesn't count as using the number inside it. A warning never stops a program, and the next lesson, **match**, shows how to read that number. Press **Run** to see it for yourself.
+Above the output, **Run** also shows a warning, "field `0` is never read": showing a value with `{:?}` doesn't count as using the number inside it. A warning never stops a program, and the next lesson, on `match`, shows how to read that number. Press **Run** to see it for yourself.
 
 ## Try it
 
