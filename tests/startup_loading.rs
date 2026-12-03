@@ -226,3 +226,33 @@ async fn the_watcher_waits_for_the_first_load() {
         .unwrap();
     assert!(modules.is_loaded());
 }
+
+/// Not back within `ms`: the request is waiting for the courses.
+async fn waits(app: &Router, path: &str, ms: u64) -> bool {
+    tokio::time::timeout(Duration::from_millis(ms), send(app, path))
+        .await
+        .is_err()
+}
+
+/// Which requests wait while the courses load: every API route but the
+/// window's own (theme, me) and every lesson image; the page's static
+/// files and `/healthz` do not.
+#[tokio::test]
+async fn api_routes_and_lesson_images_wait_static_files_do_not() {
+    let f = loading();
+    for path in ["/api/modules", "/api/prefs", "/module-assets/m/img.png"] {
+        assert!(
+            waits(&f.app, path, 200).await,
+            "{path} answered before the load"
+        );
+    }
+    for path in [
+        "/theme.css",
+        "/manifest.webmanifest",
+        "/healthz",
+        "/api/me",
+        "/api/theme",
+    ] {
+        promptly(&f.app, path).await;
+    }
+}

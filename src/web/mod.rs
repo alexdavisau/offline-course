@@ -990,31 +990,3 @@ async fn service_worker() -> Response {
     )
         .into_response()
 }
-
-#[cfg(test)]
-mod reads_courses_tests {
-    use super::reads_courses;
-
-    #[test]
-    fn the_window_s_own_routes_answer_at_once_and_the_rest_wait() {
-        for path in [
-            "/",
-            "/app.js",
-            "/theme.css",
-            "/healthz",
-            "/api/theme",
-            "/api/me",
-            "/api/local/quit",
-        ] {
-            assert!(!reads_courses(path), "{path} should answer at once");
-        }
-        for path in [
-            "/api",
-            "/api/modules",
-            "/api/prefs",
-            "/module-assets/m/img.png",
-        ] {
-            assert!(reads_courses(path), "{path} should wait for the courses");
-        }
-    }
-}
