@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Ready for 0.20.0.
+
+### Added
+
+- Phone app: an app sign-in's device shows when it was last used (noted at most once an hour), and the device list marks the one it's read from **This phone** (or **This computer** for the installed app on a computer), so a phone no longer used can be told apart and removed. `GET /api/account/devices` gains `this_device`.
+- `_chapter.md` may start with front matter, `intro = true`, for a chapter every route of a `complete_when` module starts with. On a phone it leads every route instead of counting as one, so passing it alone no longer opens the closing part. `validate` refuses it without `complete_when`, after a route chapter or on the closing part. Apps before 0.20 read only the heading and ignore it. See `docs/AUTHORING.md` section 3.
+- `trainer validate` notes each lesson that needs signal on a phone because a regex is outside the phone's subset, naming the construct (a note, not a problem).
+
+### Changed
+
+- Phone app: signing out with no answers waiting or refused deletes that person's stored courses and images from the phone. With any waiting, everything stays, as before; a session that ends by itself keeps everything too.
+- The phone window lists every route's first blocker (`blockers_online`, `blockers_offline`), so a later route's computer lesson shows **Do this one on your computer** (or offline **Needs signal**) instead of a lock. `blocked_online` and `blocked_offline` stay, as the first.
+- The offline course listing keeps each course's size and fingerprint for the loaded courses, the phone window and the learner's done lessons, instead of building every course's bundle on every sync.
+
+### Fixed
+
+- Phone app: a resent answer for a course deleted since no longer comes back as a fail, so the phone doesn't say "Open the lesson to try again" for a course it is about to drop.
+
 ## [0.19.0] - 2026-12-03
 
 ### Added
