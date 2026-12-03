@@ -131,6 +131,9 @@ pub struct SharedModules {
     /// and the last to finish read the newest state: two interleaved
     /// reloads can't leave the older load swapped in.
     reloading: std::sync::Mutex<()>,
+    /// `false` only between [`pending`](Self::pending) and the first swap:
+    /// routes that read the courses wait on it ([`wait_loaded`](Self::wait_loaded)).
+    loaded: tokio::sync::watch::Sender<bool>,
 }
 
 impl SharedModules {
@@ -142,6 +145,7 @@ impl SharedModules {
             })),
             source: None,
             reloading: std::sync::Mutex::new(()),
+            loaded: tokio::sync::watch::Sender::new(true),
         }
     }
 
@@ -152,6 +156,45 @@ impl SharedModules {
         let mut set = Self::new(lib.modules, lib.errors);
         set.source = Some(source);
         (set, lib.notes)
+    }
+
+    /// An empty set that will read `source`, not loaded yet: the local app
+    /// listens first and loads with [`load_first`](Self::load_first), so its
+    /// window can say "Loading courses…" instead of staying blank.
+    pub fn pending(source: LibrarySource) -> Self {
+        let set = Self::new(vec![], vec![]);
+        set.loaded.send_replace(false);
+        Self {
+            source: Some(source),
+            ..set
+        }
+    }
+
+    /// The first load of a [`pending`](Self::pending) set: loads, swaps it
+    /// in and returns the load's notes (older downloads kept). Blocking:
+    /// file reads.
+    pub fn load_first(&self) -> Vec<Diagnostic> {
+        let mut notes = Vec::new();
+        if let Some(src) = &self.source {
+            let _one_at_a_time = self.reloading.lock().unwrap_or_else(|e| e.into_inner());
+            let lib = src.load();
+            notes = lib.notes;
+            self.swap(lib.modules, lib.errors);
+        }
+        notes
+    }
+
+    /// Whether a set has been swapped in (always, except while a
+    /// [`pending`](Self::pending) set waits for its first load).
+    pub fn is_loaded(&self) -> bool {
+        *self.loaded.borrow()
+    }
+
+    /// Returns once [`is_loaded`](Self::is_loaded) is true.
+    pub async fn wait_loaded(&self) {
+        let mut seen = self.loaded.subscribe();
+        // The sender lives as long as `self`, so this never errors.
+        let _ = seen.wait_for(|loaded| *loaded).await;
     }
 
     /// Where reloads read from, if anywhere.
@@ -199,6 +242,7 @@ impl SharedModules {
             load_errors,
         });
         *self.set.write().unwrap_or_else(|e| e.into_inner()) = new;
+        self.loaded.send_replace(true);
     }
 }
 
@@ -483,6 +527,11 @@ pub fn app(state: AppState) -> Router {
         .merge(pwa)
         .route("/healthz", get(health::healthz))
         .fallback(assets)
+        // Inside the guard, so a refused request never waits for the load.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            wait_for_courses,
+        ))
         // Inside the guard: only requests it let through prompt a sync.
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -490,6 +539,31 @@ pub fn app(state: AppState) -> Router {
         ))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
+}
+
+/// While the local app's courses are still loading, holds every request
+/// that may read them until they have loaded, so none sees an empty
+/// library. The page and its static files, `/healthz`, the active theme,
+/// `/api/me` and "Quit app" answer at once: they are what the window needs
+/// to draw itself and say "Loading courses…". Once loaded (always, on the
+/// server) this is one flag read.
+async fn wait_for_courses(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    if !state.modules.is_loaded() && reads_courses(req.uri().path()) {
+        state.modules.wait_loaded().await;
+    }
+    next.run(req).await
+}
+
+/// Whether a request for `path` may read the courses: every API route and
+/// module asset, except the few the window needs before they load. The page
+/// (web/app.js `route`) shows "Loading courses…" only after `/api/theme` and
+/// `/api/me` answer, so a new call made before those must be listed here too
+/// or the window stays blank while the courses load.
+fn reads_courses(path: &str) -> bool {
+    const AT_ONCE: [&str; 3] = ["/api/theme", "/api/me", "/api/local/quit"];
+    let api = path == "/api" || path.starts_with("/api/");
+    let module_asset = path.starts_with("/module-assets/");
+    (api || module_asset) && !AT_ONCE.contains(&path)
 }
 
 /// `POST /api/local/quit` (local role only): asks `trainer local` to stop.

@@ -1,4 +1,4 @@
-//! Password policy and Argon2id hashing (design §3.11).
+//! Password policy and Argon2id hashing for server accounts.
 //!
 //! The policy is NIST-style: a minimum length, a common-password list and
 //! not the username. No complexity rules.

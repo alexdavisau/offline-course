@@ -19,7 +19,7 @@ import { setupCourses, createLearner, storyBestPath } from "./lib/setup.mjs";
 import { listModules, listLessons } from "./lib/catalogue.mjs";
 import { Recorder } from "./lib/recorder.mjs";
 import { Act, Hang, signIn } from "./lib/act.mjs";
-import { newRunFolder, writeSummary, markInterrupted, prune } from "./lib/results.mjs";
+import { newRunFolder, writeSummary, markInterrupted, prune, DEFAULT_RESULTS } from "./lib/results.mjs";
 import { History } from "./lib/history.mjs";
 import { compare, NEEDED } from "./lib/compare.mjs";
 import { renderReport } from "./lib/report.mjs";
@@ -38,7 +38,7 @@ export const MODES = {
   messy: { clean: 0, messy: true, monkey: false },
   monkey: { clean: 0, messy: false, monkey: true },
 };
-export const DEFAULT_RESULTS = path.join(os.homedir(), ".local", "share", "trainer-tester");
+export { DEFAULT_RESULTS };
 const PHONE = { width: 390, height: 844 }; // the monkey's second width (§5)
 const MONKEY_SECS = 30;
 const KEEP_RUNS = 30;
@@ -169,7 +169,7 @@ export async function main(argv) {
   const summary = {
     run_id: path.basename(state.dir), machine: opts.machine, commit: gitCommit(), mode: opts.mode, seed,
     target: opts.target, started_ms: started, ended_ms: null, status: "running",
-    courses: [], problems: [], steps: [], throttle: { clean: noThrottle(), messy: noThrottle(), monkey: noThrottle() },
+    courses: [], imports: [], problems: [], steps: [], throttle: { clean: noThrottle(), messy: noThrottle(), monkey: noThrottle() },
     mistakes: [], monkey: [],
   };
   const save = () => { if (!state.interrupted) writeSummary(state.dir, summary); };
@@ -196,6 +196,7 @@ export async function main(argv) {
     }
     const setup = await setupCourses({ url, admin, bin, modules: catalogue, allowRemote });
     installed = new Set(setup.installed);
+    summary.imports = setup.vetting;
     for (const p of setup.problems) summary.problems.push({ ...p, pass: "setup", seed, lesson: null, step: "import" });
     // An adventure's best path, from its scene files as the engine reads them.
     if (mode.clean || mode.messy) {

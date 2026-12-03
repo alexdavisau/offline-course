@@ -796,6 +796,18 @@ const NOT_ROUTES: &[(&str, &str)] = &[
         "/api/sync/",
         "web/mod.rs: the prefix the guard's device-request exemption matches",
     ),
+    (
+        "/api",
+        "web/mod.rs: matched by reads_courses, which holds course reads while they load",
+    ),
+    (
+        "/api/",
+        "web/mod.rs: the prefix reads_courses matches to hold course reads while they load",
+    ),
+    (
+        "/module-assets/",
+        "web/mod.rs: the prefix reads_courses matches to hold lesson images while courses load",
+    ),
 ];
 
 /// Every plain string literal starting with `/` in `text`: a route path

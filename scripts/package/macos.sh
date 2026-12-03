@@ -18,6 +18,7 @@ for t in aarch64-apple-darwin x86_64-apple-darwin; do
 done
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
+# The folder keeps the first name: dragged to Applications, it replaces an installed copy.
 APP="$STAGE/dmg/Offline Course.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/python-wasi"
 lipo -create -output "$APP/Contents/MacOS/trainer" target/aarch64-apple-darwin/release/trainer target/x86_64-apple-darwin/release/trainer
@@ -41,5 +42,5 @@ ln -s /Applications "$STAGE/dmg/Applications"
 
 DMG="$OUT/trainer-$VERSION-macos-universal.dmg"
 rm -f "$DMG"
-hdiutil create -volname "Offline Course" -srcfolder "$STAGE/dmg" -ov -format UDZO "$DMG"
+hdiutil create -volname "Trainersaurus" -srcfolder "$STAGE/dmg" -ov -format UDZO "$DMG"
 ls -l "$DMG"

@@ -1,12 +1,13 @@
 # The shared training server. Learners' Python and SQL run on it only inside
-# its WebAssembly sandbox (Plan 2c); the PTY, Run commands and command checks
-# are compiled out.
+# its WebAssembly sandbox; the PTY, Run commands and command checks are
+# compiled out, so no learner code reaches the host's shell.
 #
 # Build on the Docker host from a commit, streamed over ssh, with the classic builder:
 #   git archive --format=tar <commit> | ssh <build-host> "docker build -t trainer-local:<YYYY-MM-DD>-<short commit> -"
 # The Python runtime comes from the local image python-wasi-build:3.15.0
 # (scripts/build-python-wasi.sh), which must already be on the host.
-# Base images are pinned by digest (approvals A5 and B2b); see deploy/README.md.
+# Base images are pinned by digest, so a rebuild can't pull in a changed image;
+# see deploy/README.md.
 
 FROM python-wasi-build:3.15.0 AS pywasi
 
@@ -35,7 +36,7 @@ RUN cargo build --release --locked --bin trainer --no-default-features --feature
 
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=build /src/target/release/trainer /trainer
-# The server ships with no courses (Plan 2e.1): they are imported after
+# The server ships with no courses: they are imported after
 # install, by upload or from a GitHub source, into /data/courses.
 # `trainer pack` makes a package of module folders. The runtime is
 # root-owned, so the server (uid 1000) can read it but not change it.
