@@ -374,7 +374,7 @@ fn migration_keeps_local_verdicts() {
     // 0.3.0's chapters 7 to 14 (Content Wave 5), then Content Wave 6: SQL's
     // chapters 9 to 11 and Vim's chapters 3 to 7, then Content Wave 7: the
     // Lua course's chapters 1 to 4.
-    const AFTER_2C: [(&str, &str); 43] = [
+    const AFTER_2C: [(&str, &str); 50] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
@@ -421,6 +421,13 @@ fn migration_keeps_local_verdicts() {
         ("lua", "02-tables-and-loops"),
         ("lua", "03-functions-and-modules"),
         ("lua", "04-neovims-lua-api"),
+        ("git", "01-snapshots"),
+        ("git", "02-looking-back"),
+        ("git", "03-branches"),
+        ("git", "04-conflicts"),
+        ("git", "05-undoing"),
+        ("git", "06-remotes"),
+        ("git", "07-team-workflow"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()

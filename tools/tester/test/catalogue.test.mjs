@@ -9,10 +9,10 @@ import { parseAnswersToml } from "../lib/toml_answers.mjs";
 
 const modules = fileURLToPath(new URL("../../../modules/", import.meta.url));
 
-test("listModules returns the eighteen ids, sorted", () => {
+test("listModules returns the nineteen ids, sorted", () => {
   const ids = listModules(modules).map((m) => m.id);
   assert.deepEqual(ids, [
-    "ai-fundamentals", "case-0", "case-1", "foundations", "governance-adventures",
+    "ai-fundamentals", "case-0", "case-1", "foundations", "git", "governance-adventures",
     "lua", "neovim-config", "python", "regex", "security-basics-1", "security-basics-2",
     "security-practitioner-1", "security-practitioner-2", "security-practitioner-3",
     "security-practitioner-4", "shell", "sql", "vim",

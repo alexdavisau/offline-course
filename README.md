@@ -35,6 +35,7 @@ What else each course needs:
 | Neovim config | Neovim 0.10 or later |
 | Lua | Neovim 0.10 or later (Neovim config's **Get set up** chapter installs it) |
 | Shell | A Unix shell: built in on macOS and Linux; WSL on Windows |
+| Git | Git 2.28 or later and a Unix shell (WSL on Windows), with the local app; finish Shell's **Finding your way** and **Reading and redirecting** first |
 | Security practitioner | A Unix shell, and from source the built-in Python |
 
 Python, Shell, Vim and Neovim config start with a **Get set up** chapter that walks you through installing the tool and checks the result.
@@ -61,7 +62,7 @@ Without it, those lessons say "the built-in Python is missing", and every other 
 
 ## The courses
 
-The repo ships 18 courses in `modules/`:
+The repo ships 19 courses in `modules/`:
 
 | Course | What it covers |
 | --- | --- |
@@ -69,6 +70,7 @@ The repo ships 18 courses in `modules/`:
 | Case 0: The board pack that counted twice | A data mystery: the board pack says 63 active customers, billing says 40. Find out why |
 | Case 1: The dashboard that never blinked | A data mystery: the dashboard says 99% on time while customers ring about late parcels |
 | Data foundations | Plain-language data ideas: tables, keys and joins, metrics, the catalogue, lineage, data quality and governance. No coding |
+| Git | Version control from the terminal: commits, history, branches, conflicts, undoing, remotes and team habits, in one recipes repository |
 | Governance adventures | Choose-your-own-adventure stories about trusting data |
 | Lua | The Lua language for Neovim: values, tables, loops, functions and modules, then Neovim's own Lua API |
 | Neovim config | Write your own Neovim config in Lua, with no plugin manager |
