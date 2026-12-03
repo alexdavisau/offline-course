@@ -45,8 +45,8 @@ diff --git a/rota.md b/rota.md
 @@ -2,3 +2,3 @@
  Monday: Priya
 -Tuesday: Sam
--Wednesday: Alex
-+Tuesday: Alex
+-Wednesday: Priya
++Tuesday: Priya
 +Wednesday: Sam
 ```
 
@@ -58,7 +58,7 @@ The commit "Tidy the recipes" cleaned up both recipes, and dropped one of the so
 
 1. Find "Tidy the recipes" with `git log --oneline`, and open it with `git show`.
 2. Find the ingredient line it took out of `tomato-soup.md`.
-3. Put that exact line back under the soup's other ingredients. It goes in the middle of the file, not at the end, so `>>` can't do it: use a text editor, such as `nano tomato-soup.md`. nano opens the file; **Ctrl+O** then Enter saves, **Ctrl+X** quits.
+3. Put that exact line back under the soup's other ingredients. It goes in the middle of the file, not at the end, so `>>` can't do it: use a text editor, such as `nano tomato-soup.md`. nano opens the file; **Ctrl+O** then Enter saves, **Ctrl+X** quits. On a Mac, `nano` may open pico, which uses the same keys.
 4. Commit the fix, with any message.
 
 Press **Check** when you're done. Press **Reset** to start again.

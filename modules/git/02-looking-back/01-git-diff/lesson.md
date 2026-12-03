@@ -46,10 +46,10 @@ index 1c2d3e4..5f6a7b8 100644
  # Rota
  Monday: Priya
 -Tuesday: Sam
-+Tuesday: Alex
++Tuesday: Priya
 ```
 
-One line changed in `rota.md`: Tuesday was Sam's and is now Alex's. Your prompt and paths will look different.
+One line changed in `rota.md`: Tuesday was Sam's and is now Priya's. Your IDs will be different. Your prompt and paths will look different.
 
 ## Try it
 

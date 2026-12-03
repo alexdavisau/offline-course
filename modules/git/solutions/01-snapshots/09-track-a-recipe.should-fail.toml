@@ -77,3 +77,20 @@ echo '2. Add the paste.' >> curry.md
 git add curry.md
 """
 message = "aren't committed yet"
+
+[[fail]]
+why = "initial commit message"
+steps = """
+echo '# Chickpea curry' >> curry.md
+git add curry.md
+git commit -q -m "Initial commit"
+echo '## Ingredients' >> curry.md
+echo '- 1 onion' >> curry.md
+git add curry.md
+git commit -q -m "Add curry ingredients"
+echo '## Method' >> curry.md
+echo '1. Fry the onion.' >> curry.md
+git add curry.md
+git commit -q -m "Write the curry method"
+"""
+message = "the oldest commit doesn't say what changed"

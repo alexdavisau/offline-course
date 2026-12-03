@@ -6,7 +6,7 @@ message = "no junk in the history"
 [[fail]]
 why = "ignored photos but left them staged"
 steps = "git restore tomato-soup.md\nprintf 'notes.tmp\\n.DS_Store\\nphotos/\\n' > .gitignore\ngit add .\ngit commit -q -m 'Tidy up'\n"
-message = "photos/ is still staged"
+message = "A new commit holds junk files"
 
 [[fail]]
 why = "committed the soup typo"

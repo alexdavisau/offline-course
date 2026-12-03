@@ -40,7 +40,7 @@ run = ["sh", "$LESSON_DIR/check.sh", "shopping"]
 timeout_secs = 10
 
 [[check.items]]
-name = "dessert merged into main"
+name = "desserts merged into main"
 [check.items.check]
 type = "command"
 run = ["sh", "$LESSON_DIR/check.sh", "merged"]
@@ -69,12 +69,12 @@ Your prompt and paths will look different.
 
 Sam's recipe book is getting a dessert section. Work on it on a branch, so `main` stays usable meanwhile.
 
-1. Make a branch called `dessert` and work on it.
-2. On `dessert`, add a recipe in a new folder: `desserts/lemon-slice.md`, whose first line is `# Lemon slice`. Write what you like under it.
-3. Also on `dessert`, add a section to `README.md` with the heading line `## Desserts`, listing the lemon slice under it.
-4. Commit that work on `dessert` (one commit or more).
+1. Make a branch called `desserts` and work on it.
+2. On `desserts`, add a recipe in a new folder: `desserts/lemon-slice.md`, whose first line is `# Lemon slice`. Write what you like under it.
+3. Also on `desserts`, add a section to `README.md` with the heading line `## Desserts`, listing the lemon slice under it.
+4. Commit that work on `desserts` (one commit or more).
 5. Meanwhile, `main` needs something too. Switch to `main`, add a line `lemons` to `shopping.txt`, and commit it there.
-6. Merge `dessert` into `main`. Keep the `dessert` branch afterwards: the check looks at it.
+6. Merge `desserts` into `main`. Keep the `desserts` branch afterwards: the check looks at it.
 
 Make the new folder with `mkdir desserts`. Every change here adds lines at the end of a file, so `echo` with `>>`, as in **Snapshots**, does it all:
 
@@ -94,10 +94,10 @@ The shopping list change belongs on `main`, so `main` has moved on by the time y
 
 Five goals, each checked on its own. The setup's last commit is found by its message ("Add a shopping list").
 
-- **dessert work done on its own branch:** a branch `dessert` exists, has new commits after the setup's commit, `main`'s own line of commits (`--first-parent`) doesn't touch `desserts/`, and once merged, `dessert` brought commits that `main` (the merge's first parent) lacked. A deleted `dessert` after a merge gets its own message; so does a lemons commit made on `main` before `dessert` started.
-- **lemon slice recipe added:** `dessert`'s latest commit has `desserts/lemon-slice.md`, whose first line is `# Lemon slice` (any case, spaces at the end allowed).
-- **README has a Desserts section:** `dessert`'s `README.md` has a `## Desserts` line and still starts with `# Sam's recipe book`.
-- **lemons on the shopping list, on main:** a commit on `main`'s own line, not on `dessert`, changes `shopping.txt`, and `main`'s `shopping.txt` has a `lemons` line (any case).
-- **dessert merged into main:** `HEAD` is on `main`, `main`'s latest commit is a merge commit whose second parent is `dessert`, it holds the recipe, the README section and the lemons, no merge is left half done and nothing is uncommitted.
+- **dessert work done on its own branch:** a branch `desserts` exists, has new commits after the setup's commit, `main`'s own line of commits (`--first-parent`) doesn't touch `desserts/`, and once merged, `desserts` brought commits that `main` (the merge's first parent) lacked. A deleted `desserts` after a merge gets its own message; so does a lemons commit made on `main` before `desserts` started.
+- **lemon slice recipe added:** `desserts`'s latest commit has `desserts/lemon-slice.md`, whose first line is `# Lemon slice` (any case, spaces at the end allowed).
+- **README has a Desserts section:** `desserts`'s `README.md` has a `## Desserts` line and still starts with `# Sam's recipe book`.
+- **lemons on the shopping list, on main:** a commit on `main`'s own line, not on `desserts`, changes `shopping.txt`, and `main`'s `shopping.txt` has a `lemons` line (any case).
+- **desserts merged into main:** `HEAD` is on `main`, `main`'s latest commit is a merge commit whose second parent is `desserts`, it holds the recipe, the README section and the lemons, no merge is left half done and nothing is uncommitted.
 
 It draws on: What a branch is; Making and switching branches; Committing on a branch; Merging when nothing else changed: fast-forward; and Merging two lines of work: the merge commit.

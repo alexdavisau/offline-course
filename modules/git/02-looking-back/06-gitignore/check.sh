@@ -15,7 +15,7 @@ for p in notes.tmp .DS_Store photos/pancakes.jpg; do
   elif g ls-files --error-unmatch -- "$p" >/dev/null; then
     fail "$name was added to Git, so .gitignore can't hide it. Press Reset, and leave the junk out of git add."
   elif ! g check-ignore -q -- "$p"; then
-    fail "git status still lists $name. Add a line for it to .gitignore."
+    fail "List $name in .gitignore."
   fi
 done
 for p in curry.md desserts/lemon-slice.md; do

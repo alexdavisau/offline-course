@@ -8,14 +8,14 @@ git add desserts README.md
 git commit -q -m 'Add lemon slice'
 printf 'lemons\\n' >> shopping.txt
 git commit -q -am 'Add lemons'
-git branch dessert
+git branch desserts
 """
-message = "merge commit that joins dessert"
+message = "merge commit that joins desserts"
 
 [[fail]]
 why = "never merged"
 steps = """
-git switch -q -c dessert
+git switch -q -c desserts
 mkdir desserts
 printf '# Lemon slice\\n' > desserts/lemon-slice.md
 printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
@@ -28,9 +28,9 @@ git commit -q -am 'Add lemons'
 message = "isn't merged into main"
 
 [[fail]]
-why = "lemons committed on dessert"
+why = "lemons committed on desserts"
 steps = """
-git switch -q -c dessert
+git switch -q -c desserts
 mkdir desserts
 printf '# Lemon slice\\n' > desserts/lemon-slice.md
 printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
@@ -38,14 +38,14 @@ printf 'lemons\\n' >> shopping.txt
 git add desserts README.md shopping.txt
 git commit -q -m 'Add lemon slice'
 git switch -q main
-git merge -q dessert
+git merge -q desserts
 """
 message = "on main itself"
 
 [[fail]]
 why = "README replaced, not added to"
 steps = """
-git switch -q -c dessert
+git switch -q -c desserts
 mkdir desserts
 printf '# Lemon slice\\n' > desserts/lemon-slice.md
 printf '## Desserts\\n' > README.md
@@ -54,14 +54,14 @@ git commit -q -m 'Add lemon slice'
 git switch -q main
 printf 'lemons\\n' >> shopping.txt
 git commit -q -am 'Add lemons'
-git merge -q --no-edit dessert
+git merge -q --no-edit desserts
 """
 message = "still start with the book's title"
 
 [[fail]]
-why = "dessert deleted after the merge"
+why = "desserts deleted after the merge"
 steps = """
-git switch -q -c dessert
+git switch -q -c desserts
 mkdir desserts
 printf '# Lemon slice\\n' > desserts/lemon-slice.md
 printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
@@ -70,23 +70,40 @@ git commit -q -m 'Add lemon slice'
 git switch -q main
 printf 'lemons\\n' >> shopping.txt
 git commit -q -am 'Add lemons'
-git merge -q --no-edit dessert
-git branch -d dessert
+git merge -q --no-edit desserts
+git branch -d desserts
 """
-message = "dessert was deleted"
+message = "desserts was deleted"
 
 [[fail]]
 why = "lemons committed before branching"
 steps = """
 printf 'lemons\\n' >> shopping.txt
 git commit -q -am 'Add lemons'
-git switch -q -c dessert
+git switch -q -c desserts
 mkdir desserts
 printf '# Lemon slice\\n' > desserts/lemon-slice.md
 printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
 git add desserts README.md
 git commit -q -m 'Add lemon slice'
 git switch -q main
-git merge -q dessert
+git merge -q desserts
 """
-message = "after starting dessert"
+message = "after starting desserts"
+
+[[fail]]
+why = "merged main into desserts instead"
+steps = """
+git switch -q -c desserts
+mkdir desserts
+printf '# Lemon slice\\n' > desserts/lemon-slice.md
+printf '\\n## Desserts\\n\\n- Lemon slice\\n' >> README.md
+git add desserts README.md
+git commit -q -m 'Add lemon slice'
+git switch -q main
+printf 'lemons\\n' >> shopping.txt
+git commit -q -am 'Add lemons'
+git switch -q desserts
+git merge -q --no-edit main
+"""
+message = "You merged main into desserts"

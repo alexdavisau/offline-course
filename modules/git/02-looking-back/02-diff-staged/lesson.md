@@ -40,10 +40,10 @@ index 1c2d3e4..9a8b7c6 100644
 @@ -2,2 +2,3 @@
  Monday: Priya
  Tuesday: Sam
-+Wednesday: Alex
++Wednesday: Priya
 ```
 
-The Wednesday line is staged. Plain `git diff` wouldn't show it. Your prompt and paths will look different.
+The Wednesday line is staged. Plain `git diff` wouldn't show it. Your IDs will be different. Your prompt and paths will look different.
 
 ## Try it
 

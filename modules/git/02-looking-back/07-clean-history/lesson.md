@@ -80,7 +80,7 @@ $ git status --short
 
 ## Try it
 
-Sam's recipe book is a mess. `git status` lists all of it, and the diffs show what changed inside the files Git already tracks:
+This is a fresh copy of the recipe book, where a new curry recipe has just arrived. It's a mess. `git status` lists all of it, and the diffs show what changed inside the files Git already tracks:
 
 - a new recipe, `curry.md`, ready to commit as it is;
 - a new step in `pancakes.md`, ready to commit;

@@ -18,14 +18,14 @@ nth() {
 }
 
 # placeholder SUBJECT: whether a message says nothing about the change:
-# one word, or only words such as "update", "commit", "curry" and numbers.
+# one word, or only words such as "update", "commit", "initial" and numbers.
 placeholder() {
     words=$(printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9.\n' ' ')
     set -- $words
     [ $# -lt 2 ] && return 0
     for w in "$@"; do
         case $w in
-        wip|add|adds|added|initial|final|latest|progress|work|minor|stuff|more|wip|update|updates|updated|change|changes|changed|edit|edits|edited|fix|fixes|fixed|commit|commits|save|saved|stuff|test|testing|misc|tmp|temp|done|more|again|curry|curry.md|file|files|recipe|it|first|second|third|next|another|new|version|v|[0-9]*|asdf*|x|xx*) ;;
+        wip|initial|final|latest|progress|work|minor|stuff|more|wip|update|updates|updated|change|changes|changed|edit|edits|edited|fix|fixes|fixed|commit|commits|save|saved|stuff|test|testing|misc|tmp|temp|done|more|again|file|files|it|second|third|next|another|version|v|[0-9]*|asdf*|x|xx*) ;;
         *) return 1 ;;
         esac
     done
@@ -56,7 +56,7 @@ messages)
     for id in $(g rev-list --reverse HEAD); do
         s=$(g log -1 --format=%s "$id")
         if placeholder "$s"; then
-            fail "The message of $(nth "$i") doesn't say what changed. Use a few words, such as what you added."
+            fail "The message of $(nth "$i") doesn't say what changed. Use a few words, such as what you added. Press Reset and commit again with clearer messages."
         fi
         i=$((i + 1))
     done
