@@ -1392,6 +1392,16 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
     diagnostics.extend(modes::stray_lists(&m));
     diagnostics.extend(should_fail::stray_lists(&m));
     let mut notes = runner.notes(&skipped);
+    // Not a problem: the lesson still works on a phone, with signal (PWA
+    // design section 3.5).
+    notes.extend(m.lessons().filter_map(|l| {
+        crate::offline::tier::regex_needs_signal(l).map(|why| {
+            format!(
+                "{}: needs signal on a phone: its regex uses {why}, which the phone can't check the same way",
+                l.key
+            )
+        })
+    }));
     notes.extend(unmoded.iter().map(|key| {
         format!(
             "{key}: file modes not set: this system has no Unix file modes, so a check that tests them can fail here"

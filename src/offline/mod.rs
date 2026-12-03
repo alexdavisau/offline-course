@@ -7,5 +7,5 @@ pub mod tier;
 pub mod window;
 
 pub use spec::{offline_solution, offline_spec};
-pub use tier::{offline_regex_ok, phone_tier, PhoneTier};
+pub use tier::{offline_regex_ok, offline_regex_problem, phone_tier, PhoneTier};
 pub use window::{phone_window, PhoneWindow};

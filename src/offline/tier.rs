@@ -64,6 +64,29 @@ fn offline_ready(l: &Lesson) -> bool {
     }
 }
 
+/// Why lesson `l`, checked without running code, still needs signal on a
+/// phone: the first of its regex patterns outside the phone's subset,
+/// named ([`offline_regex_problem`]). `None` for any other lesson.
+pub fn regex_needs_signal(l: &Lesson) -> Option<String> {
+    if !checks_without_code(l) {
+        return None;
+    }
+    let one = |mode: MatchMode, expected: &str| {
+        (mode == MatchMode::Regex)
+            .then(|| offline_regex_problem(expected))
+            .flatten()
+    };
+    match &l.check {
+        CheckSpec::Criteria { items } => items.iter().find_map(|i| match &i.check {
+            CheckSpec::Answer { expected, mode, .. } => one(*mode, expected),
+            _ => None,
+        }),
+        CheckSpec::Answer { expected, mode, .. } => one(*mode, expected),
+        CheckSpec::Answers { items } => items.iter().find_map(|i| one(i.mode, &i.expected)),
+        _ => None,
+    }
+}
+
 fn item_ok(i: &AnswerItem) -> bool {
     pattern_ok(i.mode, &i.expected)
 }
@@ -89,8 +112,15 @@ const SYNTAX_ESCAPES: &str = "^$\\.*+?()[]{}|/";
 /// `u` flag and translate `\d \w \s \b .` to Rust's Unicode meanings (Task 3
 /// owns that translation).
 pub fn offline_regex_ok(pattern: &str) -> bool {
+    offline_regex_problem(pattern).is_none()
+}
+
+/// What in `pattern` is outside the phone's subset ([`offline_regex_ok`]),
+/// in words for an author: the first such construct, or `None` when the
+/// phone can check it.
+pub fn offline_regex_problem(pattern: &str) -> Option<String> {
     if Regex::new(pattern).is_err() {
-        return false;
+        return Some("a pattern the server can't compile".into());
     }
     let body = pattern.strip_prefix("(?i)").unwrap_or(pattern);
     let c: Vec<char> = body.chars().collect();
@@ -106,20 +136,22 @@ pub fn offline_regex_ok(pattern: &str) -> bool {
                     Some('d' | 'D' | 'w' | 'W' | 's' | 'S') => atom = true,
                     Some('b' | 'B') => atom = false,
                     Some(ch) if SYNTAX_ESCAPES.contains(*ch) => atom = true,
-                    _ => return false,
+                    Some(ch) => return Some(format!("the escape `\\{ch}`")),
+                    None => return Some("a trailing `\\`".into()),
                 }
             }
             '[' => match class_end(&c, i) {
-                Some(end) => {
+                Ok(end) => {
                     i = end;
                     atom = true;
                 }
-                None => return false,
+                Err(why) => return Some(why),
             },
             '(' => {
                 if c.get(i + 1) == Some(&'?') {
                     if c.get(i + 2) != Some(&':') {
-                        return false;
+                        let shown: String = c[i..(i + 3).min(c.len())].iter().collect();
+                        return Some(format!("the group or flag `{shown}`"));
                     }
                     i += 2;
                 }
@@ -128,17 +160,17 @@ pub fn offline_regex_ok(pattern: &str) -> bool {
             }
             ')' => {
                 if depth == 0 {
-                    return false;
+                    return Some("an unopened `)`".into());
                 }
                 depth -= 1;
                 atom = true;
             }
             '|' => atom = false,
-            '}' | ']' => return false,
+            ch @ ('}' | ']') => return Some(format!("a bare `{ch}` (escape it)")),
             '^' | '$' => atom = false,
-            '*' | '+' | '?' => {
+            ch @ ('*' | '+' | '?') => {
                 if !atom {
-                    return false;
+                    return Some(format!("a `{ch}` with nothing to repeat"));
                 }
                 lazy_suffix(&c, &mut i);
                 atom = false;
@@ -149,13 +181,13 @@ pub fn offline_regex_ok(pattern: &str) -> bool {
                     lazy_suffix(&c, &mut i);
                     atom = false;
                 }
-                _ => return false,
+                _ => return Some("a `{` that isn't a repeat count on something".into()),
             },
             _ => atom = true,
         }
         i += 1;
     }
-    depth == 0
+    (depth != 0).then(|| "an unclosed `(`".into())
 }
 
 /// If a `?` follows `c[*i]`, steps onto it (the lazy form).
@@ -174,8 +206,9 @@ fn brace_end(c: &[char], start: usize) -> Option<usize> {
     (!lo.is_empty() && digits(lo) && digits(hi)).then_some(close)
 }
 
-/// The index of the `]` closing the bracket class opened at `c[start]`.
-fn class_end(c: &[char], start: usize) -> Option<usize> {
+/// The index of the `]` closing the bracket class opened at `c[start]`,
+/// or what in it the phone can't read the same way.
+fn class_end(c: &[char], start: usize) -> Result<usize, String> {
     let mut i = start + 1;
     if c.get(i) == Some(&'^') {
         i += 1;
@@ -183,24 +216,27 @@ fn class_end(c: &[char], start: usize) -> Option<usize> {
     // A leading `]` is a literal to Rust and the end of an empty class to
     // JavaScript.
     if c.get(i) == Some(&']') {
-        return None;
+        return Err("a class starting with `]`".into());
     }
     while i < c.len() {
         match c[i] {
-            ']' => return Some(i),
-            '[' => return None,
+            ']' => return Ok(i),
+            '[' => return Err("a `[` inside a class (such as `[:alpha:]` or a nested class)".into()),
             '\\' => {
                 i += 1;
                 match c.get(i) {
                     Some('d' | 'D' | 'w' | 'W' | 's' | 'S') => {}
                     Some(ch) if SYNTAX_ESCAPES.contains(*ch) || *ch == '-' => {}
-                    _ => return None,
+                    Some(ch) => return Err(format!("the escape `\\{ch}` in a class")),
+                    None => return Err("a trailing `\\`".into()),
                 }
             }
-            '&' | '-' | '~' if c.get(i + 1) == Some(&c[i]) => return None,
+            '&' | '-' | '~' if c.get(i + 1) == Some(&c[i]) => {
+                return Err(format!("the class operator `{0}{0}`", c[i]))
+            }
             _ => {}
         }
         i += 1;
     }
-    None
+    Err("an unclosed class".into())
 }
