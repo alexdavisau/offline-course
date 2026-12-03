@@ -14,7 +14,7 @@ import * as api from "../api.js";
 import { h, icon, progressBar, projectBadge, moduleTile, moduleStatus, lessonHref, bestOnComputer, lessonsHere } from "../ui.js";
 import { certificateBanner } from "./certificate.js";
 import { phoneRules } from "../offline/install.js";
-import { phonePassed, offlineChip, stopState } from "./phone.js";
+import { phonePassed, offlineChip, stopState, blockers } from "./phone.js";
 
 /**
  * Where lesson `key` stands on the phone, from the module's phone window:
@@ -25,11 +25,11 @@ import { phonePassed, offlineChip, stopState } from "./phone.js";
 export function phoneLessonState(w, key, offline) {
   if (offline) {
     if ((w.offline_open || []).includes(key)) return "open";
-    if (key === w.blocked_offline) return stopState(w, key);
+    if (blockers(w, "offline").includes(key)) return stopState(w, key);
     return "locked";
   }
   if ((w.online_open || []).includes(key)) return "open";
-  if (key === w.blocked_online) return "computer";
+  if (blockers(w, "online").includes(key)) return "computer";
   return "locked";
 }
 

@@ -64,7 +64,21 @@ export function lessonHtml(el, html) {
  */
 export function stopState(w, key = w && w.blocked_offline) {
   if (!w || !key) return null;
-  return key === w.blocked_online ? "computer" : "signal";
+  return blockers(w, "online").includes(key) ? "computer" : "signal";
+}
+
+/**
+ * The lessons that stop the phone, one per route at most: `kind` "online"
+ * (Computer lessons) or "offline". A server from 0.20 lists every route's
+ * (`blockers_*`, backlog T10); an older one names only the first
+ * (`blocked_*`).
+ */
+export function blockers(w, kind) {
+  if (!w) return [];
+  const list = w[`blockers_${kind}`];
+  if (Array.isArray(list)) return list;
+  const one = w[`blocked_${kind}`];
+  return one ? [one] : [];
 }
 
 const AWAY = {
@@ -355,7 +369,7 @@ export async function phoneLessonView({ id, key }, ctx, { needSpec = false } = {
   if (needSpec && !(lesson && lesson.spec)) return null;
   if (!lesson) {
     const w = bundle.window || {};
-    const state = key === w.blocked_offline ? stopState(w, key) : "locked";
+    const state = blockers(w, "offline").includes(key) ? stopState(w, key) : "locked";
     return phoneAwayPage({ moduleId: id, moduleTitle: bundle.title, title: null, state });
   }
   const passed = lesson.done || (await phonePassed(store, id)).has(key);

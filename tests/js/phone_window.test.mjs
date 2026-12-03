@@ -498,3 +498,25 @@ test("storage_remove_sticks", async () => {
   assert.ok(await store.course("sec"));
   assert.doesNotMatch(text(card.el), /Not on this phone/);
 });
+
+// Backlog T10: a server from 0.20 lists every route's blocker, so a later
+// route's computer lesson shows its card too (not "locked").
+test("second_route_blocker_shows_its_card", () => {
+  // Two routes: s1 s2(computer) and n1 n2(computer); offline, s2 and n2 stop.
+  const w = {
+    online_open: ["s1", "n1"], offline_open: ["s1", "n1"],
+    blocked_online: "s2", blocked_offline: "s2",
+    blockers_online: ["s2", "n2"], blockers_offline: ["s2", "n2"],
+    start_on_computer: false,
+  };
+  assert.equal(phoneLessonState(w, "n2", false), "computer");
+  assert.equal(phoneLessonState(w, "n2", true), "computer");
+  assert.equal(stopState(w, "n2"), "computer");
+  // A route stopped offline by a Needs-signal lesson.
+  const signal = { ...w, blockers_offline: ["s2", "n2", "q1"] };
+  assert.equal(phoneLessonState(signal, "q1", true), "signal");
+  // An older server's window, with only the first: as before.
+  const old = { ...w, blockers_online: undefined, blockers_offline: undefined };
+  assert.equal(phoneLessonState(old, "s2", false), "computer");
+  assert.equal(phoneLessonState(old, "n2", false), "locked");
+});
