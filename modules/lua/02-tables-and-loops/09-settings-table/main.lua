@@ -1,0 +1,14 @@
+-- The option describer's settings, now in one table.
+local settings = {
+  tabstop = 4,
+  number = true,
+  signcolumn = "yes",
+  relativenumber = true,
+  expandtab = true,
+  shiftwidth = 4,
+}
+
+-- 1. Copy the names into a list, and sort it.
+-- 2. Print each setting as name = value, in that order.
+-- 3. Last, print how many settings there are, such as 6 settings.
+
