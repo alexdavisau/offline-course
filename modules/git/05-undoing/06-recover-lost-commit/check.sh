@@ -24,7 +24,7 @@ branch=$(head_branch)
 case "$1" in
 back)
   if [ -z "$branch" ]; then
-    fail "HEAD is detached: you're looking at the old commits, but main hasn't moved. Run git switch main, then move main itself."
+    fail "You're on an old commit itself, not on a branch, so main hasn't moved. Run git switch main, then move main itself."
   elif [ "$branch" != main ]; then
     fail "You're on $branch. Get the commits back onto main itself."
   else

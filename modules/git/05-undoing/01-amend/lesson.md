@@ -23,7 +23,7 @@ $ git commit --amend -m "Better message"
 
 `--amend` replaces your newest commit with a new one. The new commit holds whatever the old one held, plus anything you've staged since, with the message you give. Stage the forgotten change first with `git add`. To keep the old message, write `--no-edit` instead of `-m "…"`.
 
-Without either, a text editor opens for the message (vi, or nano on Ubuntu and WSL, or the editor you've set for Git). To keep the message shown, type `:wq` and Enter in vi, or press **Ctrl+X** in nano.
+Without either, a text editor opens for the message (vi, or nano on Ubuntu and WSL, or the editor you've set for Git). To keep the message shown, press Esc, type `:wq` and press Enter in vi, or press **Ctrl+X** in nano.
 
 The old commit leaves the branch's history: `git log` shows only the new one. So amend only commits nobody else has yet. **Remotes** explains sharing.
 

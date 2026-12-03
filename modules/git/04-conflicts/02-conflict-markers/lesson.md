@@ -27,7 +27,7 @@ the line as the other branch has it
 >>>>>>> other-branch
 ```
 
-`HEAD` is the branch you're on, the one you're merging into. The part after `=======` comes from the branch you named in `git merge`. Every other line of the file is already merged.
+`HEAD` is the branch you're on, the one you're merging into. The part after `=======` comes from the branch you named in `git merge`. Some setups add a third part, starting `|||||||`, with the original text: it goes too when you delete the markers. Every other line of the file is already merged.
 
 Nothing is committed yet: the merge is **in progress** until you finish it or stop it.
 

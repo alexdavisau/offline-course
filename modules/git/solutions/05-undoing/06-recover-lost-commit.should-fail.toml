@@ -11,7 +11,7 @@ message = "copy"
 [[fail]]
 why = "checked out the old commit (detached HEAD)"
 steps = "git checkout -q \"HEAD@{1}\"\n"
-message = "detached"
+message = "not on a branch"
 
 [[fail]]
 why = "stashed and reset but never popped"

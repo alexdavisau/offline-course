@@ -19,7 +19,7 @@ original() {
 s="Add pumpkin curry"
 branch=$(head_branch)
 if [ -z "$branch" ]; then
-  fail "HEAD is detached: you're looking at the old commit, but main hasn't moved. Run git switch main, then move main itself."
+  fail "You're on the old commit itself, not on a branch, so main hasn't moved. Run git switch main, then move main itself."
   exit 0
 fi
 if [ -n "$(original "$s" refs/heads/main)" ]; then

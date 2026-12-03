@@ -23,7 +23,7 @@ $ git revert --no-edit HEAD~2
 
 Name the commit to undo by its hash from `git log --oneline` (the first few characters are enough), or count back from the newest: `HEAD~1` is the commit before `HEAD`, `HEAD~2` the one before that.
 
-`--no-edit` takes Git's ready-made message, `Revert "…"`. Without it, a text editor opens (vi, or nano on Ubuntu and WSL, or the editor you've set for Git): to accept the message, type `:wq` and Enter in vi, or press **Ctrl+X** in nano.
+`--no-edit` takes Git's ready-made message, `Revert "…"`. Without it, a text editor opens (vi, or nano on Ubuntu and WSL, or the editor you've set for Git): to accept the message, press Esc, type `:wq` and press Enter in vi, or press **Ctrl+X** in nano.
 
 Nothing is deleted: the mistake and its undoing both stay in the history. That makes revert the safe way to undo a commit others already have.
 

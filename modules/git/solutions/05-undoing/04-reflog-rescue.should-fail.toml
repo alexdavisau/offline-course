@@ -1,7 +1,7 @@
 [[fail]]
 why = "checked out the old commit (detached HEAD)"
 steps = "git checkout -q \"HEAD@{1}\"\n"
-message = "detached"
+message = "not on a branch"
 
 [[fail]]
 why = "put it on a new branch instead of main"

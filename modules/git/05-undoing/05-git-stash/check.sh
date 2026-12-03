@@ -38,9 +38,9 @@ branch=$(head_branch)
 stashed=$(g stash list | head -n 1)
 if [ "$branch" != smoky ]; then
   if grep -qxF -- "$wip" tomato-soup.md 2>/dev/null; then
-    fail "The paprika work came back on ${branch:-a detached HEAD}, not smoky. Press Reset, and switch back to smoky before you bring it back."
+    fail "The paprika work came back on ${branch:-a commit, not a branch}, not smoky. Press Reset, and switch back to smoky before you bring it back."
   else
-    fail "You're on ${branch:-a detached HEAD}. Switch back to smoky, then bring your work back."
+    fail "You're on ${branch:-a commit, not a branch}. Switch back to smoky, then bring your work back."
   fi
 elif ! grep -qxF -- "$wip" tomato-soup.md 2>/dev/null; then
   if [ -n "$stashed" ]; then
