@@ -1,0 +1,42 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "1..last stops one short"
+message = "is missing"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let table = 7;
+    let last = 4;
+    for n in 1..last {
+        println!("{table} x {n} = {}", table * n);
+    }
+}
+"""
+
+[[fail]]
+why = "the range starts at 0"
+message = "start the range at 1"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let table = 7;
+    let last = 4;
+    for n in 0..=last {
+        println!("{table} x {n} = {}", table * n);
+    }
+}
+"""
+
+[[fail]]
+why = "the range ends at 4, not last"
+message = "loop up to last"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let table = 7;
+    let last = 4;
+    for n in 1..=4 {
+        println!("{table} x {n} = {}", table * n);
+    }
+}
+"""
