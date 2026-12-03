@@ -1,0 +1,3 @@
+[[fail]]
+why = "left the starter's word"
+files = { "notes.txt" = "todo done\n" }

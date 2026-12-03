@@ -1,0 +1,8 @@
+# Wrong answers the check must refuse.
+[[fail]]
+why = "capitalised"
+answer = "Hello"
+
+[[fail]]
+why = "a different greeting"
+answer = "hi"

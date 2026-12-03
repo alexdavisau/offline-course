@@ -1,0 +1,5 @@
+id = "should-fail"
+version = "0.1.0"
+title = "Should fail"
+kind = "tech"
+summary = "A fixture module with should-fail answers."

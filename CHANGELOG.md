@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Should-fail answers: an optional `solutions/<chapter>/<lesson>.should-fail.toml` lists wrong answers (a typed answer, boxes or picks, or files laid over the starter), and `trainer validate` runs each through the lesson's real check, natively and with `--sandbox`, and reports any the check accepts. An optional `message` says which failure it must give. The ok line counts them. Apps up to 0.18.0 carry the file and ignore it; install and the import's vetting don't read it. Python 0.3.1 has the first lists, in its Calculations chapter (no lesson changes). See `docs/AUTHORING.md` section 9.
+- `tools/tester/validate-course.mjs`: one command that builds `trainer`, runs `validate`, `validate --sandbox` and the course tester (import vetting, then clean and messy), and reports each stage as ok, problems, could not run or skipped. Exit 0 only when every stage ran clean. See `docs/AUTHORING.md` section 9.1.
+- The course tester's `summary.json` records each course's import vetting (`imports`: lessons run against their solution, of all, and those checked statically only).
+
 ### Changed
 
 - The local app opens its page at once and says "Loading courses…" while it loads them in the background; requests that read the courses wait for the load. `/healthz` gains `"courses": "loading"` or `"ready"` and stays 200 while loading. A paired profile starts syncing only after the courses have loaded. `trainer serve` is unchanged.

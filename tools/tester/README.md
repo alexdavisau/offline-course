@@ -40,6 +40,8 @@ Exit codes: `0` no problems; `1` problems found (including the server dying mid-
 
 At the end it prints one block: lessons played, lessons not played (with the server's reasons), problems by pass and kind, run-limit waits, the comparison headline and the path of `report.html`.
 
+To run every mechanical check on a course in one go (`trainer validate`, `validate --sandbox`, then this tester in quick mode) and get one report, use `validate-course.mjs` beside it: `node validate-course.mjs --course python`. See `docs/AUTHORING.md` section 9.1.
+
 ## What it does
 
 1. Builds the server-role binary with the sandbox (`cargo build --no-default-features --features sandbox`, into `target/tester/`).

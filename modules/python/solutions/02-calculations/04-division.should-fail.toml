@@ -1,0 +1,14 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "one slash: boxes is 7.25"
+[fail.files]
+"main.py" = """
+eggs = 29
+box_size = 4
+
+boxes = eggs / box_size
+left_over = eggs % box_size
+
+print(boxes)
+print(left_over)
+"""

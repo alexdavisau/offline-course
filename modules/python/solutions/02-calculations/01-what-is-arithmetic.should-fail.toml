@@ -1,0 +1,9 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "worked left to right, ignoring precedence"
+answer = "20"
+message = "multiply before you add"
+
+[[fail]]
+why = "typed the sum instead of its value"
+answer = "2 + 3 * 4"
