@@ -656,3 +656,133 @@ async fn bundled_tool_run_never_asks() {
     assert_eq!(v["passed"], true, "{v}");
     assert!(mark.exists(), "a bundled module's tool runs at once");
 }
+
+/// Adds `05-setup` to `root`: a terminal lesson whose `[setup]` touches
+/// `mark` and seeds `seeded.txt` (or, with `fails`, stops with a reason),
+/// with solution steps that finish it.
+fn with_setup_lesson(root: &Path, mark: &Path, fails: bool) {
+    let dir = root.join("01-ch/05-setup");
+    fs::create_dir_all(&dir).unwrap();
+    let mark = mark.display().to_string().replace('\\', "/");
+    let script = if fails {
+        "echo 'no git here' >&2; exit 2".to_string()
+    } else {
+        format!("touch '{mark}'; echo seeded > seeded.txt")
+    };
+    fs::write(
+        dir.join("lesson.md"),
+        format!(
+            "+++\nkey = \"05-setup\"\nwork_area = \"terminal\"\n\n[setup]\nrun = [\"sh\", \"-c\", \"{script}\"]\n\n[check]\ntype = \"file_contains\"\nfile = \"seeded.txt\"\nneedles = [\"done\"]\n+++\n# Setup\n\n## Concept\n\nA concept.\n\n## Example\n\nAn example.\n\n## Try it\n\nTry it.\n\n## Check\n\nChecked.\n"
+        ),
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("solutions/01-ch")).unwrap();
+    fs::write(
+        root.join("solutions/01-ch/05-setup.steps.sh"),
+        "# Finish it.\necho done >> seeded.txt\n",
+    )
+    .unwrap();
+    load_module(root).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn downloaded_setup_needs_trust_then_ready_sets_the_lesson_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marks = Marks::new(tmp.path());
+    let root = hostile_module(tmp.path(), "hostile", "0.1.0", &marks);
+    let mark = tmp.path().join("SETUP_RAN");
+    with_setup_lesson(&root, &mark, false);
+    let local = Local::new(None);
+    local.install(&root, ORIGIN_A);
+
+    let ready = "/api/pty/hostile/05-setup/ready";
+    let (status, v) = local.post(ready).await;
+    asks(status, &v, "hostile", "0.1.0", ORIGIN_A);
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("This module came from http://192.0.2.22:8747. Setting up this lesson needs your trust first."),
+        "{v}"
+    );
+    let (status, v) = local.upgrade("/api/pty/hostile/05-setup").await;
+    asks(status, &v, "hostile", "0.1.0", ORIGIN_A);
+    assert!(!mark.exists(), "the setup ran before trust");
+    assert!(
+        !local.data.path().join("work").exists(),
+        "a working copy was made before trust"
+    );
+
+    assert_eq!(local.trust("hostile", "0.1.0").await.0, StatusCode::OK);
+    let (status, v) = local.post(ready).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{v}");
+    assert!(mark.exists(), "ready didn't run the setup");
+    let work = local
+        .data
+        .path()
+        .join(format!("work/{}/hostile/05-setup", local.who.id));
+    assert_eq!(
+        fs::read_to_string(work.join("seeded.txt")).unwrap(),
+        "seeded\n"
+    );
+    assert!(!trainer::workspace::pending_marker(&work).exists());
+    let (status, v) = local.upgrade("/api/pty/hostile/05-setup").await;
+    assert_eq!(status, StatusCode::UPGRADE_REQUIRED, "{v}");
+
+    // The page learns it should call `ready` first.
+    let (status, v) = local
+        .send("GET", "/api/lessons/hostile/05-setup", true)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["setup"], json!(true));
+    let (_, v) = local
+        .send("GET", "/api/lessons/hostile/01-code", true)
+        .await;
+    assert_eq!(v["setup"], json!(false));
+
+    // Show answer gives the commands to type.
+    let (status, v) = local.post("/api/lessons/hostile/05-setup/solution").await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["files"],
+        json!([{"name": "Commands", "content": "# Finish it.\necho done >> seeded.txt\n"}])
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_setup_is_422_with_its_reason_and_reset_sets_up_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marks = Marks::new(tmp.path());
+    let dev = tmp.path().join("dev");
+    fs::create_dir_all(&dev).unwrap();
+    let root = hostile_module(&dev, "hostile", "0.1.0", &marks);
+    let mark = tmp.path().join("SETUP_RAN");
+    with_setup_lesson(&root, &mark, true);
+    let local = Local::new(Some(&dev));
+    let ready = "/api/pty/hostile/05-setup/ready";
+    let (status, v) = local.post(ready).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(
+        v["error"],
+        "This lesson's setup didn't work: the setup failed (exit code 2): no git here"
+    );
+    let work = local
+        .data
+        .path()
+        .join(format!("work/{}/hostile/05-setup", local.who.id));
+    assert!(!work.exists(), "a half-made copy was left");
+
+    // Fixed, it sets up; Reset makes it pending again, and `ready` redoes it.
+    with_setup_lesson(&root, &mark, false);
+    local.state.modules.reload();
+    assert_eq!(local.post(ready).await.0, StatusCode::NO_CONTENT);
+    fs::write(work.join("seeded.txt"), "changed\n").unwrap();
+    let (status, v) = local.post("/api/lessons/hostile/05-setup/reset").await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(trainer::workspace::pending_marker(&work).exists());
+    assert_eq!(local.post(ready).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        fs::read_to_string(work.join("seeded.txt")).unwrap(),
+        "seeded\n"
+    );
+}

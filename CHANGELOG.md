@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Lesson setup (gap G3): a terminal lesson's front matter may hold `[setup]`, a command (`run`, `timeout_secs`, default 10 s, at most 60) run once in a fresh working copy after its starter files are copied, so a lesson can start from state no starter can carry, such as a Git repository with its history. The local app runs it just before the lesson's terminal first opens (the terminal's preflight, `POST /api/pty/{id}/{key}/ready`), and again after **Reset**; sync and file reads never run it. It runs as a `command` check does (environment allowlist, process-group clean-up, `sh` inside WSL on Windows). A failed setup leaves no working copy and the terminal panel says why, with **Reopen**. A downloaded module's setup asks for trust first. The lesson JSON gains `setup`. See `docs/AUTHORING.md` section 8.1.1.
+- Solution steps: `solutions/<chapter>/<lesson>.steps.sh`, beside the solution folder, is a shell script `validate` and preview run after the setup and the overlay: the commands that finish a terminal task whose result isn't files. **Show answer** shows it as **Commands**. Should-fail entries gain `steps` for terminal lessons. `validate` sets each lesson up before its starter, solution and should-fail runs, reports `setup fails: <reason>`, and skips setup lessons in a build without `local` and with `--sandbox`.
+- `trainer start <module> <key> --work DIR`: makes a lesson's working copy (starters, then setup) in a new or empty folder, for trying its check with `trainer check`.
+
+### Compatibility
+
+- Apps and servers before this release refuse a module that uses `[setup]` (`unknown key `setup``) and drop it whole, so they never show such a lesson without its setup. Import a course that uses it only once the server, and the local apps its learners use, carry this release. `.steps.sh` files are plain files that older apps carry and ignore.
+
 ## [0.19.0] - 2026-12-03
 
 ### Added

@@ -67,6 +67,31 @@ pub struct Lesson {
     pub needs_setup_line: usize,
     /// The scenes and facts of a `story` lesson, loaded with the module.
     pub story: Option<Arc<Story>>,
+    /// A terminal lesson's setup: run once in a fresh working copy before
+    /// the learner starts, and before `validate` runs the starter and the
+    /// solution (AUTHORING section 8.1.1).
+    pub setup: Option<SetupSpec>,
+    /// Line of the `[setup]` header, or of the first front-matter line if absent.
+    pub setup_line: usize,
+}
+
+/// The longest a lesson's setup may run, in seconds.
+pub const SETUP_MAX_SECS: u64 = 60;
+
+/// A lesson's `[setup]` table: a program and its arguments, run in the
+/// working copy as a `command` check runs (the same environment, the same
+/// `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` expansion, the same
+/// Windows routing), before the learner starts.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupSpec {
+    pub run: Vec<String>,
+    #[serde(default = "ten")]
+    pub timeout_secs: u64,
+}
+
+fn ten() -> u64 {
+    10
 }
 
 /// A lesson's `[run]` table: what the Run button executes in the working
@@ -275,7 +300,7 @@ pub const MODULE_TOML_KEYS: [&str; 9] = [
 
 /// The top-level keys of a lesson's front matter (AUTHORING §4), the
 /// `[check]` and `[run]` tables included, as [`RawLesson`] names them.
-pub const LESSON_FRONT_MATTER_KEYS: [&str; 10] = [
+pub const LESSON_FRONT_MATTER_KEYS: [&str; 11] = [
     "key",
     "revision",
     "work_area",
@@ -286,6 +311,7 @@ pub const LESSON_FRONT_MATTER_KEYS: [&str; 10] = [
     "builds_on",
     "nvim_config",
     "needs_setup",
+    "setup",
 ];
 
 #[derive(Deserialize)]
@@ -341,6 +367,9 @@ struct RawLesson {
     /// The key of the course's setup lesson (section 3.4 of the design).
     #[serde(default)]
     needs_setup: Option<String>,
+    /// A terminal lesson's setup command (AUTHORING section 8.1.1).
+    #[serde(default)]
+    setup: Option<SetupSpec>,
 }
 
 fn one() -> u32 {
@@ -619,6 +648,35 @@ fn load_lesson(
             diags.push(diag(&file, line, "nvim_config is only for neovim lessons"));
         }
     }
+    let setup_line = fm
+        .toml
+        .lines()
+        .position(|l| l.trim_end() == "[setup]")
+        .map(|i| fm.toml_first_line + i)
+        .unwrap_or(fm.toml_first_line);
+    if let Some((r, setup)) = raw.as_ref().and_then(|r| r.setup.as_ref().map(|s| (r, s))) {
+        if r.work_area != WorkArea::Terminal {
+            diags.push(diag(
+                &file,
+                Some(setup_line),
+                "[setup] is only for terminal lessons",
+            ));
+        }
+        if setup.run.is_empty() || setup.run[0].trim().is_empty() {
+            diags.push(diag(
+                &file,
+                Some(setup_line),
+                "[setup] needs `run`: a program and its arguments",
+            ));
+        }
+        if !(1..=SETUP_MAX_SECS).contains(&setup.timeout_secs) {
+            diags.push(diag(
+                &file,
+                Some(setup_line),
+                format!("[setup] timeout_secs must be 1 to {SETUP_MAX_SECS}"),
+            ));
+        }
+    }
     if let Some(r) = raw
         .as_ref()
         .filter(|r| r.run.is_some() && r.work_area != WorkArea::Editor)
@@ -806,6 +864,8 @@ fn load_lesson(
         needs_setup: raw.needs_setup,
         needs_setup_line: key_line(&fm.toml, "needs_setup", fm.toml_first_line),
         story: story_data,
+        setup: raw.setup,
+        setup_line,
     })
 }
 
@@ -1750,7 +1810,7 @@ mod tests {
             assert!(super::LESSON_FRONT_MATTER_KEYS.contains(&k), "{k}");
         }
         assert_eq!(
-            super::LESSON_KEYS.len() + 2,
+            super::LESSON_KEYS.len() + 3,
             super::LESSON_FRONT_MATTER_KEYS.len()
         );
     }

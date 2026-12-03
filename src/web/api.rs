@@ -601,6 +601,7 @@ pub(super) fn join_error(e: tokio::task::JoinError) -> ApiError {
 pub(super) const INTERNAL_FAILURE: &str = "Something went wrong on the server";
 
 /// A lesson located by index so it can move into blocking tasks without cloning.
+#[derive(Clone)]
 pub(super) struct Target {
     set: Arc<ModuleSet>,
     mi: usize,
@@ -1153,6 +1154,9 @@ fn lesson_body(state: AppState, headers: HeaderMap, id: String, key: String) -> 
         "editable": l.editable,
         "revision": l.revision,
         "run": l.run.is_some(),
+        // A terminal lesson with `[setup]`: the page runs the preflight
+        // (`POST /api/pty/…/ready`) first, which sets the lesson up.
+        "setup": l.setup.is_some(),
         // Whether the Run button shows: the lesson's Run works here.
         "run_here": run_here(&state, l),
         "project": l.project,
@@ -2557,7 +2561,8 @@ async fn server_run(state: AppState, who: Learner, g: Gate, t: Target) -> ApiRes
 /// its starter content is never shown. After them come the solution's files
 /// that aren't starter files, with `"new": true`, so a move shows where the
 /// file went; one that isn't UTF-8 text also has `"binary": true` and no
-/// content. Last, when the solution sets file modes, one `"File modes"`
+/// content. Then a terminal lesson's solution steps, as one `"Commands"`
+/// entry. Last, when the solution sets file modes, one `"File modes"`
 /// entry lists them (`kit/backup.sh: 750 (rwxr-x---)`).
 fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
     // A choice lesson's key is in the lesson: each question with its
@@ -2576,7 +2581,9 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
         .join(&l.chapter_dir)
         .join(&l.lesson_dir);
     let modes = crate::validate::modes::lesson_modes(m, l);
-    if !sol.is_dir() && modes.entries.is_empty() {
+    let steps =
+        crate::validate::steps::lesson_steps(m, l).filter(|_| l.work_area == WorkArea::Terminal);
+    if !sol.is_dir() && modes.entries.is_empty() && steps.is_none() {
         return Ok(vec![]);
     }
     // An answers lesson shows each box with its answer, not the raw file.
@@ -2634,6 +2641,12 @@ fn solution_files(m: &Module, l: &Lesson) -> io::Result<Vec<Value>> {
                 }
             }
         }
+    }
+    // A terminal lesson's commands (its `<lesson>.steps.sh`), as written,
+    // comments included: for a Git task, the answer is what to type.
+    if let Some(path) = steps {
+        let content = std::fs::read_to_string(path)?;
+        files.push(json!({"name": "Commands", "content": content}));
     }
     // The modes the finished work has, as `ls -l` shows them; the list
     // file itself is never shown.

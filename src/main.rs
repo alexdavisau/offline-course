@@ -118,6 +118,19 @@ enum Command {
         #[arg(long)]
         answer: Option<String>,
     },
+    /// Make a lesson's working copy in a new or empty folder, as the app
+    /// does when the lesson first opens: its starter files, then its
+    /// setup. For trying a check with `trainer check`. Exits 0 when done,
+    /// 1 when the setup fails and 2 on a usage or load error
+    Start {
+        /// The module folder
+        module: PathBuf,
+        /// The lesson's key
+        key: String,
+        /// The folder to make the working copy in (new or empty)
+        #[arg(long)]
+        work: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -349,6 +362,27 @@ fn main() {
                     std::process::exit(2);
                 }
                 Err(CheckRefused::Refused(msg)) => {
+                    eprintln!("error: {msg}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        Command::Start { module, key, work } => {
+            use trainer::validate::{start_lesson, CheckRefused, StartError};
+            match start_lesson(&module, &key, &work) {
+                Ok(()) => println!("ok: {} is ready", work.display()),
+                Err(StartError::Setup(msg)) => {
+                    eprintln!("error: {msg}");
+                    std::process::exit(1);
+                }
+                Err(StartError::Refused(CheckRefused::Load(diagnostics))) => {
+                    for d in &diagnostics {
+                        println!("{d}");
+                    }
+                    println!("{} problems", diagnostics.len());
+                    std::process::exit(2);
+                }
+                Err(StartError::Refused(CheckRefused::Refused(msg))) => {
                     eprintln!("error: {msg}");
                     std::process::exit(2);
                 }

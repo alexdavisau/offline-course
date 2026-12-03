@@ -64,9 +64,19 @@ impl Workspace {
     }
 
     /// Creates the working folder with starter files if it does not exist yet.
+    /// A lesson with `[setup]` gets its pending marker first
+    /// ([`pending_marker`]): `ensure` never runs the setup itself, since it
+    /// is also called by sync and by file reads, which must run no module
+    /// code. [`prepare`](Self::prepare) runs it.
     pub fn ensure(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
         let dir = self.dir(learner_id, m, l)?;
         if !dir.exists() {
+            if l.setup.is_some() {
+                if let Some(parent) = dir.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(pending_marker(&dir), b"")?;
+            }
             fs::create_dir_all(&dir)?;
             // A refused or half-made copy is removed, so the next try
             // doesn't find a working copy without its starters.
@@ -78,7 +88,46 @@ impl Workspace {
         Ok(dir)
     }
 
-    /// Discards the learner's edits and restores the starter files.
+    /// The working copy, ready for the learner: [`ensure`](Self::ensure)d,
+    /// then, if the lesson's setup hasn't run in it, set up. Setup always
+    /// runs on a fresh copy of the starters: a copy whose marker is still
+    /// there (made by `ensure`, or left by an app that quit mid-setup) is
+    /// removed and made again first. On success the marker goes; on
+    /// failure the copy goes too, so nothing half set up is ever opened or
+    /// checked, and the next call tries again. Only routes that may run the
+    /// module's code (after its trust check) call this.
+    pub fn prepare(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<PathBuf, PrepareError> {
+        let dir = self.ensure(learner_id, m, l)?;
+        let marker = pending_marker(&dir);
+        if l.setup.is_none() || !marker.exists() {
+            return Ok(dir);
+        }
+        fs::remove_dir_all(&dir)?;
+        fs::create_dir_all(&dir)?;
+        let ran = copy_starter(l, &dir)
+            .map_err(PrepareError::Io)
+            .and_then(|()| crate::setup::run_setup(m, l, &dir).map_err(PrepareError::Setup));
+        match ran {
+            Ok(()) => {
+                fs::remove_file(&marker)?;
+                Ok(dir)
+            }
+            Err(e) => {
+                // The marker stays with no copy; `ensure` makes both again.
+                let _ = fs::remove_dir_all(&dir);
+                Err(e)
+            }
+        }
+    }
+
+    /// Discards the learner's edits and restores the starter files. A
+    /// lesson with setup is left pending: its terminal runs the setup again
+    /// when it next opens ([`prepare`](Self::prepare)).
     pub fn reset(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
         let dir = self.dir(learner_id, m, l)?;
         if dir.exists() {
@@ -251,6 +300,41 @@ impl Workspace {
         fs::write(path, crate::check::answer::answers_file(answers))?;
         Ok(())
     }
+}
+
+/// Why [`Workspace::prepare`] couldn't make the working copy ready.
+#[derive(Debug)]
+pub enum PrepareError {
+    Io(io::Error),
+    /// The lesson's setup failed; the reason, in plain words.
+    Setup(String),
+}
+
+impl fmt::Display for PrepareError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PrepareError::Io(e) => write!(f, "{e}"),
+            PrepareError::Setup(why) => write!(f, "This lesson's setup didn't work: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for PrepareError {}
+
+impl From<io::Error> for PrepareError {
+    fn from(e: io::Error) -> Self {
+        PrepareError::Io(e)
+    }
+}
+
+/// The marker beside a working copy whose lesson setup hasn't run yet:
+/// `<key>.setup-pending` in the module's folder of the learner's work. A
+/// lesson key never holds a `.`, so it can't be another lesson's copy, and
+/// it sits outside the copy, so `ls -a` and `git status` never see it.
+pub fn pending_marker(dir: &Path) -> PathBuf {
+    let mut name = dir.file_name().unwrap_or_default().to_os_string();
+    name.push(".setup-pending");
+    dir.with_file_name(name)
 }
 
 /// `path` with `.<tag>` added, or `.<tag>-N` for the first N not taken.

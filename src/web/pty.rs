@@ -1,5 +1,6 @@
 //! `GET /api/pty/{id}/{key}`: a lesson's terminal or Neovim session over WebSocket.
-//! `POST /api/pty/{id}/{key}/ready` is its trust preflight (see `trust`).
+//! `POST /api/pty/{id}/{key}/ready` is its trust preflight (see `trust`),
+//! and runs a lesson's pending `[setup]` before the pane connects.
 //!
 //! Client → server: binary frames are input bytes; text frames are
 //! `{"resize":{"cols":c,"rows":r}}`. Server → client: binary frames are output;
@@ -153,6 +154,7 @@ pub(super) async fn session(
     // defence behind `ready`, since a browser can't read a refused
     // upgrade's 409.
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Neovim)?;
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Setup)?;
     // Resolved once per session; on Windows it may run `wsl.exe`, so off
     // the async workers.
     let shell = tokio::task::spawn_blocking(course_shell)
@@ -163,10 +165,8 @@ pub(super) async fn session(
         Ok(ws) => ws,
         Err(rejection) => return Ok(rejection.into_response()),
     };
-    let cwd = state
-        .workspace
-        .ensure(&who.id, t.module(), t.lesson())
-        .map_err(io_error)?;
+    // Set up already by `ready`, unless the page skipped it.
+    let cwd = prepare(&state, &who.id, &t).await?;
     // Spawn before upgrading so a missing program is a plain HTTP error.
     let env = environment(t.lesson(), &cwd, &shell).map_err(internal)?;
     let pty = PtySession::spawn_clean(&cmd, &cwd, 80, 24, &env).map_err(internal)?;
@@ -175,8 +175,12 @@ pub(super) async fn session(
 
 /// `POST /api/pty/{id}/{key}/ready`: whether the pane may open. 204, or
 /// 409 with `needs_trust` when opening it would run a downloaded module's
-/// config (a lesson-mode Neovim) that isn't trusted yet; the page asks,
-/// trusts and tries again before it connects. Records nothing.
+/// code that isn't trusted yet (a lesson-mode Neovim's config, or a
+/// terminal lesson's setup); the page asks, trusts and tries again before
+/// it connects. A terminal lesson with a pending setup is set up here
+/// (AUTHORING section 8.1.1), so the learner never sees the terminal
+/// before it: 422 with the reason when the setup fails. Records no
+/// progress.
 pub(super) async fn ready(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -188,7 +192,27 @@ pub(super) async fn ready(
     }
     let t = Target::find(&state, &headers, &id, &key)?;
     refuse_untrusted(&state, t.module(), t.lesson(), Action::Neovim)?;
+    refuse_untrusted(&state, t.module(), t.lesson(), Action::Setup)?;
+    if t.lesson().setup.is_some() {
+        let who = learner(&state, &headers)?;
+        prepare(&state, &who.id, &t).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The learner's working copy, set up ([`crate::workspace::Workspace::prepare`]),
+/// off the async workers: a setup runs a program. A failed setup is 422
+/// with its reason, for the panel to show.
+async fn prepare(state: &AppState, who: &str, t: &Target) -> Result<std::path::PathBuf, ApiError> {
+    use crate::workspace::PrepareError;
+    let (ws, who, t) = (state.workspace.clone(), who.to_string(), t.clone());
+    tokio::task::spawn_blocking(move || ws.prepare(&who, t.module(), t.lesson()))
+        .await
+        .map_err(internal)?
+        .map_err(|e| match e {
+            PrepareError::Io(e) => io_error(e),
+            e @ PrepareError::Setup(_) => error(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
+        })
 }
 
 #[derive(Deserialize)]
