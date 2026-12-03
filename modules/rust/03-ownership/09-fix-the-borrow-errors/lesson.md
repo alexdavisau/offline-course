@@ -113,7 +113,7 @@ Press **Run** as you go, and **Check** whenever you like: each fix ticks off on 
 
 ## Hint
 
-For fix 5, `code` is dropped when `card_number` ends, so a slice of it can't be given back. `card` belongs to the caller.
+For fix 5, a slice can't outlive the text it slices. Which text does `card_number` slice, and who owns it?
 
 ## Check
 
@@ -126,4 +126,4 @@ Six goals. Each fix goal blanks every line of `src/main.rs` outside its section 
 - **fix 5:** `card_number(&card)` with `LIB-7310`, and `card_number("LIB-1")`, must give `&str` slices `7310` and `1`. Returning a `String` gets "card_number should give back a slice of card …".
 - **whole program prints the library report:** the six lines above.
 
-Measured with cargo 1.90: the starter's five errors, E0382 use of moved value `book` (line 8), E0382 borrow of moved value `title` (line 22), E0596 behind a `&` reference (line 29), E0499 (line 37), E0515 cannot return value referencing local variable `code` (line 47); the solution's six lines; the Example's message and output. It draws on every lesson of **Ownership**, from The stack and the heap to Slices.
+Measured with cargo 1.90: the starter's five errors, E0382 use of moved value `book` (line 8), E0382 borrow of moved value `title` (line 22), E0596 behind a `&` reference (line 29), E0499 (line 37), E0515 cannot return value referencing local variable `code` (line 47); the solution's six lines; the Example's message and output. It draws on every lesson of **Ownership**, from *The stack and the heap* to *Slices*.

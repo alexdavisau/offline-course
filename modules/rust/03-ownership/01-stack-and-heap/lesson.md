@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|there are|there[’']?re)\s+)?(2|two)(\s+(variables?|of them))?(\s*[:,;(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|there are|there[’']?re)\s+)?(2|two)(\s+(variables?|of them))?(\s*[:,;(—-]?\s*(because|since|as|town|label|the|they|both|only)\b.*)?'''
 match = "regex"
 hint = "only one kind of value here can grow, so only it needs room on the heap."
 +++
@@ -12,11 +12,11 @@ hint = "only one kind of value here can grow, so only it needs room on the heap.
 
 ## Concept
 
-A running program keeps its values in two areas of memory.
+A running program keeps values in two areas of memory.
 
-The **stack** holds values whose size is fixed when the program compiles: `i32`, `f64`, `bool`, `char`, and tuples of them. It's fast, and a function's values are cleared away when it ends.
+The **stack** holds values whose size is fixed when the program compiles: `i32`, `f64`, `bool`, `char`, and tuples of them. It's fast; a function's values are cleared when it ends.
 
-Text that can grow has no fixed size, so it goes on the **heap**, where a program asks for room while it runs. `String::from("hi")` makes a **`String`**, text that can grow, by copying `hi` onto the heap. The variable itself, on the stack, holds three numbers:
+Growable text has no fixed size, so it goes on the **heap**, where a program asks for room while it runs. `String::from("hi")` makes a **`String`**, text that can grow, by copying `hi` onto the heap. The variable itself, on the stack, holds three numbers:
 
 | Part | What it is |
 | --- | --- |
@@ -63,4 +63,4 @@ Type the number (a whole number) in the answer box, then press **Check**. Press 
 
 ## Check
 
-The answer must be 2 (`2`, `two`, `2 variables`, `it's 2`, `two of them`, with a reason after it allowed): `town` and `label` are `String`s, whose text is on the heap. `year` (`i32`), `price` (`f64`), `initial` (`char`) and `pair` (a tuple of an `i32` and a `bool`) have fixed sizes and live wholly on the stack. The Example's output is from a real run with cargo 1.90 (a scratch crate; `drink.capacity()` also printed 10 there).
+The answer must be 2 (`2`, `two`, `2 variables`, `it's 2`, `two of them`, with a reason after it allowed when it starts with a word such as `because`, `the` or a variable's name, so a second number such as `2, 3` fails): `town` and `label` are `String`s, whose text is on the heap. `year` (`i32`), `price` (`f64`), `initial` (`char`) and `pair` (a tuple of an `i32` and a `bool`) have fixed sizes and live wholly on the stack. The Example's output is from a real run with cargo 1.90 (a scratch crate; `drink.capacity()` also printed 10 there).

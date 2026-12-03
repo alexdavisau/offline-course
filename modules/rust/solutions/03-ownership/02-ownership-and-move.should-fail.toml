@@ -10,3 +10,11 @@ answer = "5"
 [[fail]]
 why = "thought copying the i32 was the error"
 answer = "line 3"
+
+[[fail]]
+why = "two line numbers after a comma"
+answer = "7, 6"
+
+[[fail]]
+why = "a second line after a dash"
+answer = "7 - line 5"

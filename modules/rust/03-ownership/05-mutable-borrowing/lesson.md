@@ -67,7 +67,7 @@ A review shows its rating as stars. Above `main`, write the function that adds o
 fn add_stars(text: &mut String, stars: u32) {
 ```
 
-`main` already calls it, but `review` can't be changed yet: fix that too. Then **Run** shows:
+`main` already calls it, but `review` must be allowed to change, so fix the `let` that makes it too. Then **Run** shows:
 
 ```
 Pizza: ****

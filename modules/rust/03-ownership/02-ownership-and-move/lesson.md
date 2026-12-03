@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(7|seven)(\s*[:,;(—-].*|\s+(because|since|as)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(7|seven)(:\d+)?(\s*[,;:(—-]?\s*(because|since|as|where|player|the|it|that)\b.*)?'''
 match = "regex"
 hint = "an i32 is copied, a String is moved: find the line that uses a String after it moved."
 +++
@@ -18,7 +18,7 @@ So `let b = a;` with a `String` **moves** the value: `b` owns it now, and `a` ca
 
 A value that lives wholly on the stack, such as an `i32`, is cheap to copy, so `let b = a;` with an `i32` **copies** it: both stay usable. The compiler calls such types `Copy`.
 
-Using a moved variable is error E0382, "borrow of moved value". `println!` only looks at a value, which Rust calls **borrowing**; **Borrowing** has more.
+Using a moved variable is error E0382, "borrow of moved value". `println!` only looks at a value, which Rust calls **borrowing**; the lesson *Borrowing* has more.
 
 ## Example
 
@@ -67,4 +67,4 @@ Type the line number (a whole number) in the answer box, then press **Check**. P
 
 ## Check
 
-The answer must be line 7 (`7`, `line 7`, `seven`, or `7:25` as the arrow writes it, with a reason after it allowed). Line 3 copies the `i32`, so `score` is still usable on line 6; line 5 moves `player`'s `String` to `winner`, so using `player` on line 7 is error E0382. Measured with cargo 1.90: error E0382, "borrow of moved value" for `player`, at `src/main.rs:7:25`, with `value moved here` under line 5. The Example's message is from a real run too (cut after line 5's marker).
+The answer must be line 7 (`7`, `line 7`, `seven`, or `7:25` as the arrow writes it, with a reason after it allowed when it starts with a word such as `because`, `where` or `player`, so a second line such as `7, 6` fails). Line 3 copies the `i32`, so `score` is still usable on line 6; line 5 moves `player`'s `String` to `winner`, so using `player` on line 7 is error E0382. Measured with cargo 1.90: error E0382, "borrow of moved value" for `player`, at `src/main.rs:7:25`, with `value moved here` under line 5. The Example's message is from a real run too (cut after line 5's marker).

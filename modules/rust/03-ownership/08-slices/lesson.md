@@ -19,11 +19,11 @@ timeout_secs = 30
 
 A **slice** is a reference to part of something. `&text[0..3]` is a `&str` holding bytes 0, 1 and 2 of `text`: as in a range, the end is left out. Leave out the start, `[..n]`, to begin at 0, or the end, `[n..]`, to run to the last byte.
 
-Positions count **bytes**. A plain English letter or digit is one byte, but `é` is two, and a slice that cuts through a character stops the program. So this lesson's text uses plain letters and digits only.
+Positions count **bytes**. A plain letter or digit is one byte, but `é` is two, and a slice cutting through a character stops the program, so this lesson uses plain letters and digits only.
 
-An **array** is a fixed number of values of one type: `[61, 58, 57]`. A slice of `i32` values has the type `&[i32]`. `.len()` gives an array's or a slice's length. `{:?}` in `println!` shows a whole array or slice, as `[58, 57]`.
+An **array** is a fixed number of values of one type: `[61, 58, 57]`. A slice of `i32` values has the type `&[i32]`, and `&` of an array is a slice of all of it. `.len()` gives their length. `{:?}` in `println!` shows a whole array or slice, as `[58, 57]`.
 
-A function can return a slice of what it's given: its return type is then `&str` or `&[i32]`.
+A function can return a slice of what it's given, typed `&str` or `&[i32]`.
 
 ## Example
 
