@@ -38,15 +38,15 @@ ignored)
   fi
   ;;
 no-junk)
-  for p in $junk; do
-    if g ls-files --error-unmatch -- "$p" >/dev/null; then
-      fail "$(junk_name "$p") is still staged or tracked. Unstage it before you commit."
-      break
-    fi
-  done
   for c in $(g rev-list "$tip..HEAD"); do
     if changed_in "$c" | grep -qx -e notes.tmp -e .DS_Store -e 'photos/.*'; then
       fail "A new commit holds junk files. Press Reset and keep them out of every commit."
+      exit 0
+    fi
+  done
+  for p in $junk; do
+    if g ls-files --error-unmatch -- "$p" >/dev/null; then
+      fail "$(junk_name "$p") is still staged. Unstage it before you commit."
       break
     fi
   done

@@ -30,7 +30,7 @@ pick 8c41d07 Fix spelling in rules
 - `fixup` (`f`): fold it into the commit above, keeping only that one's message;
 - `drop`: throw the commit and its change away.
 
-Save and close, and Git replays the list. Git's editor is vi, or nano on Ubuntu and WSL, or one you've set; `GIT_EDITOR=nano` in front picks nano.
+Save and close, and Git replays the list. Git's editor is vi, or nano on Ubuntu and WSL, or the editor you've set for Git; `GIT_EDITOR=nano` in front picks nano.
 
 ## Example
 
@@ -64,7 +64,7 @@ Your work folder is Sam's recipe book. The curry went in as three commits: "Add 
 
 3. Run `git log --oneline` and `cat curry.md` to see the result.
 
-If nano isn't installed (some Macs), use `GIT_EDITOR=vi`: move to a `pick`, type `cw` then `f` and `Esc` to change it, and `:wq` then Enter to save and close. `GIT_EDITOR=nvim` works too if you did the **Vim** course. Press **Check** when you're done. Press **Reset** to start again.
+If nano isn't installed, use `GIT_EDITOR=vi`: move to a `pick`, type `cw` then `f` and `Esc` to change it, and `:wq` then Enter to save and close. `GIT_EDITOR=nvim` works too if you did the **Vim** course. Press **Check** when you're done. Press **Reset** to start again.
 
 ## Hint
 

@@ -64,6 +64,8 @@ $ git status --short
 2. Check with `git status` that only `.gitignore` is left.
 3. Commit `.gitignore`, with any message.
 
+If `.DS_Store` doesn't appear in `git status`, your own Git settings already hide it: list it anyway.
+
 Keep the three junk items on disk: ignoring isn't deleting. Press **Check** when you're done. Press **Reset** to start again.
 
 ## Hint

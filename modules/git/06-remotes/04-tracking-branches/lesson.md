@@ -25,6 +25,8 @@ A branch you made yourself tracks nothing, and the remote doesn't have it. To se
 $ git push -u origin <branch>
 ```
 
+Put your branch name in place of `<branch>`.
+
 `git branch -vv` shows each branch's upstream in square brackets.
 
 ## Example
@@ -43,7 +45,7 @@ Older Git words the third line as "Branch 'soups' set up to track remote branch 
 
 ## Try it
 
-In `recipes`, Sam has a branch `desserts` with a lemon slice recipe on it. Only his clone has it so far: `shared.git` doesn't.
+In `recipes`, Sam has a branch `desserts` with a lemon slice recipe on it. Only Sam's clone has it so far: `shared.git` doesn't.
 
 1. `cd recipes`, and run `git branch -vv`: `desserts` has no upstream.
 2. Push `desserts` to `shared.git` so that it tracks `origin/desserts`, with one command.

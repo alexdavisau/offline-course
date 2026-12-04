@@ -30,10 +30,10 @@ A shared repository holds 4 commits. Sam and Priya each clone it, so each clone 
 Priya makes 2 commits and pushes them:
 
 - the shared repository now holds **6**;
-- Sam's clone still holds **4**: he hasn't fetched;
+- Sam's clone still holds **4**: Sam hasn't fetched;
 - Priya's clone holds **6**.
 
-When Sam fetches, his clone gets Priya's 2 commits as well.
+When Sam fetches, Sam's clone gets Priya's 2 commits as well.
 
 ## Try it
 

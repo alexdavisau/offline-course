@@ -21,7 +21,7 @@ The **message** (after `-m`, in quotes) says what the commit does, for whoever r
 
 Git also records the **author**, a name and email address, and the date. This course's repositories already have their author set: Sam Learner.
 
-Always give `-m`. Without it, Git opens a text editor for the message: vi, or nano on Ubuntu and WSL, or the editor you've set for Git. To leave with no commit made: in vi, press Esc, type `:q!` and press Enter; in nano, press **Ctrl+X**.
+Always give `-m`. Without it, Git opens a text editor for the message: vi, or nano on Ubuntu and WSL, or the editor you've set for Git. To leave with no commit made: in vi, press Esc, type `:q!`, Enter; in nano, press **Ctrl+X**: the message is still empty, so Git makes no commit.
 
 ## Example
 
@@ -34,9 +34,20 @@ $ git commit -m "Add a shopping list"
  create mode 100644 shopping.txt
 ```
 
-The first line names the branch, the new commit's short ID (yours will be different) and the message. Then it counts what changed.
+The first line names the branch, the new commit's short ID and the message. Then it counts what changed. Your IDs will be different.
 
 Your prompt and paths will look different.
+
+## On your own repositories
+
+Outside this course, Git needs your name and email once before your first commit:
+
+```
+$ git config --global user.name "Your Name"
+$ git config --global user.email you@example.com
+```
+
+Don't run them in the course terminal: this course's repositories already have their author, and `--global` would change your own computer's settings.
 
 ## Try it
 

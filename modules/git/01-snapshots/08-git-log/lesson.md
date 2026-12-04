@@ -15,7 +15,7 @@ timeout_secs = 10
 
 ## Concept
 
-`git log` lists the commits, newest first. Each one shows its **ID** (a long code that names that commit), its author, its date and its message. When the list is longer than the screen, Git shows it one screen at a time: press Space for more, and `q` to leave.
+`git log` lists the commits, newest first. Each one shows its **ID** (a long code that names that commit; Git also calls it a hash), its author, its date and its message. When the list is longer than the screen, Git shows it one screen at a time: press Space for more, and `q` to leave.
 
 `git log --oneline` is the short form: one line per commit, a short ID and the message.
 
@@ -44,7 +44,7 @@ $ git log --oneline
 $ git status > status.txt
 ```
 
-The last line prints nothing: the status went into `status.txt`. The IDs in your repositories will be different.
+The last line prints nothing: the status went into `status.txt`. Your IDs will be different.
 
 Your prompt and paths will look different.
 

@@ -15,7 +15,7 @@ timeout_secs = 10
 
 ## Concept
 
-When **both** branches have new commits since they parted, Git can't just slide a name forward. It compares three snapshots: the commit where the branches parted (their **merge base**) and the latest commit on each side. Changes made on either side are combined, and Git saves the result as a **merge commit**: a commit with **two parents**, one from each branch.
+When **both** branches have new commits since they parted, Git can't just slide a name forward. It compares three snapshots: the commit where the branches parted (their **merge base**) and the latest commit on each side. Git combines both sides' changes and saves the result as a **merge commit**: a commit with **two parents**, one from each branch.
 
 Git writes the merge commit's message for you ("Merge branch 'drafts'") and opens a text editor so you can change it (vi, or nano on Ubuntu and WSL, or the editor you've set for Git). Add `--no-edit` to keep Git's message without opening an editor:
 
@@ -23,7 +23,7 @@ Git writes the merge commit's message for you ("Merge branch 'drafts'") and open
 $ git merge --no-edit drafts
 ```
 
-If an editor opens anyway, accept the message: in vi press Esc, type `:wq` and press Enter; in nano press **Ctrl+X**.
+If an editor opens anyway, accept the message: in vi press Esc, type `:wq`, Enter; in nano press **Ctrl+X**.
 
 `git log --oneline --graph` draws the history with lines, so you can see the two sides join.
 
