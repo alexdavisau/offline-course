@@ -49,6 +49,8 @@ Output:
 9
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 With tabs `tabstop` columns wide, tab stops start at column 1, then every `tabstop` columns after it. `main.lua` stores `tabstop` and a width, `columns`.

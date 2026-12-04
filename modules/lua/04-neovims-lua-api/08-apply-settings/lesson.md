@@ -56,7 +56,6 @@ run = ["nvim", "--clean", "-l", "$LESSON_DIR/check.lua"]
 env = { GOAL = "signs" }
 timeout_secs = 10
 
-
 [run]
 cmd = ["nvim", "--clean", "-l", "main.lua"]
 +++
@@ -85,6 +84,8 @@ scrolloff is 3
 ```
 
 `vim.o` is a table too, so `vim.o[name]` reads or sets the option whose name is in `name`.
+
+Copy it into `main.lua` and press **Run** to see it for yourself.
 
 ## Try it
 

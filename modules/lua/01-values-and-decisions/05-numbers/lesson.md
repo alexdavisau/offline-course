@@ -49,6 +49,8 @@ Output:
 
 The last line is 1, so 17 is an odd number.
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 A tab stop sits every `tabstop` columns. `main.lua` stores a window width in `columns` and the tab width in `tabstop`. Make it print two whole numbers, one per line:

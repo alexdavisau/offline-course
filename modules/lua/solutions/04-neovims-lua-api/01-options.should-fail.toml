@@ -1,0 +1,15 @@
+[[fail]]
+why = "the printed values typed in, not read from vim.o"
+message = "not the values typed in"
+[fail.files]
+"main.lua" = """
+-- 1. tabstop to 4:
+vim.o.tabstop = 4
+
+-- 2. wrap off:
+vim.o.wrap = false
+
+-- 3. Print vim.o.tabstop, then vim.o.wrap:
+print(4)
+print(false)
+"""

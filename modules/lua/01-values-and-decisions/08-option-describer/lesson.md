@@ -78,6 +78,8 @@ Output:
 long lines run on
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` stores four settings. Below them, print one sentence for each, worked out from the values:

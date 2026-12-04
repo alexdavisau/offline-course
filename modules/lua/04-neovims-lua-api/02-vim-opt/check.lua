@@ -22,5 +22,24 @@ if got.wi ~= "*.o,*.pyc,*.tmp" then
   return L.fail("wildignore doesn't hold *.o, *.pyc and *.tmp, in that order, yet")
 end
 if not L.same_lines(lines, { "*.o,*.pyc,*.tmp" }) then
-  L.fail("main.lua should print one line: vim.o.wildignore")
+  return L.fail("main.lua should print one line: vim.o.wildignore")
+end
+-- The printed line must be read from the option, not typed in: run it
+-- again with *.pyc stored as *.pyo whenever wildignore is set, so it
+-- prints *.o,*.pyo,*.tmp. A print("*.o,*.pyc,*.tmp") still prints .pyc.
+-- Only judged when the swap took (vim.o and vim.opt both go through
+-- nvim_set_option_value; vim.cmd doesn't).
+local swap = [[
+local set_option = vim.api.nvim_set_option_value
+vim.api.nvim_set_option_value = function(name, value, opts)
+  if name == "wildignore" and type(value) == "string" then
+    value = value:gsub("%*%.pyc", "*.pyo")
+  end
+  return set_option(name, value, opts)
+end
+]]
+local again, again_lines, again_code = L.probe(swap .. text, report)
+if again_code == 0 and again and again.wi == "*.o,*.pyo,*.tmp"
+  and not L.same_lines(again_lines, { "*.o,*.pyo,*.tmp" }) then
+  L.fail("main.lua should print vim.o.wildignore itself, not the list typed in")
 end

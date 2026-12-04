@@ -52,11 +52,22 @@ function M.error_line(text, name)
   return first
 end
 
+-- The result of the first run stopped at its deadline, if any (see run).
+local timed_out
+
 -- Runs a Lua file the way Run does (nvim --clean -l), in the folder cwd
 -- (the working copy by default). Returns a list of the lines it printed,
 -- the exit code, and the raw text. print writes to stderr under -l; stdout
 -- is read too, in case a Neovim version writes it there.
+-- Once one run is stopped at the 4-second deadline (exit code 124), every
+-- later run in this check gives that same result at once instead of
+-- waiting again: a loop that never ends would otherwise run into the
+-- check's own timeout, and the learner would see "the check took longer
+-- than 10 s" instead of the message below.
 function M.run(path, cwd)
+  if timed_out then
+    return unpack(timed_out)
+  end
   local r = vim.system({ vim.v.progpath, "--clean", "-l", path }, {
     cwd = cwd or M.work,
     text = true,
@@ -76,7 +87,11 @@ function M.run(path, cwd)
       lines[#lines + 1] = vim.trim(line)
     end
   end
-  return lines, r.code, text, (r.stdout or ""):gsub("\r", "")
+  local stdout = (r.stdout or ""):gsub("\r", "")
+  if r.code == 124 then
+    timed_out = { lines, r.code, text, stdout }
+  end
+  return lines, r.code, text, stdout
 end
 
 -- Runs text with code added at its end, where the file's own local

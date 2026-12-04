@@ -87,6 +87,8 @@ print(a.x)
 
 This shows `1`: `b` is a new table, so changing it leaves `a` alone. `local b = a` would have made `b` another name for the same table.
 
+Copy it into `main.lua` and press **Run** to see it for yourself.
+
 ## Try it
 
 The lesson has two files. Finish `settings.lua`; its comments list three steps:

@@ -26,5 +26,29 @@ if not vim.deep_equal(buf, want) then
   return L.fail("the buffer's lines aren't the three the task gives: lines count from 0, so the second line is line 1")
 end
 if not L.same_lines(lines, { "3", "tabstop = 4" }) then
-  L.fail("main.lua should print two lines: the line count, then the second line")
+  return L.fail("main.lua should print two lines: the line count, then the second line")
+end
+-- The printed lines must be read from the buffer, not typed in: run it
+-- again with every line set changed on the way in (each 4 made a 6, and a
+-- list = true line added after number = true), so the buffer ends with
+-- four lines and prints 4 and tabstop = 6. A print(3) still prints 3.
+-- Only judged when the buffer came out as expected.
+local vary = [[
+local set_lines = vim.api.nvim_buf_set_lines
+vim.api.nvim_buf_set_lines = function(buf, first, stop, strict, list)
+  local changed = {}
+  for _, line in ipairs(list) do
+    changed[#changed + 1] = (line:gsub("4", "6"))
+    if line == "number = true" then
+      changed[#changed + 1] = "list = true"
+    end
+  end
+  return set_lines(buf, first, stop, strict, changed)
+end
+]]
+local again, again_lines, again_code = L.probe(vary .. text, report)
+if again_code == 0 and again
+  and vim.deep_equal(again.lines, { "# settings", "tabstop = 6", "number = true", "list = true" })
+  and not L.same_lines(again_lines, { "4", "tabstop = 6" }) then
+  L.fail("main.lua should print the line count and the second line as the buffer has them, not values typed in")
 end
