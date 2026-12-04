@@ -670,3 +670,47 @@ async fn offline_upload_duplicate_for_a_deleted_course_has_no_outcome() {
         assert!(r.get("passed").is_none(), "{again:?}");
     }
 }
+
+/// The same for a course still loaded but no longer shown to this learner
+/// (its visibility changed): the phone drops it too, so a duplicate carries
+/// no `passed` (Plan 22 review minor: `course_here` ignored visibility).
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_upload_duplicate_for_a_hidden_course_has_no_outcome() {
+    let env = Env::new();
+    env.import(&larch("1.0.0", "blue")).await;
+    let sent = json!([change(
+        "h1",
+        "1.0.0",
+        "colour",
+        json!("red"),
+        true,
+        now() - 60
+    )]);
+    let first = env.statuses(&env.lee, sent.clone()).await;
+    assert_eq!(status_of(&first), ["recorded"], "{first:?}");
+    assert_eq!(first[0]["passed"], json!(false), "{first:?}");
+    let (status, v) = env
+        .json(
+            Method::PUT,
+            "/api/manage/courses/larch/visibility",
+            Some(&env.fay),
+            Some(json!({"mode": "only", "targets": [{"user": env.kim.id}]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let again = env.statuses(&env.lee, sent.clone()).await;
+    assert_eq!(status_of(&again), ["duplicate"], "{again:?}");
+    assert!(again[0].get("passed").is_none(), "{again:?}");
+    // Kim still sees it: her own resend keeps its outcome.
+    let kims = json!([change(
+        "k1",
+        "1.0.0",
+        "colour",
+        json!("red"),
+        true,
+        now() - 30
+    )]);
+    env.statuses(&env.kim, kims.clone()).await;
+    let again = env.statuses(&env.kim, kims).await;
+    assert_eq!(again[0]["passed"], json!(false), "{again:?}");
+}

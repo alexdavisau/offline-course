@@ -216,14 +216,21 @@ async fn preview_python_check_runs_in_sandbox() {
 /// and passes once it is ready.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_waits_while_python_starts() {
+    // Made here, not on the thread below: with no Python runtime this panics
+    // at once with the reason. On the thread, the panic left the start
+    // unsettled and the check waited for ever.
+    let sandbox = sandbox();
     let python = BuiltInPython::starting();
     let f = fixture(Some(python.clone()));
     let ready = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(500));
-        python.finish(Ok(sandbox()));
+        python.finish(Ok(sandbox));
     });
     let began = std::time::Instant::now();
-    let v = f.check().await;
+    // A time limit as well, so no other fault can hang the test run.
+    let v = tokio::time::timeout(std::time::Duration::from_secs(120), f.check())
+        .await
+        .expect("the check was still waiting for the built-in Python after 120 s");
     ready.join().unwrap();
     assert_eq!(v["passed"], true, "{v}");
     assert!(began.elapsed() >= std::time::Duration::from_millis(500));

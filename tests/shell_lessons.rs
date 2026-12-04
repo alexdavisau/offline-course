@@ -95,6 +95,48 @@ const MODULES: [(&str, &str); 6] = [
     ("security-practitioner-4", "security-practitioner-4"),
 ];
 
+/// Modules with `check.sh` lessons that this file leaves out, each with what
+/// runs their should-fail answers instead.
+const ELSEWHERE: [(&str, &str); 1] = [(
+    "git",
+    "`trainer validate modules/git` (the gates' validate step) sets each lesson up and runs its solution and should-fail answers",
+)];
+
+/// Every module with a lesson checked by `check.sh` is in [`MODULES`], or
+/// named in [`ELSEWHERE`] with what covers it, so a new course's shell
+/// checks can't go untested by being left off the list.
+#[test]
+fn every_module_with_check_sh_lessons_is_covered() {
+    let mut with_check_sh: Vec<String> = fs::read_dir(root().join("modules"))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().join("module.toml").is_file())
+        .filter(|e| {
+            let mut found = false;
+            for ch in fs::read_dir(e.path()).unwrap().filter_map(|c| c.ok()) {
+                if let Ok(ls) = fs::read_dir(ch.path()) {
+                    found |= ls
+                        .filter_map(|l| l.ok())
+                        .any(|l| l.path().join("check.sh").is_file());
+                }
+            }
+            found
+        })
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    with_check_sh.sort();
+    let mut covered: Vec<String> = MODULES
+        .iter()
+        .map(|(id, _)| id.to_string())
+        .chain(ELSEWHERE.iter().map(|(id, _)| id.to_string()))
+        .collect();
+    covered.sort();
+    assert_eq!(
+        with_check_sh, covered,
+        "add the module to MODULES (with its variants) or to ELSEWHERE (with what covers it)"
+    );
+}
+
 fn installed(shells: &[Shell]) -> Vec<&Shell> {
     shells
         .iter()

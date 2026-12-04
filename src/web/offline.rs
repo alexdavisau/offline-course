@@ -526,6 +526,7 @@ async fn answers(
             ));
         }
         let game = !game_off(&state, &who)?;
+        let viewer = viewer(&state, &headers)?;
         let mut versions = Versions::default();
         let mut saved: HashMap<(String, String), usize> = HashMap::new();
         let mut results = Vec::with_capacity(body.changes.len());
@@ -535,9 +536,10 @@ async fn answers(
                 .get("change_id")
                 .and_then(Value::as_str)
                 .map(str::to_string);
-            // Whether the change's course is still loaded: a duplicate for
-            // one deleted since carries no outcome, since the phone is
-            // about to drop it (no "Open the lesson to try again").
+            // Whether the change's course is still loaded and shown to this
+            // learner: a duplicate for one deleted or hidden since carries
+            // no outcome, since the phone is about to drop it (no "Open the
+            // lesson to try again").
             let mut course_here = false;
             let status = match parse_change(raw) {
                 Err(why) => Status::Refused(why),
@@ -553,7 +555,7 @@ async fn answers(
                             .snapshot()
                             .modules
                             .iter()
-                            .any(|m| m.id == c.module_id);
+                            .any(|m| m.id == c.module_id && viewer.sees(&m.id));
                         status
                     }
                     Err(e) => {

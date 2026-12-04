@@ -2,9 +2,9 @@
 // backup both print, worked out (the check also runs a copy with other text).
 use checkkit::*;
 
-/// The value `backup` is made from, with spaces dropped: what comes after
-/// `let backup =` (or `let mut backup: String =`) up to the `;`.
-fn backup_value(src: &str) -> Option<String> {
+/// The value `name` is made from, with spaces dropped: what comes after
+/// `let name =` (or `let mut name: String =`) up to the `;`.
+fn let_value(src: &str, name: &str) -> Option<String> {
     let code: String = code_only(src).split_whitespace().collect();
     let mut from = 0;
     while let Some(at) = code[from..].find("let") {
@@ -12,12 +12,31 @@ fn backup_value(src: &str) -> Option<String> {
         from = start + 3;
         let rest = &code[start + 3..];
         let rest = rest.strip_prefix("mut").unwrap_or(rest);
-        let Some(rest) = rest.strip_prefix("backup") else { continue };
+        let Some(rest) = rest.strip_prefix(name) else { continue };
         let rest = rest.strip_prefix(":String").unwrap_or(rest);
         let Some(rest) = rest.strip_prefix('=') else { continue };
         return rest.split(';').next().map(str::to_string);
     }
     None
+}
+
+/// What `backup` is made from, following plain names it is moved from
+/// (`let copy = original.clone(); let backup = copy;`), a few steps at most.
+fn backup_value(src: &str) -> Option<String> {
+    let mut made = let_value(src, "backup")?;
+    for _ in 0..3 {
+        let plain = !made.is_empty()
+            && made.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && !made.starts_with(|c: char| c.is_ascii_digit());
+        if !plain || made == "original" {
+            break;
+        }
+        match let_value(src, &made) {
+            Some(v) => made = v,
+            None => break,
+        }
+    }
+    Some(made)
 }
 
 fn main() {

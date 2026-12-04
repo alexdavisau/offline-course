@@ -7,9 +7,11 @@ hashlib.pbkdf2_hmac or scrypt fails every goal with cryptocheck.KDF_MESSAGE.
 """
 
 import ast
+import hashlib
 import os
 import re
 import sys
+import types
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.environ["MODULE_DIR"] + "/_lib")
@@ -31,8 +33,9 @@ STRETCHED = re.compile(r"pbkdf2\$([1-9][0-9]*)\$[0-9a-f]{32}\$[0-9a-f]{64}")
 MIN_ITERATIONS = 10000
 # The most the check can verify in its time. Each goal loads main.py, whose demo
 # lines upgrade Ben's record, and the goals call login and work hashes out
-# again: about a dozen hashes at the learner's count across the goals, which
-# share 20 s in the sandbox (about 0.17 s per 10,000 iterations, warm).
+# again: about eight hashes at the learner's count across the goals ("old" uses
+# a quick stand-in for kdf.py), which share 20 s in the sandbox (about 0.17 s
+# per 10,000 iterations, warm, with the sandbox to itself).
 MAX_ITERATIONS = 20000
 TOO_MANY = (
     "this check can only verify up to 20000 iterations in its time, so use a count "
@@ -82,6 +85,19 @@ def count_of(record):
     return int(match.group(1)) if match else None
 
 
+def quick_kdf():
+    """A stand-in for kdf.py with the same function: 32 bytes from the inputs, at once."""
+
+    def pbkdf2_sha256(password, salt, iterations):
+        if iterations < 1:
+            raise ValueError("iterations must be at least 1")
+        return hashlib.sha256(repr((password, salt, iterations)).encode()).digest()
+
+    stand_in = types.ModuleType("kdf")
+    stand_in.pbkdf2_sha256 = pbkdf2_sha256
+    return stand_in
+
+
 def run():
     msg = shape()
     if msg:
@@ -95,6 +111,12 @@ def run():
         if cc.compares_values(path):
             return "a hash is still compared with == or !=: use hmac.compare_digest for every comparison"
         return None
+    if goal == "old":
+        # This goal only asks whether the right password gets in, so the new
+        # record an upgrade makes isn't judged here ("upgrade" judges it).
+        # A quick stand-in for kdf.py keeps this goal from stretching at the
+        # learner's count, so the goals fit their shared time on a busy server.
+        sys.modules["kdf"] = quick_kdf()
     m = checkkit.load_module(path)
     if goal == "old":
         for pw in OLD:

@@ -12,21 +12,21 @@ hint = "^ and $ pin the match to the whole line: exactly three digits, nothing b
 
 ## Concept
 
-What you type after `/` is a **pattern**, not just text. Some characters stand for something else:
+What you type after `/` is a **pattern**: some characters stand for something else:
 
 | Character | Means |
 |---|---|
 | `.` | any one character |
 | `*` | the thing before it, any number of times (even none) |
-| `^` and `$` | the start and the end of the line |
-| `\d` | any digit, 0 to 9 |
-| `\<` and `\>` | the start and the end of a word |
+| `^` and `$` | start and end of the line |
+| `\d` | any digit |
+| `\<` and `\>` | start and end of a word |
 
 So `/^#` finds lines that start with `#`, and `/\<cat\>` finds `cat` as a whole word, as `*` does.
 
-Vim's default is that many other special characters need a backslash to be special: `\+` for "one or more", `\{3}` for "exactly 3". Start the pattern with `\v` (**very magic**) and they don't: `\v\d+` and `\v\d{3}` work as they do in most other tools. Then a real `+` or `{` needs the backslash instead.
+By default, many other special characters need a backslash: `\+` for "one or more", `\{3}` for "exactly 3". Start with `\v` (**very magic**) and they don't: `\v\d+` and `\v\d{3}` work as in most other tools, and a real `+` or `{` needs the backslash instead.
 
-To search for a special character itself, put a backslash before it: `/3\.5` finds `3.5`, not `305`.
+For a special character itself, put a backslash before it: `/3\.5` finds `3.5`, not `305`.
 
 ## Example
 

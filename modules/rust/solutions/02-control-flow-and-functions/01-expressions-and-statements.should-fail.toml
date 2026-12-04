@@ -14,3 +14,7 @@ answer = "16 or 22"
 [[fail]]
 why = "a second number after a comma"
 answer = "16, 22"
+
+[[fail]]
+why = "a second number in brackets"
+answer = "16 (or 22)"

@@ -26,7 +26,7 @@ Checks are Rust, as the Lua course's are Lua: the only program a learner needs i
   timeout_secs = 60
 
   [run]
-  cmd = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rust-target"']
+  cmd = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rust-target"', "--config", "profile.dev.debug=0"]
   timeout_secs = 30
   ```
 
@@ -41,7 +41,7 @@ Checks are Rust, as the Lua course's are Lua: the only program a learner needs i
   - `has_code(&src, ".clone()")` looks for code outside comments and strings.
   - `lesson.test(&src, TESTS, "filter")` adds hidden `#[test]` functions in a module `trainer_check` (with `use super::*;`) and runs them for at most 6 s. Tests report with `check_eq`, `check_close` or `fail`, never `assert!`.
   - `goal()` is the project goal's name.
-- **One Check of a lesson at a time.** The launcher takes a lock file, `.rust-target/trainer/locks/check-<lesson>.lock`, made with `create_new` before it touches the lesson's scratch crates and removed when the check ends, so two Checks of one lesson (two windows) take turns instead of sharing scratch crates. A second Check waits up to 45 s; a lock older than 90 s is left from a stopped Check (the app stops one after 60 s) and is cleared.
+- **One Check of a lesson at a time.** The launcher takes a lock file, `.rust-target/trainer/locks/check-<lesson>.lock`, made with `create_new` before it touches the lesson's scratch crates and removed when the check ends, so two Checks of one lesson (two windows) take turns instead of sharing scratch crates. A second Check waits up to 45 s; a lock older than 90 s is left from a stopped Check (the app stops one after 60 s) and is cleared. Only one waiter clears it: the clearing is done while holding a guard file, `check-<lesson>.clearing`, and the lock is checked again under it, so a second waiter that saw the same stale lock can't remove the first one's new lock.
 - The hidden tests' program is found from cargo's `Executable unittests src/main.rs (<path>)` line, reading from the first ` (` to the last `)`, so a data folder such as `C:\Users\Alex (Work)` works.
 - **A compiler error** reads: "your code doesn't compile yet. The first error is on line 4: cannot assign twice to immutable variable `x` (E0384). Press Run to see the compiler's full message". An error in the check's own hidden code (a function renamed) reads "your code compiles, but the check couldn't use it: …", with `lesson.keep_hint`.
 - **Edition 2021**, in every `Cargo.toml` and scratch crate.

@@ -41,6 +41,8 @@ dark
 light
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 In `main.lua`:
@@ -64,4 +66,4 @@ A number and `false` go without quotes.
 
 ## Check
 
-After `main.lua` runs, `tabstop` must be 4 and `wrap` must be off, and the file must print the two lines above.
+After `main.lua` runs, `tabstop` must be 4 and `wrap` must be off, and the file must print the two lines above. The check runs it a second time with each setting shifted (`tabstop` set 2 higher, `wrap` the other way), where it must print `6` and `true`: so the lines must be read from `vim.o`, not typed in.

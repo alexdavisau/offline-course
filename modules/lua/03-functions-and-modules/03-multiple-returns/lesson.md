@@ -52,6 +52,8 @@ Output:
 ant to cat
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 Write a function `tab_stops(columns, tabstop)` that returns **two** values: how many whole tab stops fit in `columns`, and how many columns are left over (as in **Numbers and sums**).

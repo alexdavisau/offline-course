@@ -51,6 +51,8 @@ pear
 plum
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` stores three file types in a list, `filetypes`. Below it:

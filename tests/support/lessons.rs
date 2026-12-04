@@ -9,10 +9,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Mutex;
+#[cfg(feature = "sandbox")]
+use std::sync::{Arc, OnceLock};
 
 use trainer::check::{CheckOutcome, CheckSpec};
 use trainer::module::{load_module, Lesson, Module};
+#[cfg(feature = "sandbox")]
 use trainer::sandbox::{LessonInputs, Sandbox, SandboxConfig, SandboxExec};
 use trainer::validate::run_in_with;
 
@@ -20,12 +23,14 @@ use trainer::validate::run_in_with;
 pub type Files = Vec<(String, Vec<u8>)>;
 
 /// The tests' scratch folders are ordinary folders, not a sized tmpfs.
+#[cfg(feature = "sandbox")]
 pub fn dev_cfg(scratch: &Path) -> SandboxConfig {
     let mut cfg = SandboxConfig::new(crate::support::runtime_dir(), scratch);
     cfg.dev_scratch = true;
     cfg
 }
 
+#[cfg(feature = "sandbox")]
 pub fn rt() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RT.get_or_init(|| {
@@ -37,12 +42,14 @@ pub fn rt() -> &'static tokio::runtime::Runtime {
     })
 }
 
+#[cfg(feature = "sandbox")]
 struct Shared {
     sandbox: Arc<Sandbox>,
     _scratch: tempfile::TempDir,
 }
 
 /// The sandbox the tests share: 4 slots, with a long slot wait (see below).
+#[cfg(feature = "sandbox")]
 pub fn shared() -> &'static Arc<Sandbox> {
     static S: OnceLock<Shared> = OnceLock::new();
     &S.get_or_init(|| {
@@ -162,6 +169,7 @@ pub fn has_python(spec: &CheckSpec) -> bool {
 
 /// The lesson's check through the sandbox `sb`, as the server runs it: on
 /// a blocking thread, with the lesson folder standing in as the work dir.
+#[cfg(feature = "sandbox")]
 pub fn check_with(sb: &Arc<Sandbox>, m: &Module, l: &Lesson, work: Files) -> CheckOutcome {
     let exec = SandboxExec::new(sb.clone(), LessonInputs::new(m, l, work).unwrap());
     let _rt = rt().enter();
@@ -169,6 +177,7 @@ pub fn check_with(sb: &Arc<Sandbox>, m: &Module, l: &Lesson, work: Files) -> Che
 }
 
 /// The lesson's check through the shared sandbox.
+#[cfg(feature = "sandbox")]
 pub fn sandbox_check(m: &Module, l: &Lesson, work: Files) -> CheckOutcome {
     check_with(shared(), m, l, work)
 }

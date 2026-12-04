@@ -1,5 +1,5 @@
 id = "rust"
-version = "0.1.0"
+version = "0.1.1"
 title = "Rust"
 kind = "tech"
 summary = "Rust from the start: values, control flow, functions, ownership and borrowing, structs and enums, towards a log summariser. Needs Rust's cargo on your computer and the local app."

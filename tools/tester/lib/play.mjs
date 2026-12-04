@@ -20,6 +20,27 @@ export const moduleHash = (course) => `#/m/${enc(course)}`;
 export const lessonHash = (course, key) => `#/l/${enc(course)}/${enc(key)}`;
 export const isStory = (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/story");
 
+/** Whether the page is as narrow as the app's phone layout (800 px or less; unknown counts as narrow). */
+export function atPhoneWidth(page) {
+  const w = page.viewportSize?.()?.width;
+  return !w || w <= 800;
+}
+
+/**
+ * At phone width in the server role, a lesson past the phone window shows a
+ * card ("Not open on this phone yet", "Do this one on your computer" or
+ * "Needs signal") with no work area and no Check (web/views/phone.js
+ * `phoneAwayPage`). Returns the not-played reason when that card shows,
+ * else null.
+ */
+export async function phoneAway(page) {
+  // At desktop width the card would be a bug in the app, not a reason to skip.
+  if (!atPhoneWidth(page)) return null;
+  const card = page.locator("#view .phone-away-page .phone-away h2");
+  if (!(await card.count())) return null;
+  return `the phone says "${(await card.first().innerText()).trim()}"`;
+}
+
 /** Runs `fn` as the recorder's step `name`; the step ends whatever happens. */
 async function step(rec, name, ctx, fn) {
   await rec.begin(name, { course: ctx.course, lesson: ctx.key });
@@ -78,11 +99,17 @@ export async function openLesson(act, ctx, { next = false } = {}) {
     link = page.locator(`${PASS_LINK}[href="${href}"]`);
   } else {
     await toCourse(act, ctx.course);
+    // At phone width a lesson past the phone window is a row with no link.
+    if (atPhoneWidth(page) && await page.locator(`#view ol.lessons li.phone-locked[data-lesson="${ctx.key}"]`).count()) {
+      return { notPlayed: "the phone says \"Not open on this phone yet\"" };
+    }
     link = page.locator(`ol.lessons a[href="${href}"]`);
   }
   const first = ctx.workArea === "story" ? page.waitForResponse(isStory, { timeout: act.stepMs }) : null;
   first?.catch(() => {}); // awaited below; a lesson that never opens mustn't leave it unhandled
   await act.click(link);
+  const away = await phoneAway(page);
+  if (away) return { notPlayed: away };
   // The server's answer to "can it be played here" (design §11).
   const card = page.locator("#view .local-only-card");
   if (await card.count()) {
@@ -200,6 +227,8 @@ export async function playLesson(act, ctx, solution, { beforePath, wrongFirst, v
  */
 export async function enterSolution(act, ctx, solution) {
   const page = act.page;
+  const away = await phoneAway(page);
+  if (away) return { status: "not played", reason: away };
   await showPanel(act, "work");
   const scope = ctx.workArea === "story" ? "#view section.story-final" : "#view";
   if (solution.kind === "answer") {

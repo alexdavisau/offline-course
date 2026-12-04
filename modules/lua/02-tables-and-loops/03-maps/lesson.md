@@ -51,6 +51,8 @@ Output:
 5
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` has a map, `opts`, and a variable `name` holding the name of one key. Below them:

@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(7|seven)(:\d+)?(\s*[,;:(—-]?\s*(because|since|as|where|player|the|it|that)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(7|seven)(:\d+)?(\s*\(\s*\d+(\s*[-+*/x]\s*\d+)+\s*\))?(\s*[,;:(—-]?\s*(because|since|as|where|player|the|it|that)\b.*)?'''
 match = "regex"
 hint = "an i32 is copied, a String is moved: find the line that uses a String after it moved."
 +++

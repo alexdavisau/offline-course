@@ -50,6 +50,8 @@ tea: $4
 cake: $6
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` calls a function, `describe`, that doesn't exist yet. Write it above the calls: it takes a setting's name and its value, and **returns** the text `name = value`, so `describe("wrap", false)` returns `"wrap = false"`.
