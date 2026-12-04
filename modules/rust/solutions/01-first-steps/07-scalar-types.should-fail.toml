@@ -1,0 +1,41 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "divided whole numbers, then converted"
+message = "lost its fraction"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let total = 22;
+    let count = 3;
+    // Print the average (total divided by count) to one decimal place.
+    let average = (total / count) as f64;
+    println!("average: {:.1}", average);
+}
+"""
+
+[[fail]]
+why = "no decimal places set"
+message = "7.333"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let total = 22;
+    let count = 3;
+    // Print the average (total divided by count) to one decimal place.
+    let average = total as f64 / count as f64;
+    println!("average: {average}");
+}
+"""
+
+[[fail]]
+why = "the average typed in"
+message = "not typed in"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let total = 22;
+    let count = 3;
+    // Print the average (total divided by count) to one decimal place.
+    println!("average: 7.3");
+}
+"""

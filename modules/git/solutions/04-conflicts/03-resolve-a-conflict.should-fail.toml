@@ -1,0 +1,19 @@
+[[fail]]
+why = "committed with the markers still in"
+steps = "git add tomato-soup.md\ngit commit -q -m \"Merge spicy\"\n"
+message = "conflict markers"
+
+[[fail]]
+why = "kept only main's side"
+steps = "printf '%s\\n' '# Tomato soup' '' '## Ingredients' '' '- 6 tomatoes' '- 1 onion' '- 2 cups stock' '- 1 red chilli' '' '## Method' '' '1. Soften the onion.' '2. Add the tomatoes and stock.' '3. Simmer for 30 minutes, then blend.' > tomato-soup.md\ngit add tomato-soup.md\ngit commit -q -m \"Merge spicy\"\n"
+message = "chilli"
+
+[[fail]]
+why = "fixed and staged but never committed"
+steps = "printf '%s\\n' '# Tomato soup' '' '## Ingredients' '' '- 6 tomatoes' '- 1 onion' '- 2 cups stock' '- 1 red chilli' '' '## Method' '' '1. Soften the onion.' '2. Add the tomatoes and stock.' '3. Simmer for 30 minutes, then blend with a chilli.' > tomato-soup.md\ngit add tomato-soup.md\n"
+message = "isn't committed yet"
+
+[[fail]]
+why = "fixed the file but never staged it"
+steps = "printf '%s\\n' '# Tomato soup' '' '## Ingredients' '' '- 6 tomatoes' '- 1 onion' '- 2 cups stock' '- 1 red chilli' '' '## Method' '' '1. Soften the onion.' '2. Add the tomatoes and stock.' '3. Simmer for 30 minutes, then blend with a chilli.' > tomato-soup.md\n"
+message = "unmerged"

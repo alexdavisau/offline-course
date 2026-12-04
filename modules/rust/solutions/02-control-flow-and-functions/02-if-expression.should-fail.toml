@@ -1,0 +1,75 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "> where >= is needed"
+message = "use >="
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let mark = 72;
+    // Pick the grade with if, store it in grade, then print it.
+    let grade = if mark > 85 {
+        "distinction"
+    } else if mark > 65 {
+        "credit"
+    } else if mark > 50 {
+        "pass"
+    } else {
+        "fail"
+    };
+    println!("grade: {grade}");
+}
+"""
+
+[[fail]]
+why = "a println! in each block"
+message = "let grade = if"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let mark = 72;
+    // Pick the grade with if, store it in grade, then print it.
+    if mark >= 85 {
+        println!("grade: distinction");
+    } else if mark >= 65 {
+        println!("grade: credit");
+    } else if mark >= 50 {
+        println!("grade: pass");
+    } else {
+        println!("grade: fail");
+    }
+}
+"""
+
+[[fail]]
+why = "the grade typed in"
+message = "don't type it in"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let mark = 72;
+    // Pick the grade with if, store it in grade, then print it.
+    let grade = if mark >= 0 { "credit" } else { "fail" };
+    println!("grade: {grade}");
+}
+"""
+
+[[fail]]
+why = "lowest condition tested first"
+message = "grade: credit"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let mark = 72;
+    // Pick the grade with if, store it in grade, then print it.
+    let grade = if mark >= 50 {
+        "pass"
+    } else if mark >= 65 {
+        "credit"
+    } else if mark >= 85 {
+        "distinction"
+    } else {
+        "fail"
+    };
+    println!("grade: {grade}");
+}
+"""

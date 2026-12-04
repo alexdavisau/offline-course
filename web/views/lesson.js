@@ -352,6 +352,7 @@ function prepareImages(root, viewer) {
 
 /** The trust dialog's line for a lesson-mode Neovim pane. */
 const NEOVIM_TRUST = "Opening this lesson in Neovim runs the module's own Neovim config and plugins on your computer.";
+const SETUP_TRUST = "Opening this lesson's terminal first runs the module's setup command on your computer, to prepare the lesson's files.";
 
 /** "light" or "dark": what the page is drawn in right now. */
 function pageScheme(theme) {
@@ -977,14 +978,22 @@ function workArea(kind, id, key, l, ctx) {
       host.replaceChildren();
       notice.hidden = true;
       // A lesson-mode Neovim runs a downloaded module's own config as soon
-      // as it starts, so ask for trust before connecting (the socket refuses
-      // too, but a browser can't read why).
-      if (kind === "neovim") {
+      // as it starts, and a terminal lesson with a setup runs it the first
+      // time, so ask for trust before connecting (the socket refuses too,
+      // but a browser can't read why). The preflight also runs the setup:
+      // if that fails, the panel says why and offers Reopen.
+      if (kind === "neovim" || l.setup) {
         let out;
         try {
-          out = await ctx.trusted(() => api.ptyReady(id, key), NEOVIM_TRUST);
+          out = await ctx.trusted(() => api.ptyReady(id, key), kind === "neovim" ? NEOVIM_TRUST : SETUP_TRUST);
         } catch (e) {
-          if (ctx.live() && mine === opening) ctx.showError(e);
+          if (!ctx.live() || mine !== opening) return;
+          if (l.setup && e && e.status === 422) {
+            notice.replaceChildren(h("span", {}, e.message), h("button", { onclick: open }, "Reopen"));
+            notice.hidden = false;
+          } else {
+            ctx.showError(e);
+          }
           return;
         }
         if (!ctx.live() || mine !== opening) return;

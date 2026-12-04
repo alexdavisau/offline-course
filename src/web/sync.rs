@@ -117,14 +117,26 @@ async fn new_pairing_key(State(state): State<AppState>, headers: HeaderMap) -> A
     Ok(Json(json!({"key": key, "expires_at": expires_at, "pair_url": pair_url})).into_response())
 }
 
-/// The signed-in user's devices.
+/// The signed-in user's devices, the one asking (an app sign-in's own
+/// device) with `this_device: true`.
 async fn list_devices(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
     let who = learner(&state, &headers)?;
-    let devices = server(&state)?
-        .devices
-        .list(&who.id)
-        .map_err(device_error)?;
-    Ok(Json(devices).into_response())
+    let server = server(&state)?;
+    let devices = server.devices.list(&who.id).map_err(device_error)?;
+    let mine = match super::auth::session_cookie(&headers) {
+        Some(secret) => server.sessions.device_of(&secret).map_err(internal)?,
+        None => None,
+    };
+    let list: Vec<Value> = devices
+        .into_iter()
+        .map(|d| {
+            let this = mine.as_deref() == Some(d.id.as_str());
+            let mut v = json!(d);
+            v["this_device"] = json!(this);
+            v
+        })
+        .collect();
+    Ok(Json(list).into_response())
 }
 
 /// Revokes one of the signed-in user's own devices: 204, or 404 for a

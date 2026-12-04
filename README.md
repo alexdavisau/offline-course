@@ -34,7 +34,9 @@ What else each course needs:
 | Vim | Neovim 0.10 or later, and from source the built-in Python for two lessons |
 | Neovim config | Neovim 0.10 or later |
 | Lua | Neovim 0.10 or later (Neovim config's **Get set up** chapter installs it) |
+| Rust | Rust's `cargo` 1.70 or later, and the local app (its first lesson, **Install Rust**, walks you through it) |
 | Shell | A Unix shell: built in on macOS and Linux; WSL on Windows |
+| Git | Git 2.28 or later and a Unix shell (WSL on Windows), with the local app; finish Shell's **Finding your way** and **Reading and redirecting** first |
 | Security practitioner | A Unix shell, and from source the built-in Python |
 
 Python, Shell, Vim and Neovim config start with a **Get set up** chapter that walks you through installing the tool and checks the result.
@@ -61,7 +63,7 @@ Without it, those lessons say "the built-in Python is missing", and every other 
 
 ## The courses
 
-The repo ships 18 courses in `modules/`:
+The repo ships 20 courses in `modules/`:
 
 | Course | What it covers |
 | --- | --- |
@@ -69,11 +71,13 @@ The repo ships 18 courses in `modules/`:
 | Case 0: The board pack that counted twice | A data mystery: the board pack says 63 active customers, billing says 40. Find out why |
 | Case 1: The dashboard that never blinked | A data mystery: the dashboard says 99% on time while customers ring about late parcels |
 | Data foundations | Plain-language data ideas: tables, keys and joins, metrics, the catalogue, lineage, data quality and governance. No coding |
+| Git | Version control from the terminal: commits, history, branches, conflicts, undoing, remotes and team habits, in one recipes repository |
 | Governance adventures | Choose-your-own-adventure stories about trusting data |
 | Lua | The Lua language for Neovim: values, tables, loops, functions and modules, then Neovim's own Lua API |
 | Neovim config | Write your own Neovim config in Lua, with no plugin manager |
 | Python | Python fundamentals: variables, types, decisions, lists, loops and functions |
 | Regex | Patterns for checking, extracting and cleaning text, in Python and then in grep and sed |
+| Rust | Rust from the start: values, control flow, functions, ownership and borrowing, structs and enums, towards a log summariser |
 | Security basics, part 1 | The ideas behind cyber security: risk, controls, access and protecting data |
 | Security basics, part 2 | Networks, zero trust, the cloud, security operations and incidents; with part 1, prepares you for ISC2 CC |
 | Security practitioner, part 1 | Concepts, change, cryptography, threats and weaknesses (Security+ SY0-801, part 1 of 4) |

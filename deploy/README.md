@@ -239,13 +239,40 @@ older than the oldest supported app (`OLDEST_SUPPORTED_APP` in
 `src/web/downloads.rs`, now 0.10.0) and has at least one listed file present;
 folders not named as a version are ignored. Apps are released monthly and the
 server deploys any time, so a server deploy needs no new packages: keep at
-least the current monthly release's folder. For an app release, copy that
-version's packages in (from the Package workflow's `dist-all` artifact for the
-release commit; `sha256sum -c SHA256SUMS` before copying). The server image
-has no `cp`, so copy with a small helper container (such as
-`debian:bookworm-slim`) as uid 1000.
-Older version folders can stay for a rollback. Check: signed in, `GET
-/api/downloads` lists the files and `app_version` names the folder offered.
+least the current monthly release's folder. Older version folders can stay
+for a rollback. Check: signed in, `GET /api/downloads` lists the files and
+`app_version` names the folder offered.
+
+### Refreshing the downloads for an app release
+
+Do this as part of every release that publishes installers (a GitHub release
+with the packages and `SHA256SUMS`), after the server running that version
+is live. Until it's done, Get the app keeps offering the previous packages.
+No restart is needed: the server reads the folder on each request.
+
+1. Download the release's files into a new, empty folder and check them:
+
+   ```sh
+   V=0.19.0; D=$(mktemp -d); gh release download v$V -R alexdavisau/trainersaurus -D $D && (cd $D && sha256sum -c SHA256SUMS)
+   ```
+
+2. Back up the downloads folder, copy the files into a staging folder whose
+   name isn't a version (so the server ignores it), check them again there,
+   then rename it to the version. The server image has no `cp`, so use a
+   helper container as uid 1000; the files end up 1000:1000, folders 755,
+   files 644:
+
+   ```sh
+   docker run --rm --network none -u 1000:1000 -v /mnt/docker-data/data/trainer:/t -v $D:/in:ro debian:bookworm-slim sh -euc "test ! -e /t/downloads/$V; cp -a /t/downloads /t/downloads-$(date +%F)-pre-$V; mkdir -m 755 /t/downloads/incoming-$V; cp /in/* /t/downloads/incoming-$V/; chmod 644 /t/downloads/incoming-$V/*; cd /t/downloads/incoming-$V && sha256sum -c SHA256SUMS; cd /t/downloads && mv incoming-$V $V"
+   ```
+
+3. Check, signed in, on the LAN and through the public address: `GET
+   /api/downloads` shows `app_version` as the new version and lists every
+   package; fetch at least one file and compare its SHA-256 with the listed
+   `sha256`. Without a session `/downloads/{name}` answers 401.
+
+To roll back, remove (or rename to a non-version name) the new version
+folder; the server then offers the newest older folder again.
 
 ## Health
 

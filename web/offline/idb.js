@@ -38,6 +38,18 @@ function open(name) {
   });
 }
 
+/** Deletes one person's database (`dbName`). Open connections close
+ * themselves on the version change (openIdb); if one doesn't, the browser
+ * finishes the delete once it does, so a block resolves too. */
+export function deleteIdb(name) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(name);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => resolve();
+  });
+}
+
 /** Opens the backend for one user id. Asks the browser once not to evict
  * this storage (guarded: not every browser has navigator.storage). */
 export async function openIdb(userId) {

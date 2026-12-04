@@ -1,0 +1,104 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "last_three fitted to five readings"
+message = "last_three(&[5, 6, 7]) should give"
+[fail.files]
+"src/main.rs" = """
+// Write airline, number and last_three here, above main.
+fn airline(flight: &str) -> &str {
+    &flight[..2]
+}
+
+fn number(flight: &str) -> &str {
+    &flight[2..]
+}
+
+fn last_three(readings: &[i32]) -> &[i32] {
+    &readings[2..]
+}
+
+fn main() {
+    let flight = String::from("QF0418");
+    let readings = [21, 23, 26, 24, 19];
+    println!("{} {}", airline(&flight), number(&flight));
+    println!("{:?}", last_three(&readings));
+}
+"""
+
+[[fail]]
+why = "last_three one short"
+message = "should be `[26, 24, 19]`"
+[fail.files]
+"src/main.rs" = """
+// Write airline, number and last_three here, above main.
+fn airline(flight: &str) -> &str {
+    &flight[..2]
+}
+
+fn number(flight: &str) -> &str {
+    &flight[2..]
+}
+
+fn last_three(readings: &[i32]) -> &[i32] {
+    &readings[readings.len() - 2..]
+}
+
+fn main() {
+    let flight = String::from("QF0418");
+    let readings = [21, 23, 26, 24, 19];
+    println!("{} {}", airline(&flight), number(&flight));
+    println!("{:?}", last_three(&readings));
+}
+"""
+
+[[fail]]
+why = "number starts one byte late"
+message = "should be `QF 0418`"
+[fail.files]
+"src/main.rs" = """
+// Write airline, number and last_three here, above main.
+fn airline(flight: &str) -> &str {
+    &flight[..2]
+}
+
+fn number(flight: &str) -> &str {
+    &flight[3..]
+}
+
+fn last_three(readings: &[i32]) -> &[i32] {
+    &readings[readings.len() - 3..]
+}
+
+fn main() {
+    let flight = String::from("QF0418");
+    let readings = [21, 23, 26, 24, 19];
+    println!("{} {}", airline(&flight), number(&flight));
+    println!("{:?}", last_three(&readings));
+}
+"""
+
+[[fail]]
+why = "airline returns a new String"
+message = "keep the first line `fn airline"
+[fail.files]
+"src/main.rs" = """
+// Write airline, number and last_three here, above main.
+fn airline(flight: &str) -> String {
+    flight[..2].to_string()
+}
+
+fn number(flight: &str) -> &str {
+    &flight[2..]
+}
+
+fn last_three(readings: &[i32]) -> &[i32] {
+    &readings[readings.len() - 3..]
+}
+
+fn main() {
+    let flight = String::from("QF0418");
+    let readings = [21, 23, 26, 24, 19];
+    println!("{} {}", airline(&flight), number(&flight));
+    println!("{:?}", last_three(&readings));
+}
+"""

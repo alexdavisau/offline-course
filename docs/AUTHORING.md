@@ -43,6 +43,7 @@ modules/<id>/
     01-<chapter>/01-<lesson>/          files overlaid on the starter, or answer.txt (section 9)
     01-<chapter>/01-<lesson>.should-fail.toml
                                        optional: wrong answers the check must refuse (section 9)
+    01-<chapter>/01-<lesson>.steps.sh  optional, terminal lessons: the commands that finish the task (section 9)
   _lib/                                shared helpers, e.g. checkkit.py (section 10)
   assets/                              lesson images: PNG, WebP or JPEG (section 7)
 ```
@@ -99,13 +100,24 @@ The same rule unlocks Detective Terry. A certificate stays once earned, even if 
 
 ## 3. Chapters and `_chapter.md`
 
-Each chapter folder needs `_chapter.md`. The app reads only its first `# ` heading, which becomes the chapter title:
+Each chapter folder needs `_chapter.md`. The app reads its first `# ` heading, which becomes the chapter title (and the optional front matter below):
 
 ```markdown
 # Variables
 ```
 
 A missing file, or one without a `# ` heading, is a validation error. Anything below the heading is not shown.
+
+**An intro chapter (optional, from 0.20).** In a module with alternative routes (`[certificate] complete_when`, section 2), a chapter every route starts with can say so in front matter at the top of its `_chapter.md`:
+
+```markdown
++++
+intro = true
++++
+# Before you start
+```
+
+On a phone, an intro chapter leads every route rather than being a route of its own: a lesson in it that the phone can't do stops every route, and the closing part opens only when the intro and one route are passed (section 8.3.1, "The phone window"). `intro` is the only key, and the front matter takes no comments (an older app would show a `# ` comment as the title). `validate` refuses it in a module without `complete_when`, on a chapter after a route chapter, and on the closing part (the chapter holding a `complete_when` lesson, or one after it). Apps before 0.20 read only the heading, so they carry the front matter and keep their older window, where the intro counts as a route.
 
 **Every chapter ends in a project:** its last lesson (by folder order) must have `project = true`. `validate` rejects a chapter that doesn't (section 11).
 
@@ -150,6 +162,7 @@ python = "main.py"
 | `nvim_config` | no | `nvim_config = "lesson"` | Neovim lessons only (anything else is an error). `"clean"`, the default, starts Neovim with no config at all. `"lesson"` starts it with the working copy's own config, in a sandbox of XDG folders inside the working copy; its checks use the section 8.2 recipe. Use it only for lessons about Neovim's own config and plugins (section 8.2); motion and editing lessons leave it out. |
 | `[check]` | yes | a table | How the lesson is checked (section 5). |
 | `[run]` | no | a table | The Run button (section 6). Editor lessons only. |
+| `[setup]` | no | a table | Terminal lessons only: a command run once in a fresh working copy before the learner starts, such as one that makes a Git repository (section 8.1.1). |
 
 There is no top-level `hint` key. A lesson's hint is its `## Hint` section (section 7). The answer check has its own `hint` field, a short line added to its failure message (section 5.1).
 
@@ -701,6 +714,7 @@ One per lesson.
 **Fixture files go in `editable`.** Only files listed in `editable` are copied into the working copy, so every file and folder the task needs to exist at the start (say `garden/notes.txt` and `garden/plants.txt`) must be listed there, even though the learner isn't meant to edit them.
 
 - An empty folder can't be a starter. Give each folder at least one file; `editable = ["docs/notes.txt"]` creates `docs/`.
+- State that isn't plain files (a Git repository, an empty folder, a link) comes from a `[setup]` command instead (section 8.1.1).
 - Order doesn't matter: the terminal opens in the working copy whatever the list says.
 - `editable` can be left out; the working copy then starts empty, and **Show answer** shows only the files the solution creates, marked "(new)" (section 9). With none, it has nothing to show (the solution endpoint returns 404), so the Hint must carry the weight.
 - The terminal UI doesn't show the list. The learner finds the files with the commands you teach.
@@ -727,6 +741,43 @@ So:
 2. **Check relative facts in a terminal lesson.** Have the learner run `pwd > here.txt` inside the target folder. The check then tests that `here.txt` exists **in that folder** (proof the learner went there), that it holds one line, that the line starts with `/`, and that it ends with the path relative to the working copy (`/garden/roses`). The solution's `here.txt` holds any made-up path with that ending, such as `/home/learner/work/garden/roses`.
 
 Option 2 accepts a typed-in path with the right ending. That's the limit of what can be checked, so put the real evidence in where the file is, not what it says, and say so in `## Check`.
+
+### 8.1.1 Setup: a working copy that isn't only files
+
+Some tasks start from state no starter file can carry: a Git repository with its history, say, which lives in a `.git` folder, and a module download carries no dotfiles. A terminal lesson can declare a setup command that builds that state in the working copy:
+
+```toml
++++
+key = "first-commit"
+work_area = "terminal"
+editable = ["pancakes.md"]
+
+[setup]
+run = ["sh", "$LESSON_DIR/setup.sh"]
+timeout_secs = 10
+
+[check]
+type = "command"
+run = ["sh", "$LESSON_DIR/check.sh"]
++++
+```
+
+| Field | Meaning |
+| --- | --- |
+| `run` | The program and its arguments, exactly as a `command` check's `run` (section 5.5): run directly, not through a shell, with `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` expanded, in the working copy, with the same environment allowlist, and on Windows with `sh` run inside WSL, where the terminal runs. |
+| `timeout_secs` | Defaults to `10`; 1 to 60. A setup still running then is stopped and fails. |
+
+- **When it runs.** Once, in a fresh working copy, after the starter files are copied: in the local app just before the lesson's terminal first opens, so the learner never sees the folder without it. **Reset** deletes the working copy, and the terminal, which opens again after a reset, runs the setup again. Nothing else runs it: making a working copy for sync or for reading a file only copies the starters, and **Check** before the terminal has ever opened checks the starters alone (so it fails, as a starter does).
+- **It always starts fresh, so it needn't be safe to run twice.** The app keeps a marker beside the working copy (never inside it, so `ls -a` and `git status` don't show it) until the setup succeeds. If the app quits mid-setup, the next open deletes the half-made copy and starts again.
+- **Exit 0 succeeds.** Anything else, a timeout or a program that can't start removes the working copy, and the terminal panel says `This lesson's setup didn't work: <reason>`, the reason being the last line the setup printed (to stderr, else stdout), with **Reopen** to try again. Print a clear last line when a script stops on purpose: `echo "git isn't installed" >&2; exit 1`.
+- **Trust.** A downloaded module's setup is its code, so the first open of such a lesson's terminal asks the learner to trust the module, as a lesson-mode Neovim does.
+- **Where it runs.** Terminal lessons are local-app only (section 8.3), so a setup never runs on a server, and a lesson with one is a **Computer** lesson on a phone. `validate --sandbox` skips it, named.
+- **`validate` runs it too** (section 9), before the starter's check, before the solution is laid over the starter, and before each should-fail answer. Since a setup's result isn't files, the solution is usually its commands: `<lesson>.steps.sh` (section 9).
+- **`trainer start <module> <key> --work DIR`** makes a working copy as the app does (the starters, then the setup) in a new or empty folder, so you can try the check on it with `trainer check` (section 8.2). It exits 0 when it's ready, 1 when the setup fails (the folder is left as the setup left it, to look at) and 2 on a usage or load error.
+- **Changing a lesson in use.** Learners who opened the lesson before it had a setup keep their working copy: bump its `revision`, and say in the module's notes that they should press **Reset**.
+- **Older apps.** An app before the setup hook doesn't know `[setup]` and refuses the whole module when it loads it (`unknown key `setup``), so it never shows a lesson without its repository. Import a module that uses it only on a server, and to learners whose apps, carry the hook (CHANGELOG).
+
+**Git lessons.** The Git course's setups share `modules/git/_lib/`. Set the commit identity in the repository only (`git config user.name …`, never `--global`), run with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1` so the learner's own Git settings can't change the history you make, and use fixed `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`, so a seeded commit has the same hash on every computer. A remote is a bare repository inside the working copy, reached by a relative path, so nothing leaves the lesson's folder.
 
 ### 8.2 Neovim config lessons (`nvim_config = "lesson"`)
 
@@ -899,7 +950,7 @@ nc.done()
 
 `return nc.done()` stops the script there, so nothing after it runs on a config that didn't load. A script that ends without `done()` fails as "the check script crashed: it ended without calling done()". A crashing one fails as "the check script crashed: <the Lua error>", the line before the stack traceback; to see the whole traceback, run the recipe's `nvim …` command in the sandbox form with the working copy as the current folder.
 
-**Try every check with `trainer check`.** It runs one lesson's check on a folder exactly as **Check** does (the same `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and sandbox), prints `{"passed": …, "failures": […], "criteria": …}`, and exits 0 on a pass, 1 on a fail and 2 on a usage or load error. It never touches the app's data folder or progress, and it doesn't copy starters: `--work` must be a folder you made. `trainer check` needs no special environment: it sets the sandbox itself (a fake `HOME` is still wise for any other `nvim` you run). The routine, from the repository (`cargo run -q -- check` if `trainer` isn't installed), is two lines: copy the starter, then apply your variant and check it. List the lesson's `editable` paths after `in`, exactly as `lesson.md` has them: like the app, the routine copies only those, so a plugin file missing from `editable` is missing here too:
+**Try every check with `trainer check`.** It runs one lesson's check on a folder exactly as **Check** does (the same `MODULE_DIR`, `LESSON_DIR`, `WORK_DIR` and sandbox), prints `{"passed": …, "failures": […], "criteria": …}`, and exits 0 on a pass, 1 on a fail and 2 on a usage or load error. It never touches the app's data folder or progress, and it doesn't copy starters: `--work` must be a folder you made. For a lesson with `[setup]` (section 8.1.1), make it with `trainer start modules/<id> <key> --work "$W"`, which copies the starters and runs the setup as the app does. `trainer check` needs no special environment: it sets the sandbox itself (a fake `HOME` is still wise for any other `nvim` you run). The routine, from the repository (`cargo run -q -- check` if `trainer` isn't installed), is two lines: copy the starter, then apply your variant and check it. List the lesson's `editable` paths after `in`, exactly as `lesson.md` has them: like the app, the routine copies only those, so a plugin file missing from `editable` is missing here too:
 
 ```sh
 L=modules/<id>/<chapter>/<lesson>; W=/tmp/nvim-try; rm -rf "$W"; for f in config/nvim/init.lua data/nvim/site/pack/course/opt/greet/plugin/greet.lua; do mkdir -p "$W/$(dirname "$f")" && cp "$L/$f" "$W/$f"; done
@@ -1065,9 +1116,9 @@ You write nothing for this. The platform decides, per lesson, from the work area
 
 `story` and `tool` lessons are never offline. A module whose lessons are all offline works for a whole trip with no signal; a mixed one works up to its first lesson that needs signal.
 
-**The phone window.** A phone opens a lesson if it comes before the first lesson in its route that the learner hasn't passed and the phone can't do, or if it is already passed (finished work stays open for review). Online, the stopper is a Computer lesson; offline, it is any lesson that isn't Offline. A module with `[certificate] complete_when` has routes: each chapter before the one holding a `complete_when` lesson is windowed on its own, and that chapter and the ones after it open only once some route chapter has every lesson passed. A module whose first lesson is a Computer lesson shows **Start on your computer**. The server works the window out per learner; authors don't set it.
+**The phone window.** A phone opens a lesson if it comes before the first lesson in its route that the learner hasn't passed and the phone can't do, or if it is already passed (finished work stays open for review). Online, the stopper is a Computer lesson; offline, it is any lesson that isn't Offline. A module with `[certificate] complete_when` has routes: each chapter before the one holding a `complete_when` lesson is windowed on its own, after any `intro` chapters (section 3), which lead every route; that chapter and the ones after it open only once some route, its intro included, has every lesson passed. Each route's own stopper shows its card (**Do this one on your computer**, or offline **Needs signal**), not only the first route's. A module whose first lesson is a Computer lesson shows **Start on your computer**. The server works the window out per learner; authors don't set it.
 
-**The regex subset.** The phone checks a `regex` answer in the browser, so a pattern is Offline only if the Rust server and a browser's JavaScript read it the same way (`offline_regex_ok`, `src/offline/tier.rs`). Inside the subset: literal characters and escaped punctuation (`^ $ \ . * + ? ( ) [ ] { } | /`, and `-` inside a class); `\d \D \w \W \s \S \b \B` and `.`; bracket classes without `[:`, `&&`, `--` or `~~`; `( )` and `(?: )` groups; `|`; the quantifiers `* + ? {n} {n,} {n,m}`, each with a lazy form; `^` and `$`; and one leading `(?i)`. Anything else (named groups, lookaround, backreferences, `\p{..}`, `(?x)` flags, a bare `}` or `]`) makes that lesson Online: it still works, with signal. The server runs a pattern as `^(?:p)[.!?]*$`, and the phone does the same, with `\d \w \s \b .` given Rust's Unicode meanings, so both give the same verdict; `tests/offline_parity.rs` pins that over a fixture of patterns and answers. If you want a lesson to work offline, keep its patterns plain.
+**The regex subset.** The phone checks a `regex` answer in the browser, so a pattern is Offline only if the Rust server and a browser's JavaScript read it the same way (`offline_regex_ok`, `src/offline/tier.rs`). Inside the subset: literal characters and escaped punctuation (`^ $ \ . * + ? ( ) [ ] { } | /`, and `-` inside a class); `\d \D \w \W \s \S \b \B` and `.`; bracket classes without `[:`, `&&`, `--` or `~~`; `( )` and `(?: )` groups; `|`; the quantifiers `* + ? {n} {n,} {n,m}`, each with a lazy form; `^` and `$`; and one leading `(?i)`. Anything else (named groups, lookaround, backreferences, `\p{..}`, `(?x)` flags, a bare `}` or `]`) makes that lesson Online: it still works, with signal. The server runs a pattern as `^(?:p)[.!?]*$`, and the phone does the same, with `\d \w \s \b .` given Rust's Unicode meanings, so both give the same verdict; `tests/offline_parity.rs` pins that over a fixture of patterns and answers. If you want a lesson to work offline, keep its patterns plain. `validate` names each such lesson and the first construct outside the subset as a note, not a problem: ``note: <module>: <key>: needs signal on a phone: its regex uses the escape `\p`, which the phone can't check the same way``.
 
 **Checked against the version it was given in.** An answer a phone gave offline is checked against the course version the phone had, not the server's newest, and the server records it under that version. If that version has since been deleted, the answers are kept and an admin sees "N answers from N people are saved for <id> <version>, which was deleted" as a notice on the course list under **Admin**, then **Courses**, with **I've permanently deleted it**, which purges them (`GET /api/manage/courses/offline-saved`, admins and facilitators of that course).
 
@@ -1104,6 +1155,7 @@ You write nothing for this. The platform decides, per lesson, from the work area
 
   **On Windows** there are no Unix modes: setting them does nothing, the list is still checked, and `validate` adds a note for each lesson whose modes it couldn't set (`<key>: file modes not set: …`), since a check that tests them can fail there. Shell lessons on Windows run in WSL, where files under `/mnt/c` show modes only if the drive is mounted with `metadata`; give a `chmod` lesson's check a way to fail clearly there.
 
+- **Solution steps: `<lesson>.steps.sh`.** A terminal task whose result isn't files (commits in a Git repository made by `[setup]`, section 8.1.1) can't be shown by an overlay, so its solution is the commands that finish it: a shell script in `solutions/<chapter>/<lesson>.steps.sh`, **beside** the solution folder like a modes list. `validate` and preview run its text with `sh -c` (so `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` in it are expanded as in a `command` check) in their scratch copy, in the working copy's folder, after the setup, the overlay, `.removed` and the modes list, then run the check. It gets the check's environment (section 5.5) and at most 20 s; a non-zero exit is reported as `solution steps solutions/<chapter>/<lesson>.steps.sh: the steps failed (exit code N): <last line>`. Steps alone are a whole solution: the lesson needs no solution folder. **Show answer** shows the file as it is, as **Commands**, so write it for the learner: the commands in order, one short `#` comment above each step. A learner's own working copy never runs it. `validate` reports steps on a lesson that isn't a terminal lesson, and a `<name>.steps.sh` with no lesson folder `<name>` in that chapter. Apps before the setup hook carry the file and ignore it.
 - **Should-fail answers: `<lesson>.should-fail.toml`.** A solution shows the check accepts a right answer; a should-fail list shows it refuses wrong ones. It's optional. List the mistakes a learner is likely to make in `solutions/<chapter>/<lesson>.should-fail.toml`, **beside** the lesson's solution folder like a modes list, one `[[fail]]` entry per wrong answer, and `validate` runs each one through the lesson's real check, which must fail:
 
   ```toml
@@ -1132,20 +1184,21 @@ You write nothing for this. The platform decides, per lesson, from the work area
   | `answer` | one of these three | An answer lesson's typed answer (work area `answer` or `story`). |
   | `answers` | one of these three | An `answers` lesson's boxes in order, or a `choice` lesson's picks as stored (`["c", "b,d"]`, section 5.8). |
   | `files` | one of these three | Any other lesson: files laid over a fresh copy of the starter, as a solution folder is, as a table of relative path to whole file text. TOML's `"""` strings keep a file readable. |
+  | `steps` | terminal lessons | Commands run with `sh` in the copy after `files` (or with no `files`, on the set-up starter alone), as solution steps are: the wrong commands a learner might type. A terminal entry needs `files`, `steps` or both. The steps must exit 0 (end a command that fails on purpose with `|| true`): an entry whose steps fail is reported as not run. |
   | `message` | no | Text one of the failure messages must contain (a goal's message also counts as `<goal>: <message>`). Use it when a wrong answer could fail for the wrong reason, such as a typo in the entry itself. |
 
-  Each entry runs on its own scratch copy of the starter, never on a learner's working copy, with the same runner as the solution: natively, or in the sandbox with `validate --sandbox`. A lesson whose check isn't run there (section 8.3) has its entries skipped with it. `validate` reports, at the entry's `[[fail]]` line, `should-fail answer "<why>" passes — the check accepts it`, and, with `message`, `should-fail answer "<why>" fails, but no failure says "<message>"`. In the sandbox, an entry the busy sandbox turned away is reported as not run, never as a fail: `error: <id>: N should-fail answers not run: the sandbox was busy — run validate again`, and `validate` exits 2, as for checks it refused. It also reports a file that isn't valid TOML or has a key not in the table above, a file with no entries, more than 50 entries, an entry with no `why` or a repeated one, an entry with none or more than one of `answer`, `answers` and `files`, or the wrong one for its lesson, a `files` path that leaves the working copy (`../x`, `/x`), uses `\` or is named twice (`a.txt` and `./a.txt`), a `<name>.should-fail.toml` with no lesson folder `<name>` in that chapter, and one inside a solution folder. `validate`'s ok line counts them: `ok: python — 114 lessons, 5 should-fail answers`.
+  Each entry runs on its own scratch copy of the starter (set up first, if the lesson has a `[setup]`), never on a learner's working copy, with the same runner as the solution: natively, or in the sandbox with `validate --sandbox`. A lesson whose check isn't run there (section 8.3) has its entries skipped with it. `validate` reports, at the entry's `[[fail]]` line, `should-fail answer "<why>" passes — the check accepts it`, and, with `message`, `should-fail answer "<why>" fails, but no failure says "<message>"`. In the sandbox, an entry the busy sandbox turned away is reported as not run, never as a fail: `error: <id>: N should-fail answers not run: the sandbox was busy — run validate again`, and `validate` exits 2, as for checks it refused. It also reports a file that isn't valid TOML or has a key not in the table above, a file with no entries, more than 50 entries, an entry with no `why` or a repeated one, an entry with none or more than one of `answer`, `answers` and `files`, or the wrong one for its lesson, a `files` path that leaves the working copy (`../x`, `/x`), uses `\` or is named twice (`a.txt` and `./a.txt`), a `<name>.should-fail.toml` with no lesson folder `<name>` in that chapter, and one inside a solution folder. `validate`'s ok line counts them: `ok: python — 114 lessons, 5 should-fail answers`.
 
   Only `validate` reads the list, and so `trainer pack`, which runs `validate` first: a should-fail answer that passes is a bug in the check, so the module won't pack until it's fixed. Install and the import's vetting don't read it, so it never changes what a server accepts. **Why beside, not in, the solution folder:** as with a modes list, it's a plain file that travels in a download, a package and a server's bundle, and apps up to 0.18.0 carry it and ignore it (their loader skips `solutions/`, their overlay reads only the lesson's own folder, and their stray-list check looks only for `.modes`). A should-fail entry can't use `.removed` or a modes list.
 
-**Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. An `editable` file covered by `.removed` is listed as "(deleted)", with no content. After the `editable` files come the solution's other files, in path order, each marked "(new)" with its path, so a move shows where the file went (`letter.txt (deleted)`, then `archive/letter.txt (new)`). A new file that isn't UTF-8 text is marked "(new, not text)", with no content. Last, a lesson with a modes list gets one entry, **File modes**, listing each path with its mode as `ls -l` shows it (`kit/backup.sh: 750 (rwxr-x---)`, a folder with a trailing `/`). `answer.txt`, `answers.toml`, the modes list itself, `__pycache__` folders and names starting with `.` are never listed (see section 8.1 for terminal lessons).
+**Show answer** shows `answer.txt` for answer lessons, each box's label with its answer for answers lessons, or each `editable` file from the solution (else the starter) for the others. An `editable` file covered by `.removed` is listed as "(deleted)", with no content. After the `editable` files come the solution's other files, in path order, each marked "(new)" with its path, so a move shows where the file went (`letter.txt (deleted)`, then `archive/letter.txt (new)`). A new file that isn't UTF-8 text is marked "(new, not text)", with no content. Then a terminal lesson with solution steps gets one entry, **Commands**, holding the steps file as written. Last, a lesson with a modes list gets one entry, **File modes**, listing each path with its mode as `ls -l` shows it (`kit/backup.sh: 750 (rwxr-x---)`, a folder with a trailing `/`). `answer.txt`, `answers.toml`, the modes list itself, `__pycache__` folders and names starting with `.` are never listed (see section 8.1 for terminal lessons).
 
 **What `validate` runs, for every lesson:**
 
 1. The lesson loads: front matter, keys, headings, `builds_on` and the rest. Load errors are reported first, and the checks below don't run until they're fixed.
 2. Every `editable` file has a starter (`editable file "main.py" has no starter file in the lesson folder`).
-3. **The starter must fail.** The check runs on a fresh copy of the starter, with an empty answer (every box empty, for an answers lesson). If it passes: `starter already passes — the check can't tell done from not done`.
-4. **The solution must pass.** The check runs on the starter with the solution laid over it (then `.removed` and the modes list applied), and with `answer.txt` as the answer (or `answers.toml` as the boxes). If it fails: `solution fails: <first failure>`.
+3. **The starter must fail.** The check runs on a fresh copy of the starter (then its `[setup]`, if it has one: a setup that fails is reported as `setup fails: <reason>`), with an empty answer (every box empty, for an answers lesson). If it passes: `starter already passes — the check can't tell done from not done`.
+4. **The solution must pass.** The check runs on the set-up starter with the solution laid over it (then `.removed`, the modes list and the steps applied), and with `answer.txt` as the answer (or `answers.toml` as the boxes). If it fails: `solution fails: <first failure>`.
 5. **Each should-fail answer must fail**, when the lesson has a should-fail list (above). If one passes: `should-fail answer "<why>" passes — the check accepts it`.
 6. **The last lesson of each chapter is a project** (`the last lesson in a chapter must be a project (set `project = true`)`).
 
@@ -1932,6 +1985,7 @@ Work through this list for each module.
 - [ ] For every `regex` answer, try `It's <answer>`, the answer with a short reason after it (`config/nvim, because it comes first`), and each shorter or longer correct form (section 5.1).
 - [ ] Each check was tried against several correct variants and several typical mistakes. Correct ones pass; mistakes fail with a helpful message. Record what you tried.
 - [ ] Every check was tried with `trainer check` (section 8.2) against the correct variants and the mistakes, on a folder made from the starter.
+- [ ] A lesson with `[setup]` was tried from a folder made by `trainer start` (section 8.1.1), and its solution is a `<lesson>.steps.sh` a learner could type.
 - [ ] Lesson-mode checks (`nvim_config = "lesson"`) were run on a broken `init.lua`, once with a syntax error and once with a runtime error: each reports the start-up error first, and none reads "the check script printed a malformed fail line"; and once with an autocommand or mapping whose action errors (a function name in quotes): no check may crash.
 - [ ] No bare `nvim` was run: only `nvim --clean`, the sandbox form or `trainer check` (section 8.2).
 - [ ] Every edge a task states (inclusive dates, `>=` thresholds) has a row on it in the seed, or the check can't fail the off-by-one. Look each edge up in the data before you write the question.

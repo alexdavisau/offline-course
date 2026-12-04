@@ -1,0 +1,14 @@
+[[fail]]
+why = "made a new folder and ran git init inside it"
+steps = "mkdir recipes\ncd recipes\ngit init -q\n"
+message = "recipes folder"
+
+[[fail]]
+why = "named a folder after git init"
+steps = "git init -q book\n"
+message = "book folder"
+
+[[fail]]
+why = "only looked with ls -a"
+steps = "ls -a\n"
+message = "no Git repository"

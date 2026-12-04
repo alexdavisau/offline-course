@@ -1,0 +1,14 @@
+[[fail]]
+why = "merged main into desserts instead"
+steps = "git switch -q desserts && git merge -q --no-edit main\n"
+message = "merge commit"
+
+[[fail]]
+why = "rebased main onto desserts, from main"
+steps = "git rebase -q desserts\n"
+message = "main has changed"
+
+[[fail]]
+why = "only looked, rebased nothing"
+steps = "git log --oneline --graph --all\n"
+message = "doesn't start from the tip of main"

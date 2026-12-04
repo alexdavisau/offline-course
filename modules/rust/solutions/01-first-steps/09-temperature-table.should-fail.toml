@@ -1,0 +1,119 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "rows typed in"
+message = "don't type it in"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let morning = 12;
+    let noon = 25;
+    let night = 7;
+
+    // Print the title line, then one row for each reading.
+    println!("Temperature table");
+    println!("12 C = 53.6 F");
+    println!("25 C = 77.0 F");
+    println!("7 C = 44.6 F");
+}
+"""
+
+[[fail]]
+why = "whole-number maths, converted after"
+message = "whole-number maths"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let morning = 12;
+    let noon = 25;
+    let night = 7;
+
+    // Print the title line, then one row for each reading.
+    println!("Temperature table");
+    let fahrenheit = (morning * 9 / 5 + 32) as f64;
+    println!("{} C = {:.1} F", morning, fahrenheit);
+    let fahrenheit = (noon * 9 / 5 + 32) as f64;
+    println!("{} C = {:.1} F", noon, fahrenheit);
+    let fahrenheit = (night * 9 / 5 + 32) as f64;
+    println!("{} C = {:.1} F", night, fahrenheit);
+}
+"""
+
+[[fail]]
+why = "no decimal places set"
+message = "one decimal place"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let morning = 12;
+    let noon = 25;
+    let night = 7;
+
+    // Print the title line, then one row for each reading.
+    println!("Temperature table");
+    let fahrenheit = morning as f64 * 9.0 / 5.0 + 32.0;
+    println!("{} C = {} F", morning, fahrenheit);
+    let fahrenheit = noon as f64 * 9.0 / 5.0 + 32.0;
+    println!("{} C = {} F", noon, fahrenheit);
+    let fahrenheit = night as f64 * 9.0 / 5.0 + 32.0;
+    println!("{} C = {} F", night, fahrenheit);
+}
+"""
+
+[[fail]]
+why = "no title line"
+message = "Temperature table"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let morning = 12;
+    let noon = 25;
+    let night = 7;
+
+    // Print the title line, then one row for each reading.
+    let fahrenheit = morning as f64 * 9.0 / 5.0 + 32.0;
+    println!("{} C = {:.1} F", morning, fahrenheit);
+    let fahrenheit = noon as f64 * 9.0 / 5.0 + 32.0;
+    println!("{} C = {:.1} F", noon, fahrenheit);
+    let fahrenheit = night as f64 * 9.0 / 5.0 + 32.0;
+    println!("{} C = {:.1} F", night, fahrenheit);
+}
+"""
+
+[[fail]]
+why = "forgot to add 32"
+message = "plus 32"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let morning = 12;
+    let noon = 25;
+    let night = 7;
+
+    // Print the title line, then one row for each reading.
+    println!("Temperature table");
+    let fahrenheit = morning as f64 * 9.0 / 5.0;
+    println!("{} C = {:.1} F", morning, fahrenheit);
+    let fahrenheit = noon as f64 * 9.0 / 5.0;
+    println!("{} C = {:.1} F", noon, fahrenheit);
+    let fahrenheit = night as f64 * 9.0 / 5.0;
+    println!("{} C = {:.1} F", night, fahrenheit);
+}
+"""
+
+[[fail]]
+why = "9 / 5 in whole numbers is 1"
+message = "check the maths"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let morning = 12;
+    let noon = 25;
+    let night = 7;
+
+    // Print the title line, then one row for each reading.
+    println!("Temperature table");
+    println!("{} C = {:.1} F", morning, (morning * (9 / 5)) as f64 + 32.0);
+    println!("{} C = {:.1} F", noon, (noon * (9 / 5)) as f64 + 32.0);
+    println!("{} C = {:.1} F", night, (night * (9 / 5)) as f64 + 32.0);
+}
+"""

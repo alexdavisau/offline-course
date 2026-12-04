@@ -1,0 +1,11 @@
+[[fail]]
+why = "counted every commit, Sam's too"
+answer = "6"
+
+[[fail]]
+why = "gave the shared repository's count"
+answer = "5"
+
+[[fail]]
+why = "forgot Priya's own commit"
+answer = "3"

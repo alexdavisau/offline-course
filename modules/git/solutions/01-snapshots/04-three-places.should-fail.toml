@@ -1,0 +1,7 @@
+[[fail]]
+why = "thought commit takes every change, and the latest edit"
+answers = ["a", "b"]
+
+[[fail]]
+why = "thought the commit takes the file as it is when committing"
+answers = ["b", "b"]

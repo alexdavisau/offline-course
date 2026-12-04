@@ -1,0 +1,6 @@
+id = "hook"
+version = "0.1.0"
+title = "Hook"
+kind = "tech"
+summary = "A tiny fixture module whose lessons start from a seeded Git repository."
+requires = ["local"]

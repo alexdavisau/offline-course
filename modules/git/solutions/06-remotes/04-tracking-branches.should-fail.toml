@@ -1,0 +1,14 @@
+[[fail]]
+why = "pushed without -u"
+steps = "cd recipes && git push -q origin desserts\n"
+message = "doesn't track origin/desserts"
+
+[[fail]]
+why = "pushed main instead, from main"
+steps = "cd recipes && git push -q -u origin main\n"
+message = "no desserts branch yet"
+
+[[fail]]
+why = "pushed desserts into main on the remote"
+steps = "cd recipes && git push -q origin desserts:main\n"
+message = "gone into main"

@@ -7,6 +7,7 @@
 //! [[fail]]
 //! why = "adds instead of multiplying"      # required: the mistake it stands for
 //! files = { "main.py" = "print(3 + 4)\n" }  # or `answer = "…"`, or `answers = ["…"]`
+//! steps = "git commit -m wip\n"            # terminal lessons: commands run after `files`
 //! message = "12"                            # optional: some failure must say this
 //! ```
 //!
@@ -62,6 +63,7 @@ struct EntryToml {
     answer: Option<String>,
     answers: Option<Vec<String>>,
     files: Option<BTreeMap<String, String>>,
+    steps: Option<String>,
     message: Option<String>,
 }
 
@@ -83,6 +85,9 @@ pub(crate) struct Entry {
     /// The 1-based line of its `[[fail]]` header, when it has one.
     pub line: Option<usize>,
     pub input: Input,
+    /// A terminal lesson's commands, run with `sh` after `files` (or on
+    /// the set-up starter alone): AUTHORING section 9.
+    pub steps: Option<String>,
     pub message: Option<String>,
 }
 
@@ -160,11 +165,12 @@ pub(crate) fn read(m: &Module, l: &Lesson) -> List {
             return out;
         }
     };
-    parse(&text, Takes::of(l), &mut out);
+    let terminal = l.work_area == crate::module::WorkArea::Terminal;
+    parse(&text, Takes::of(l), terminal, &mut out);
     out
 }
 
-fn parse(text: &str, takes: Takes, out: &mut List) {
+fn parse(text: &str, takes: Takes, terminal: bool, out: &mut List) {
     let parsed: ListToml = match toml::from_str(text) {
         Ok(p) => p,
         Err(e) => {
@@ -226,7 +232,33 @@ fn parse(text: &str, takes: Takes, out: &mut List) {
         .into_iter()
         .flatten()
         .collect();
+        let steps = match e.steps {
+            Some(_) if !terminal => {
+                out.problems.push((
+                    line,
+                    format!("\"{why}\" has steps, but steps are only for terminal lessons"),
+                ));
+                continue;
+            }
+            Some(st) if st.trim().is_empty() => {
+                out.problems.push((
+                    line,
+                    format!("\"{why}\" has empty steps — give the commands, or leave steps out"),
+                ));
+                continue;
+            }
+            st => st,
+        };
         let input = match given.as_slice() {
+            // Steps alone: run on the set-up starter.
+            [] if steps.is_some() => Input::Files(vec![]),
+            [] if terminal => {
+                out.problems.push((
+                    line,
+                    format!("\"{why}\" needs files or steps: this lesson takes either"),
+                ));
+                continue;
+            }
             [] => {
                 out.problems.push((
                     line,
@@ -272,6 +304,7 @@ fn parse(text: &str, takes: Takes, out: &mut List) {
             why,
             line,
             input,
+            steps,
             message: e.message.filter(|m| !m.trim().is_empty()),
         });
     }
@@ -411,8 +444,57 @@ mod tests {
 
     fn parsed(text: &str, takes: Takes) -> List {
         let mut out = List::default();
-        parse(text, takes, &mut out);
+        parse(text, takes, false, &mut out);
         out
+    }
+
+    fn parsed_terminal(text: &str) -> List {
+        let mut out = List::default();
+        parse(text, Takes::Files, true, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_terminal_entry_may_give_steps_alone_or_with_files() {
+        let l = parsed_terminal(
+            "[[fail]]\nwhy = \"a\"\nsteps = \"git add x\\n\"\n\n\
+             [[fail]]\nwhy = \"b\"\nfiles = { \"x\" = \"1\" }\nsteps = \"git add x\"\n",
+        );
+        assert!(l.problems.is_empty(), "{:?}", l.problems);
+        assert_eq!(l.entries[0].input, Input::Files(vec![]));
+        assert_eq!(l.entries[0].steps.as_deref(), Some("git add x\n"));
+        assert_eq!(l.entries[1].steps.as_deref(), Some("git add x"));
+    }
+
+    #[test]
+    fn steps_are_for_terminal_lessons_only_and_never_empty() {
+        let l = parsed(
+            "[[fail]]\nwhy = \"a\"\nfiles = { \"x\" = \"1\" }\nsteps = \"ls\"\n",
+            Takes::Files,
+        );
+        assert_eq!(
+            l.problems,
+            vec![(
+                Some(1),
+                "\"a\" has steps, but steps are only for terminal lessons".to_string()
+            )]
+        );
+        let l = parsed_terminal("[[fail]]\nwhy = \"a\"\nsteps = \"  \"\n");
+        assert_eq!(
+            l.problems,
+            vec![(
+                Some(1),
+                "\"a\" has empty steps — give the commands, or leave steps out".to_string()
+            )]
+        );
+        let l = parsed_terminal("[[fail]]\nwhy = \"a\"\n");
+        assert_eq!(
+            l.problems,
+            vec![(
+                Some(1),
+                "\"a\" needs files or steps: this lesson takes either".to_string()
+            )]
+        );
     }
 
     #[test]

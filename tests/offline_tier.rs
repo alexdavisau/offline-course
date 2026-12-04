@@ -115,3 +115,44 @@ fn regex_subset() {
         assert!(!offline_regex_ok(bad), "{bad} should not be offline");
     }
 }
+
+/// M5 (PWA design section 3.5): `validate` names a lesson whose regex is
+/// outside the phone's subset, and the construct, as a note.
+#[test]
+fn validate_notes_a_regex_the_phone_cant_check() {
+    let r = trainer::validate::validate_module(Path::new("tests/fixtures_offline/tier"));
+    let note = |key: &str| {
+        r.notes
+            .iter()
+            .find(|n| n.starts_with(&format!("{key}: ")))
+            .cloned()
+    };
+    let bad = note("regex_bad").expect("regex_bad is noted");
+    assert!(bad.contains("needs signal on a phone"), "{bad}");
+    assert!(bad.contains(r"the escape `\p`"), "{bad}");
+    let crit = note("crit_bad").expect("crit_bad is noted");
+    assert!(crit.contains("`[:alpha:]`"), "{crit}");
+    assert!(note("boxes_bad").is_some(), "{:?}", r.notes);
+    for key in ["regex_ok", "exact", "boxes", "pick"] {
+        assert!(note(key).is_none(), "{key}: {:?}", r.notes);
+    }
+}
+
+#[test]
+fn regex_problem_names_the_construct() {
+    use trainer::offline::offline_regex_problem;
+    let cases = [
+        (r"\p{L}", r"the escape `\p`"),
+        (r"(?P<n>a)", "the group or flag `(?P`"),
+        (r"(?s).", "the group or flag `(?s`"),
+        (r"[a-z&&[^aeiou]]", "the class operator `&&`"),
+        (r"[]a]", "a class starting with `]`"),
+        (r"a}", "a bare `}`"),
+        (r"[a\n]", r"the escape `\n` in a class"),
+    ];
+    for (pattern, want) in cases {
+        let got = offline_regex_problem(pattern).unwrap_or_default();
+        assert!(got.contains(want), "{pattern}: {got:?}");
+    }
+    assert_eq!(offline_regex_problem(r"^\d{3}-\d{4}$"), None);
+}

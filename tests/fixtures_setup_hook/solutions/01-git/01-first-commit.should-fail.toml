@@ -1,0 +1,9 @@
+[[fail]]
+why = "staged but never committed"
+steps = "git add pancakes.md\n"
+message = "exactly one commit"
+
+[[fail]]
+why = "committed an empty snapshot"
+steps = "git commit -q --allow-empty -m Empty\n"
+message = "pancakes.md"

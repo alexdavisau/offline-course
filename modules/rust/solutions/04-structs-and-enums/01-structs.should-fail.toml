@@ -1,0 +1,92 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "pay typed in for Mia"
+message = "pay(&shift) for Tom"
+[fail.files]
+"src/main.rs" = """
+// Define the struct Shift and the function pay here, above main.
+struct Shift {
+    worker: String,
+    hours: u32,
+    rate: u32,
+}
+
+fn pay(shift: &Shift) -> u32 {
+    192
+}
+
+fn main() {
+    // Make shift here: Mia works 6 hours at $32 an hour.
+    let shift = Shift { worker: String::from("Mia"), hours: 6, rate: 32 };
+    println!("{} earns ${}", shift.worker, pay(&shift));
+}
+"""
+
+[[fail]]
+why = "hours added to rate"
+message = "should give"
+[fail.files]
+"src/main.rs" = """
+// Define the struct Shift and the function pay here, above main.
+struct Shift {
+    worker: String,
+    hours: u32,
+    rate: u32,
+}
+
+fn pay(shift: &Shift) -> u32 {
+    shift.hours + shift.rate + 154
+}
+
+fn main() {
+    // Make shift here: Mia works 6 hours at $32 an hour.
+    let shift = Shift { worker: String::from("Mia"), hours: 6, rate: 32 };
+    println!("{} earns ${}", shift.worker, pay(&shift));
+}
+"""
+
+[[fail]]
+why = "i32 fields and return type"
+message = "keep the names the lesson gives"
+[fail.files]
+"src/main.rs" = """
+// Define the struct Shift and the function pay here, above main.
+struct Shift {
+    worker: String,
+    hours: i32,
+    rate: i32,
+}
+
+fn pay(shift: &Shift) -> i32 {
+    shift.hours * shift.rate
+}
+
+fn main() {
+    // Make shift here: Mia works 6 hours at $32 an hour.
+    let shift = Shift { worker: String::from("Mia"), hours: 6, rate: 32 };
+    println!("{} earns ${}", shift.worker, pay(&shift));
+}
+"""
+
+[[fail]]
+why = "pay takes the Shift by value"
+message = "doesn't compile"
+[fail.files]
+"src/main.rs" = """
+// Define the struct Shift and the function pay here, above main.
+struct Shift {
+    worker: String,
+    hours: u32,
+    rate: u32,
+}
+
+fn pay(shift: Shift) -> u32 {
+    shift.hours * shift.rate
+}
+
+fn main() {
+    // Make shift here: Mia works 6 hours at $32 an hour.
+    let shift = Shift { worker: String::from("Mia"), hours: 6, rate: 32 };
+    println!("{} earns ${}", shift.worker, pay(&shift));
+}
+"""

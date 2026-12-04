@@ -64,7 +64,21 @@ export function lessonHtml(el, html) {
  */
 export function stopState(w, key = w && w.blocked_offline) {
   if (!w || !key) return null;
-  return key === w.blocked_online ? "computer" : "signal";
+  return blockers(w, "online").includes(key) ? "computer" : "signal";
+}
+
+/**
+ * The lessons that stop the phone, one per route at most: `kind` "online"
+ * (Computer lessons) or "offline". A server from 0.20 lists every route's
+ * (`blockers_*`, backlog T10); an older one names only the first
+ * (`blocked_*`).
+ */
+export function blockers(w, kind) {
+  if (!w) return [];
+  const list = w[`blockers_${kind}`];
+  if (Array.isArray(list)) return list;
+  const one = w[`blocked_${kind}`];
+  return one ? [one] : [];
 }
 
 const AWAY = {
@@ -179,14 +193,16 @@ function solutionNodes(spec, solution) {
 const blank = (given) => (Array.isArray(given) ? given : [given]).every((g) => String(g ?? "").trim() === "");
 
 /** The next lesson after `lesson` on this phone: the next stored one, else
- * the lesson that stops the phone (its calm card), else the course. */
-function nextHref(bundle, lesson) {
+ * the lesson that stops the phone (its calm card) when there is just one,
+ * else the course, which lists every route's stop (backlog T10: the bundle
+ * doesn't say which route a stored lesson is on). */
+export function nextHref(bundle, lesson) {
   const list = bundle.lessons || [];
   const i = list.findIndex((l) => l.key === lesson.key);
   const next = i >= 0 ? list[i + 1] : undefined;
   if (next) return { href: lessonHref(bundle.id, next.key), label: "Next" };
-  const stop = bundle.window && bundle.window.blocked_offline;
-  if (stop && stop !== lesson.key) return { href: lessonHref(bundle.id, stop), label: "Next" };
+  const stops = blockers(bundle.window, "offline").filter((k) => k !== lesson.key);
+  if (stops.length === 1) return { href: lessonHref(bundle.id, stops[0]), label: "Next" };
   return { href: moduleHref(bundle.id), label: "Back to the course" };
 }
 
@@ -355,7 +371,7 @@ export async function phoneLessonView({ id, key }, ctx, { needSpec = false } = {
   if (needSpec && !(lesson && lesson.spec)) return null;
   if (!lesson) {
     const w = bundle.window || {};
-    const state = key === w.blocked_offline ? stopState(w, key) : "locked";
+    const state = blockers(w, "offline").includes(key) ? stopState(w, key) : "locked";
     return phoneAwayPage({ moduleId: id, moduleTitle: bundle.title, title: null, state });
   }
   const passed = lesson.done || (await phonePassed(store, id)).has(key);

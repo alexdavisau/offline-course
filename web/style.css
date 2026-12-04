@@ -437,6 +437,7 @@ input:focus-visible, textarea:focus-visible { border-color: var(--accent); }
 .device .device-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 
 .device .device-name { font-weight: 600; overflow-wrap: anywhere; }
+.device .this-device { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); font-size: 0.8em; font-weight: 600; white-space: nowrap; }
 
 .device button { flex: none; }
 

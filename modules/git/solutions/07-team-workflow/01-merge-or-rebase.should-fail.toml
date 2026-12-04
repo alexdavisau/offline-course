@@ -1,0 +1,11 @@
+[[fail]]
+why = "counted a merge commit"
+answer = "7"
+
+[[fail]]
+why = "counted the old commits as well as the new copies"
+answer = "8"
+
+[[fail]]
+why = "counted only main"
+answer = "4"

@@ -34,12 +34,18 @@ impl From<io::Error> for WorkspaceError {
 /// Per-learner working copies of lesson files under `{data}/work/`.
 pub struct Workspace {
     data_dir: PathBuf,
+    /// One lock per working copy, held while it is made, set up or reset,
+    /// so two tabs (or a Reset during a setup) never wipe a copy another
+    /// is setting up or using.
+    locks:
+        std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<std::sync::Mutex<()>>>>,
 }
 
 impl Workspace {
     pub fn new(data_dir: &Path) -> Self {
         Workspace {
             data_dir: data_dir.to_path_buf(),
+            locks: Default::default(),
         }
     }
 
@@ -64,9 +70,36 @@ impl Workspace {
     }
 
     /// Creates the working folder with starter files if it does not exist yet.
+    /// A lesson with `[setup]` gets its pending marker first
+    /// ([`pending_marker`]): `ensure` never runs the setup itself, since it
+    /// is also called by sync and by file reads, which must run no module
+    /// code. [`prepare`](Self::prepare) runs it.
     pub fn ensure(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
         let dir = self.dir(learner_id, m, l)?;
+        if dir.exists() {
+            return Ok(dir);
+        }
+        let lock = self.lock_for(&dir);
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.ensure_locked(&dir, l)
+    }
+
+    /// The working copy's lock ([`Workspace::locks`]).
+    fn lock_for(&self, dir: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+        let mut locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
+        locks.entry(dir.to_path_buf()).or_default().clone()
+    }
+
+    /// [`ensure`](Self::ensure)'s work, with the copy's lock held.
+    fn ensure_locked(&self, dir: &Path, l: &Lesson) -> io::Result<PathBuf> {
+        let dir = dir.to_path_buf();
         if !dir.exists() {
+            if l.setup.is_some() {
+                if let Some(parent) = dir.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(pending_marker(&dir), b"")?;
+            }
             fs::create_dir_all(&dir)?;
             // A refused or half-made copy is removed, so the next try
             // doesn't find a working copy without its starters.
@@ -78,13 +111,57 @@ impl Workspace {
         Ok(dir)
     }
 
-    /// Discards the learner's edits and restores the starter files.
+    /// The working copy, ready for the learner: [`ensure`](Self::ensure)d,
+    /// then, if the lesson's setup hasn't run in it, set up. Setup always
+    /// runs on a fresh copy of the starters: a copy whose marker is still
+    /// there (made by `ensure`, or left by an app that quit mid-setup) is
+    /// removed and made again first. On success the marker goes; on
+    /// failure the copy goes too, so nothing half set up is ever opened or
+    /// checked, and the next call tries again. Only routes that may run the
+    /// module's code (after its trust check) call this.
+    pub fn prepare(
+        &self,
+        learner_id: &str,
+        m: &Module,
+        l: &Lesson,
+    ) -> Result<PathBuf, PrepareError> {
+        let dir = self.dir(learner_id, m, l)?;
+        let lock = self.lock_for(&dir);
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = self.ensure_locked(&dir, l)?;
+        let marker = pending_marker(&dir);
+        if l.setup.is_none() || !marker.exists() {
+            return Ok(dir);
+        }
+        fs::remove_dir_all(&dir)?;
+        fs::create_dir_all(&dir)?;
+        let ran = copy_starter(l, &dir)
+            .map_err(PrepareError::Io)
+            .and_then(|()| crate::setup::run_setup(m, l, &dir).map_err(PrepareError::Setup));
+        match ran {
+            Ok(()) => {
+                fs::remove_file(&marker)?;
+                Ok(dir)
+            }
+            Err(e) => {
+                // The marker stays with no copy; `ensure` makes both again.
+                let _ = fs::remove_dir_all(&dir);
+                Err(e)
+            }
+        }
+    }
+
+    /// Discards the learner's edits and restores the starter files. A
+    /// lesson with setup is left pending: its terminal runs the setup again
+    /// when it next opens ([`prepare`](Self::prepare)).
     pub fn reset(&self, learner_id: &str, m: &Module, l: &Lesson) -> io::Result<PathBuf> {
         let dir = self.dir(learner_id, m, l)?;
+        let lock = self.lock_for(&dir);
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
-        self.ensure(learner_id, m, l)
+        self.ensure_locked(&dir, l)
     }
 
     fn target(
@@ -251,6 +328,41 @@ impl Workspace {
         fs::write(path, crate::check::answer::answers_file(answers))?;
         Ok(())
     }
+}
+
+/// Why [`Workspace::prepare`] couldn't make the working copy ready.
+#[derive(Debug)]
+pub enum PrepareError {
+    Io(io::Error),
+    /// The lesson's setup failed; the reason, in plain words.
+    Setup(String),
+}
+
+impl fmt::Display for PrepareError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PrepareError::Io(e) => write!(f, "{e}"),
+            PrepareError::Setup(why) => write!(f, "This lesson's setup didn't work: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for PrepareError {}
+
+impl From<io::Error> for PrepareError {
+    fn from(e: io::Error) -> Self {
+        PrepareError::Io(e)
+    }
+}
+
+/// The marker beside a working copy whose lesson setup hasn't run yet:
+/// `<key>.setup-pending` in the module's folder of the learner's work. A
+/// lesson key never holds a `.`, so it can't be another lesson's copy, and
+/// it sits outside the copy, so `ls -a` and `git status` never see it.
+pub fn pending_marker(dir: &Path) -> PathBuf {
+    let mut name = dir.file_name().unwrap_or_default().to_os_string();
+    name.push(".setup-pending");
+    dir.with_file_name(name)
 }
 
 /// `path` with `.<tag>` added, or `.<tag>-N` for the first N not taken.

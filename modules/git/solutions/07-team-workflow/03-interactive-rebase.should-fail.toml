@@ -1,0 +1,19 @@
+[[fail]]
+why = "folded only one of the two fixes"
+steps = "GIT_SEQUENCE_EDITOR=\"sed -i.bak -e '2s/^pick/fixup/'\" GIT_EDITOR=true git rebase -q -i HEAD~3\n"
+message = "still 2 curry commits"
+
+[[fail]]
+why = "dropped the fixes instead of folding them"
+steps = "GIT_SEQUENCE_EDITOR=\"sed -i.bak -e '2,3s/^pick/drop/'\" GIT_EDITOR=true git rebase -q -i HEAD~3\n"
+message = "finished recipe"
+
+[[fail]]
+why = "went four back and folded the curry into the soup"
+steps = "GIT_SEQUENCE_EDITOR=\"sed -i.bak -e '2,4s/^pick/fixup/'\" GIT_EDITOR=true git rebase -q -i HEAD~4\n"
+message = "commits before the curry have changed"
+
+[[fail]]
+why = "reworded the curry commit"
+steps = "git reset -q --soft HEAD~3 && git commit -q -m Curry\n"
+message = "should be Add curry"

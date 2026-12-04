@@ -1,0 +1,14 @@
+[[fail]]
+why = "committed both files"
+steps = "git add .\ngit commit -q -m 'Update recipes'\n"
+message = "holds the typo"
+
+[[fail]]
+why = "committed the typo instead"
+steps = "git add pancakes.md\ngit commit -q -m 'Update pancakes'\n"
+message = "holds the typo"
+
+[[fail]]
+why = "no commit"
+steps = "git add tomato-soup.md\n"
+message = "no new commit"

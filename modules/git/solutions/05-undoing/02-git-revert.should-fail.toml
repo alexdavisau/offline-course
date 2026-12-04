@@ -1,0 +1,14 @@
+[[fail]]
+why = "reverted the newest commit, the curry"
+steps = "git revert --no-edit HEAD\n"
+message = "curry.md has gone"
+
+[[fail]]
+why = "reset back past the mistake"
+steps = "git reset -q --hard HEAD~2\n"
+message = "Season the soup has gone"
+
+[[fail]]
+why = "revert left uncommitted"
+steps = "git revert --no-commit HEAD~1\n"
+message = "in progress"

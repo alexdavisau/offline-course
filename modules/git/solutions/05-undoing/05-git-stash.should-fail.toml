@@ -1,0 +1,19 @@
+[[fail]]
+why = "committed the unfinished work to get away"
+steps = "git commit -q -am \"WIP\"\ngit switch -q main\nprintf '%s\\n' flour eggs milk tomatoes biscuits 'condensed milk' lemons > shopping.txt\ngit commit -q -am \"Fix lemons\"\ngit switch -q smoky\n"
+message = "smoky has a new commit"
+
+[[fail]]
+why = "stashed but never popped"
+steps = "git stash -q\ngit switch -q main\nprintf '%s\\n' flour eggs milk tomatoes biscuits 'condensed milk' lemons > shopping.txt\ngit commit -q -am \"Fix lemons\"\ngit switch -q smoky\n"
+message = "still in the stash"
+
+[[fail]]
+why = "popped on main"
+steps = "git stash -q\ngit switch -q main\nprintf '%s\\n' flour eggs milk tomatoes biscuits 'condensed milk' lemons > shopping.txt\ngit commit -q -am \"Fix lemons\"\ngit stash pop -q\n"
+message = "not smoky"
+
+[[fail]]
+why = "fixed the typo on smoky instead"
+steps = "git stash -q\nprintf '%s\\n' flour eggs milk tomatoes biscuits 'condensed milk' lemons > shopping.txt\ngit commit -q -am \"Fix lemons\"\ngit stash pop -q\n"
+message = "fix it on main"

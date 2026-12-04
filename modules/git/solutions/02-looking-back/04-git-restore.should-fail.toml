@@ -1,0 +1,14 @@
+[[fail]]
+why = "restored everything with a dot"
+steps = "git restore .\n"
+message = "good change to tomato-soup.md is gone"
+
+[[fail]]
+why = "restored the wrong file"
+steps = "git restore tomato-soup.md\n"
+message = "pancakes.md still has changes"
+
+[[fail]]
+why = "committed the mess"
+steps = "git commit -q -am 'Save everything'\n"
+message = "new commit"

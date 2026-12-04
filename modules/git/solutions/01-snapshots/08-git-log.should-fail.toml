@@ -1,0 +1,18 @@
+[[fail]]
+why = "saved the long form"
+steps = "git log > history.txt\n"
+message = "long form"
+
+[[fail]]
+why = "saved only the newest commits"
+steps = "git log --oneline -3 > history.txt\n"
+message = "has 3 lines"
+
+[[fail]]
+why = "only printed the log"
+steps = "git log --oneline\n"
+message = "no history.txt"
+
+[[fail]]
+why = "saved the status instead of the log"
+steps = "git status > history.txt\n"

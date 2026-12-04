@@ -14,8 +14,10 @@ use crate::nvim::NvimConfig;
 
 pub(crate) mod modes;
 pub(crate) mod should_fail;
+pub(crate) mod steps;
 pub use modes::MODES_SUFFIX;
 pub use should_fail::SHOULD_FAIL_SUFFIX;
+pub use steps::STEPS_SUFFIX;
 
 pub struct ValidationReport {
     pub module_id: Option<String>,
@@ -36,7 +38,19 @@ pub struct ValidationReport {
 /// solution. A build without `local` runs no code, so a `command` or
 /// `sql_rows` check would "fail" for that reason alone.
 fn can_run_here(l: &Lesson) -> bool {
-    cfg!(feature = "local") || !l.check.runs_code()
+    cfg!(feature = "local") || (!l.check.runs_code() && l.setup.is_none())
+}
+
+/// Whether the lesson runs any of its module's code when checked: a
+/// code-running check, or a setup (AUTHORING section 8.1.1).
+fn runs_module_code(l: &Lesson) -> bool {
+    l.check.runs_code() || l.setup.is_some()
+}
+
+/// The lesson's setup run in `work` (a fresh copy of its starters), as
+/// `validate`'s problem text.
+fn set_up(m: &Module, l: &Lesson, work: &Path) -> Result<(), String> {
+    crate::setup::run_setup(m, l, work).map_err(|e| format!("setup fails: {e}"))
 }
 
 fn io_failure(msg: String) -> CheckOutcome {
@@ -345,6 +359,57 @@ pub fn check_lesson(
     Ok(run_in(&m, l, work, answer.as_deref(), None))
 }
 
+/// Why `trainer start` made no working copy.
+#[derive(Debug)]
+pub enum StartError {
+    /// Nothing was run: the module doesn't load, a usage problem or a
+    /// refusal (as `trainer check`'s).
+    Refused(CheckRefused),
+    /// The starters were copied but the setup failed; the folder is left
+    /// as the setup left it, for the author to look at.
+    Setup(String),
+}
+
+/// `trainer start`: makes the lesson's working copy in `work`, a new or
+/// empty folder, as the app does when the lesson first opens: its starter
+/// files, then its setup (AUTHORING section 8.1.1). For authors trying a
+/// check with `trainer check`, which itself copies nothing. A downloaded or
+/// imported module's setup is code from elsewhere, so it is refused, as
+/// `trainer check` refuses its checks.
+pub fn start_lesson(root: &Path, key: &str, work: &Path) -> Result<(), StartError> {
+    let refused = |msg: String| StartError::Refused(CheckRefused::Refused(msg));
+    let m = load_module(root).map_err(|d| StartError::Refused(CheckRefused::Load(d)))?;
+    let Some(l) = m.lesson(key) else {
+        return Err(refused(format!(
+            "{} has no lesson with key \"{key}\"",
+            m.id
+        )));
+    };
+    if l.setup.is_some() && !cfg!(feature = "local") {
+        return Err(refused(crate::process::LOCAL_ONLY.to_string()));
+    }
+    if l.setup.is_some() && is_downloaded(&m) {
+        return Err(refused(downloaded_refusal(&m)));
+    }
+    match fs::read_dir(work) {
+        Ok(mut entries) => {
+            if entries.next().is_some() {
+                return Err(refused(format!(
+                    "{} isn't empty: give a new or empty folder",
+                    work.display()
+                )));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(work)
+                .map_err(|e| refused(format!("cannot make {}: {e}", work.display())))?;
+        }
+        Err(e) => return Err(refused(format!("cannot read {}: {e}", work.display()))),
+    }
+    copy_starter(l, work).map_err(|e| refused(format!("cannot copy starter: {e}")))?;
+    crate::setup::run_setup(&m, l, work).map_err(StartError::Setup)
+}
+
 /// How `validate` runs a lesson's check on a working copy: with this
 /// build's own executor ([`Here`]), or in the server's sandbox
 /// ([`InSandbox`], `trainer validate --sandbox`).
@@ -362,6 +427,11 @@ trait Runner {
     ) -> CheckOutcome;
     /// The report's notes for the lessons skipped, as (key, reason).
     fn notes(&self, skipped: &[(&str, &str)]) -> Vec<String>;
+    /// Whether this runner runs a lesson's setup and steps (programs on
+    /// this computer): only the local build's own runners do.
+    fn runs_scripts(&self) -> bool {
+        cfg!(feature = "local")
+    }
     /// Whether a run since the last call was refused and ran nothing (a
     /// busy sandbox), clearing it.
     fn refused(&self) -> bool {
@@ -431,7 +501,14 @@ impl<'a> InSandbox<'a> {
 
 #[cfg(feature = "sandbox")]
 impl Runner for InSandbox<'_> {
+    fn runs_scripts(&self) -> bool {
+        false
+    }
+
     fn skip(&self, l: &Lesson) -> Option<&'static str> {
+        if l.setup.is_some() {
+            return Some("its setup runs a program, which only the local app does");
+        }
         if !l.check.runs_code() {
             return None;
         }
@@ -504,6 +581,10 @@ fn starter_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> CheckOutcome {
     };
     if let Err(e) = copy_starter(l, work.path()) {
         return io_failure(format!("cannot copy starter: {e}"));
+    }
+    // A failed setup fails this run; the solution's run reports it.
+    if let Err(e) = set_up(m, l, work.path()) {
+        return io_failure(e);
     }
     // The starter is every box left empty.
     runner.run(m, l, work.path(), Some(""), Some(&[]))
@@ -681,7 +762,9 @@ fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOut
     let sol = solution_dir(m, l);
     // A task that only changes modes may have no solution files at all.
     let has_modes = fs::symlink_metadata(modes::modes_file(m, l)).is_ok();
-    if !sol.is_dir() && !has_modes {
+    // Steps only (a Git task's commands) is a whole solution too.
+    let steps = steps::lesson_steps(m, l).filter(|_| l.work_area == WorkArea::Terminal);
+    if !sol.is_dir() && !has_modes && steps.is_none() {
         return Err(format!(
             "no solution in solutions/{}/{}/",
             l.chapter_dir, l.lesson_dir
@@ -689,6 +772,7 @@ fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOut
     }
     let work = tempfile::tempdir().map_err(|e| format!("cannot create temp dir: {e}"))?;
     copy_starter(l, work.path()).map_err(|e| format!("cannot copy starter: {e}"))?;
+    set_up(m, l, work.path())?;
     if sol.is_dir() {
         copy_tree(&sol, work.path(), true).map_err(|e| format!("cannot copy solution: {e}"))?;
     }
@@ -701,6 +785,16 @@ fn solution_with(runner: &dyn Runner, m: &Module, l: &Lesson) -> Result<CheckOut
             l.chapter_dir, l.lesson_dir
         )
     })?;
+    if let Some(script) = &steps {
+        let text = fs::read_to_string(script)
+            .map_err(|e| format!("cannot read the solution steps: {e}"))?;
+        crate::setup::run_steps(m, l, work.path(), &text).map_err(|e| {
+            format!(
+                "solution steps solutions/{}/{}{STEPS_SUFFIX}: {e}",
+                l.chapter_dir, l.lesson_dir
+            )
+        })?;
+    }
     let answer = fs::read_to_string(sol.join("answer.txt"))
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
@@ -720,6 +814,7 @@ fn should_fail_with(
     use should_fail::Input;
     let work = tempfile::tempdir().map_err(|e| format!("cannot create temp dir: {e}"))?;
     copy_starter(l, work.path()).map_err(|e| format!("cannot copy starter: {e}"))?;
+    set_up(m, l, work.path())?;
     Ok(match &e.input {
         Input::Answer(a) => runner.run(m, l, work.path(), Some(a), None),
         Input::Answers(boxes) => runner.run(m, l, work.path(), None, Some(boxes)),
@@ -732,6 +827,10 @@ fn should_fail_with(
                 }
                 fs::write(&dest, text)
                     .map_err(|e| format!("cannot write {}: {e}", rel.display()))?;
+            }
+            if let Some(text) = &e.steps {
+                crate::setup::run_steps(m, l, work.path(), text)
+                    .map_err(|e| format!("its steps didn't run: {e}"))?;
             }
             runner.run(m, l, work.path(), Some(""), None)
         }
@@ -1048,6 +1147,7 @@ pub fn static_problems(m: &Module) -> Vec<Diagnostic> {
         out.extend(answers_solution_problem(m, l).map(|(d, _)| d));
         out.extend(removed_problems(m, l));
         out.extend(modes::problems(m, l));
+        out.extend(steps::problems(m, l));
         out.extend(module_path_problems(m, l));
         if let Some(story) = &l.story {
             out.extend(crate::story::check::story_problems(l, story));
@@ -1309,6 +1409,7 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
         }
         diagnostics.extend(removed_problems(&m, l));
         diagnostics.extend(modes::problems(&m, l));
+        diagnostics.extend(steps::problems(&m, l));
         diagnostics.extend(module_path_problems(&m, l));
         let wrong = should_fail::read(&m, l);
         diagnostics.extend(should_fail::diagnostics(&m, l, &wrong));
@@ -1316,7 +1417,17 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
             skipped.push((&l.key, why));
             continue;
         }
-        if downloaded && l.check.runs_code() {
+        // Solution or should-fail steps are the module's programs too.
+        let has_steps =
+            steps::lesson_steps(&m, l).is_some() || wrong.entries.iter().any(|e| e.steps.is_some());
+        if has_steps && !runner.runs_scripts() {
+            skipped.push((
+                &l.key,
+                "its solution steps run a program, which only the local app does",
+            ));
+            continue;
+        }
+        if downloaded && (runs_module_code(l) || has_steps) {
             diagnostics.extend(answers_solution_problem(&m, l).map(|(d, _)| d));
             refused += 1;
             continue;
@@ -1391,7 +1502,18 @@ fn validate_with(runner: &dyn Runner, root: &Path) -> ValidationReport {
     diagnostics.extend(missing_projects(&m));
     diagnostics.extend(modes::stray_lists(&m));
     diagnostics.extend(should_fail::stray_lists(&m));
+    diagnostics.extend(steps::stray_steps(&m));
     let mut notes = runner.notes(&skipped);
+    // Not a problem: the lesson still works on a phone, with signal (PWA
+    // design section 3.5).
+    notes.extend(m.lessons().filter_map(|l| {
+        crate::offline::tier::regex_needs_signal(l).map(|why| {
+            format!(
+                "{}: needs signal on a phone: its regex uses {why}, which the phone can't check the same way",
+                l.key
+            )
+        })
+    }));
     notes.extend(unmoded.iter().map(|key| {
         format!(
             "{key}: file modes not set: this system has no Unix file modes, so a check that tests them can fail here"

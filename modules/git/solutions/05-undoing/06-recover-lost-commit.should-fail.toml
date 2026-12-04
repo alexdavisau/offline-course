@@ -1,0 +1,29 @@
+[[fail]]
+why = "hard reset without saving the README edit"
+steps = "git reset -q --hard \"HEAD@{1}\"\n"
+message = "a hard reset throws away"
+
+[[fail]]
+why = "copied the commits with cherry-pick"
+steps = "git cherry-pick \"HEAD@{2}\" \"HEAD@{1}\"\n"
+message = "copy"
+
+[[fail]]
+why = "checked out the old commit (detached HEAD)"
+steps = "git checkout -q \"HEAD@{1}\"\n"
+message = "not on a branch"
+
+[[fail]]
+why = "stashed and reset but never popped"
+steps = "git stash -q\ngit reset -q --hard \"HEAD@{2}\"\n"
+message = "still in the stash"
+
+[[fail]]
+why = "used a stale reflog name after the stash"
+steps = "git stash -q\ngit reset -q --hard \"HEAD@{1}\"\ngit stash pop -q\n"
+message = "doesn't have"
+
+[[fail]]
+why = "rebuilt both commits by hand with the same messages"
+steps = "c=$(git rev-parse \"HEAD@{2}\")\ns=$(git rev-parse \"HEAD@{1}\")\ngit show \"$c:curry.md\" > curry.md\ngit add curry.md\ngit commit -q -m \"Add pumpkin curry\"\ngit show \"$s:shopping.txt\" > shopping.txt\ngit add shopping.txt\ngit commit -q -m \"Add curry to the shopping list\"\n"
+message = "copy"

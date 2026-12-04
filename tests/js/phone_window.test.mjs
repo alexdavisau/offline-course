@@ -10,7 +10,7 @@ import { createStore } from "../../web/offline/store.js";
 import { memoryBackend } from "../../web/offline/memory.js";
 import { chapterCard, phoneState, phoneLessonState, offlineModuleView } from "../../web/views/module.js";
 import { moduleCard, waitingBanner, phoneNotices } from "../../web/views/library.js";
-import { phoneLessonPage, phoneWaiting, phoneAwayPage, SAVE_FAILED, stopState, keptAtSignInText } from "../../web/views/phone.js";
+import { phoneLessonPage, phoneWaiting, phoneAwayPage, SAVE_FAILED, stopState, keptAtSignInText, nextHref } from "../../web/views/phone.js";
 import { storageCard, confirmSignOut, endSession, SIGN_OUT_NEEDS_SIGNAL } from "../../web/views/account.js";
 import { phoneRules } from "../../web/offline/install.js";
 import { oneAtATime } from "../../web/offline/sync.js";
@@ -497,4 +497,47 @@ test("storage_remove_sticks", async () => {
   assert.deepEqual(synced, [{ manual: true }], "put back syncs at once");
   assert.ok(await store.course("sec"));
   assert.doesNotMatch(text(card.el), /Not on this phone/);
+});
+
+// Backlog T10: a server from 0.20 lists every route's blocker, so a later
+// route's computer lesson shows its card too (not "locked").
+test("second_route_blocker_shows_its_card", () => {
+  // Two routes: s1 s2(computer) and n1 n2(computer); offline, s2 and n2 stop.
+  const w = {
+    online_open: ["s1", "n1"], offline_open: ["s1", "n1"],
+    blocked_online: "s2", blocked_offline: "s2",
+    blockers_online: ["s2", "n2"], blockers_offline: ["s2", "n2"],
+    start_on_computer: false,
+  };
+  assert.equal(phoneLessonState(w, "n2", false), "computer");
+  assert.equal(phoneLessonState(w, "n2", true), "computer");
+  assert.equal(stopState(w, "n2"), "computer");
+  // A route stopped offline by a Needs-signal lesson.
+  const signal = { ...w, blockers_offline: ["s2", "n2", "q1"] };
+  assert.equal(phoneLessonState(signal, "q1", true), "signal");
+  // An older server's window, with only the first: as before.
+  const old = { ...w, blockers_online: undefined, blockers_offline: undefined };
+  assert.equal(phoneLessonState(old, "s2", false), "computer");
+  assert.equal(phoneLessonState(old, "n2", false), "locked");
+});
+
+// Review of T10: the stored course offline shows every route's stop, and
+// Next from a route's last stored lesson goes to the stop only when there
+// is just one (the bundle doesn't say which route a lesson is on).
+test("offline_course_shows_every_routes_stop", async () => {
+  screen({ standalone: true, online: false });
+  const w = { online_open: ["s1", "n1"], offline_open: ["s1", "n1"], blocked_online: "s2", blocked_offline: "s2", blockers_online: ["s2"], blockers_offline: ["s2", "n2"], start_on_computer: false };
+  const lesson = (key, chapter) => ({ key, title: `T ${key}`, chapter, spec: { type: "answer" }, done: false });
+  const bundle = { id: "rt", title: "Routes", window: w, revision_map: { s1: 1, s2: 1, n1: 1, n2: 1 }, lessons: [lesson("s1", "SQL"), lesson("n1", "No SQL")], assets: [] };
+  const store = createStore(memoryBackend());
+  await store.putCourse(bundle);
+  const page = await offlineModuleView({ id: "rt" }, { phoneStore: async () => store });
+  assert.ok(rowOf(page, "s2"), "route 1's stop");
+  assert.ok(rowOf(page, "n2"), "route 2's stop");
+  assert.match(text(rowOf(page, "s2")), /Do this one on your computer/);
+  assert.match(text(rowOf(page, "n2")), /Needs signal/);
+  assert.equal(nextHref(bundle, bundle.lessons[1]).label, "Back to the course");
+  assert.equal(nextHref(bundle, bundle.lessons[0]).label, "Next");
+  const one = { ...bundle, window: { ...w, blockers_offline: ["s2"] } };
+  assert.match(nextHref(one, one.lessons[1]).href, /s2/);
 });

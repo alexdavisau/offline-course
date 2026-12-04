@@ -22,6 +22,7 @@ pub mod pty;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 pub mod server;
+pub mod setup;
 pub mod story;
 pub mod sync;
 pub mod theme;

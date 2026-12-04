@@ -1,0 +1,14 @@
+[[fail]]
+why = "restore without --staged"
+steps = "git restore pancakes.md\ngit commit -q -m 'Add salt'\n"
+message = "isn't finished"
+
+[[fail]]
+why = "unstaged and threw the edits away"
+steps = "git restore --staged --worktree pancakes.md\ngit commit -q -m 'Add salt'\n"
+message = "edits are gone"
+
+[[fail]]
+why = "committed both"
+steps = "git commit -q -m 'Soup and pancakes'\n"
+message = "isn't finished"

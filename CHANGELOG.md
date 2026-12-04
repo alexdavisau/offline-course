@@ -6,6 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-04
+
+### Added
+
+- Lesson setup (gap G3): a terminal lesson's front matter may hold `[setup]`, a command (`run`, `timeout_secs`, default 10 s, at most 60) run once in a fresh working copy after its starter files are copied, so a lesson can start from state no starter can carry, such as a Git repository with its history. The local app runs it just before the lesson's terminal first opens (the terminal's preflight, `POST /api/pty/{id}/{key}/ready`), and again after **Reset**; sync and file reads never run it. It runs as a `command` check does (environment allowlist, process-group clean-up, `sh` inside WSL on Windows). A failed setup leaves no working copy and the terminal panel says why, with **Reopen**. A downloaded module's setup asks for trust first. The lesson JSON gains `setup`. See `docs/AUTHORING.md` section 8.1.1.
+- Solution steps: `solutions/<chapter>/<lesson>.steps.sh`, beside the solution folder, is a shell script `validate` and preview run after the setup and the overlay: the commands that finish a terminal task whose result isn't files. **Show answer** shows it as **Commands**. Should-fail entries gain `steps` for terminal lessons. `validate` sets each lesson up before its starter, solution and should-fail runs, reports `setup fails: <reason>`, and skips setup lessons in a build without `local` and with `--sandbox`.
+- `trainer start <module> <key> --work DIR`: makes a lesson's working copy (starters, then setup) in a new or empty folder, for trying its check with `trainer check`.
+- Content Wave 8: Git 0.1.0, a new course, **Git**, in seven chapters of 45 lessons, each ending in a project, all in one running `recipes` repository. Snapshots (what version control is, getting Git 2.28 or later, `init`, `status`, `add`, `commit`, `log`); Looking back (`diff`, `diff --staged`, `show`, `restore`, `restore --staged`, `.gitignore`); Branches (`branch`, `switch`, fast-forward and three-way merges); Conflicts (why they happen, the markers, resolving, `merge --abort`); Undoing (`commit --amend`, `revert`, `reset` modes, the reflog, `stash`); Remotes (`clone`, `fetch`, `pull`, `push`, tracking branches, a teammate's commits); and Team workflow (merge or rebase, `rebase`, interactive rebase, commit messages, tags, `bisect`). Each lesson starts from a repository its `[setup]` builds with fixed dates and names; a teammate's commits come from a bare `shared.git` inside the working copy. Checks are shell scripts sharing `modules/git/_lib/gitcheck.sh`; solutions finish with `.steps.sh`. The course needs a Unix shell (WSL on Windows) and the local app, and builds on the Shell course's **Finding your way** and **Reading and redirecting** chapters.
+- Content Wave 9: Rust 0.1.0, a new course, **Rust**, in four chapters of 31 lessons, each ending in a project (local app only). First steps (installing Rust and checking `cargo --version`, compiled programs, `fn main` and `println!`, immutability, `let` and `mut`, shadowing, scalar types, reading a compiler error; the temperature table); Control flow and functions (expressions and statements, `if` as an expression, loops and ranges, functions, tuples; receipt maths, the Python course's bill in Rust); Ownership (stack and heap, moves, `.clone()`, borrowing with `&` and `&mut`, the borrow rules, `String` and `&str`, slices; fix the borrow errors); and Structs and enums (structs, methods, enums, `match`, `Option`, `if let`; parsing a log line, the start of the `logtally` project). Checks are Rust: each lesson's `check.rs` uses the std-only helper crate `modules/rust/_lib/checkkit`, which builds the learner's code in a scratch crate, runs it and hidden tests, and explains compiler errors in plain words. Every `cargo` command runs `--offline`, with one shared build folder per learner next to their working copies. The course needs Rust's `cargo` 1.70 or later.
+- Phone app: an app sign-in's device shows when it was last used (noted at most once an hour), and the device list marks the one it's read from **This phone** (or **This computer** for the installed app on a computer), so a phone no longer used can be told apart and removed. `GET /api/account/devices` gains `this_device`.
+- `_chapter.md` may start with front matter, `intro = true`, for a chapter every route of a `complete_when` module starts with. On a phone it leads every route instead of counting as one, so passing it alone no longer opens the closing part. `validate` refuses it without `complete_when`, after a route chapter or on the closing part. Apps before 0.20 read only the heading and ignore it. See `docs/AUTHORING.md` section 3.
+- `trainer validate` notes each lesson that needs signal on a phone because a regex is outside the phone's subset, naming the construct (a note, not a problem).
+
+### Changed
+
+- Phone app: signing out with no answers waiting or refused deletes that person's stored courses and images from the phone. With any waiting, everything stays, as before; a session that ends by itself keeps everything too.
+- The phone window lists every route's first blocker (`blockers_online`, `blockers_offline`), so a later route's computer lesson shows **Do this one on your computer** (or offline **Needs signal**) instead of a lock. `blocked_online` and `blocked_offline` stay, as the first.
+- The offline course listing keeps each course's size and fingerprint for the loaded courses, the phone window and the learner's done lessons, instead of building every course's bundle on every sync.
+
+### Fixed
+
+- Phone app: a resent answer for a course deleted since no longer comes back as a fail, so the phone doesn't say "Open the lesson to try again" for a course it is about to drop.
+
+### Compatibility
+
+- Apps and servers before this release refuse a module that uses `[setup]` (`unknown key `setup``) and drop it whole, so they never show such a lesson without its setup. Import a course that uses it only once the server, and the local apps its learners use, carry this release. `.steps.sh` files are plain files that older apps carry and ignore.
+
 ## [0.19.0] - 2026-12-03
 
 ### Added

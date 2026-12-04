@@ -67,6 +67,31 @@ pub struct Lesson {
     pub needs_setup_line: usize,
     /// The scenes and facts of a `story` lesson, loaded with the module.
     pub story: Option<Arc<Story>>,
+    /// A terminal lesson's setup: run once in a fresh working copy before
+    /// the learner starts, and before `validate` runs the starter and the
+    /// solution (AUTHORING section 8.1.1).
+    pub setup: Option<SetupSpec>,
+    /// Line of the `[setup]` header, or of the first front-matter line if absent.
+    pub setup_line: usize,
+}
+
+/// The longest a lesson's setup may run, in seconds.
+pub const SETUP_MAX_SECS: u64 = 60;
+
+/// A lesson's `[setup]` table: a program and its arguments, run in the
+/// working copy as a `command` check runs (the same environment, the same
+/// `$LESSON_DIR`, `$MODULE_DIR` and `$WORK_DIR` expansion, the same
+/// Windows routing), before the learner starts.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupSpec {
+    pub run: Vec<String>,
+    #[serde(default = "ten")]
+    pub timeout_secs: u64,
+}
+
+fn ten() -> u64 {
+    10
 }
 
 /// A lesson's `[run]` table: what the Run button executes in the working
@@ -209,6 +234,56 @@ pub struct Chapter {
     pub dir: String,
     pub title: String,
     pub lessons: Vec<Lesson>,
+    /// `intro = true` in `_chapter.md`'s front matter: in a module with
+    /// routes (`[certificate] complete_when`), a chapter every route starts
+    /// with rather than a route of its own (AUTHORING section 3).
+    pub intro: bool,
+}
+
+/// `_chapter.md`'s optional front matter. Apps before 0.20 read only the
+/// file's first `# ` heading, so they carry it and ignore it.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawChapter {
+    #[serde(default)]
+    intro: bool,
+}
+
+/// `_chapter.md`'s title and front matter, or what is wrong with them.
+fn read_chapter(cfile: &Path, text: &str, diags: &mut Vec<Diagnostic>) -> (Option<String>, bool) {
+    let starts_fenced = text.lines().next().is_some_and(|l| l.trim_end() == "+++");
+    if !starts_fenced {
+        return (first_heading(text), false);
+    }
+    let fm = match split_front_matter(text) {
+        Ok(f) => f,
+        Err((line, msg)) => {
+            diags.push(diag(cfile, Some(line), msg));
+            return (None, false);
+        }
+    };
+    // An app before 0.20 reads the whole file for its first `# ` heading,
+    // so a TOML comment there would become its chapter title.
+    if let Some(n) = fm
+        .toml
+        .lines()
+        .position(|l| l.trim_start().starts_with('#'))
+    {
+        diags.push(diag(
+            cfile,
+            Some(fm.toml_first_line + n),
+            "no comments in chapter front matter: apps before 0.20 would show one as the chapter title",
+        ));
+    }
+    let raw = match toml::from_str::<RawChapter>(&fm.toml) {
+        Ok(r) => r,
+        Err(e) => {
+            let (line, msg) = toml_error(&fm.toml, &e, fm.toml_first_line, "chapter front matter");
+            diags.push(diag(cfile, Some(line.unwrap_or(fm.toml_first_line)), msg));
+            RawChapter::default()
+        }
+    };
+    (first_heading(&fm.body), raw.intro)
 }
 
 #[derive(Debug, Clone)]
@@ -275,7 +350,7 @@ pub const MODULE_TOML_KEYS: [&str; 9] = [
 
 /// The top-level keys of a lesson's front matter (AUTHORING §4), the
 /// `[check]` and `[run]` tables included, as [`RawLesson`] names them.
-pub const LESSON_FRONT_MATTER_KEYS: [&str; 10] = [
+pub const LESSON_FRONT_MATTER_KEYS: [&str; 11] = [
     "key",
     "revision",
     "work_area",
@@ -286,6 +361,7 @@ pub const LESSON_FRONT_MATTER_KEYS: [&str; 10] = [
     "builds_on",
     "nvim_config",
     "needs_setup",
+    "setup",
 ];
 
 #[derive(Deserialize)]
@@ -341,6 +417,9 @@ struct RawLesson {
     /// The key of the course's setup lesson (section 3.4 of the design).
     #[serde(default)]
     needs_setup: Option<String>,
+    /// A terminal lesson's setup command (AUTHORING section 8.1.1).
+    #[serde(default)]
+    setup: Option<SetupSpec>,
 }
 
 fn one() -> u32 {
@@ -619,6 +698,35 @@ fn load_lesson(
             diags.push(diag(&file, line, "nvim_config is only for neovim lessons"));
         }
     }
+    let setup_line = fm
+        .toml
+        .lines()
+        .position(|l| l.trim_end() == "[setup]")
+        .map(|i| fm.toml_first_line + i)
+        .unwrap_or(fm.toml_first_line);
+    if let Some((r, setup)) = raw.as_ref().and_then(|r| r.setup.as_ref().map(|s| (r, s))) {
+        if r.work_area != WorkArea::Terminal {
+            diags.push(diag(
+                &file,
+                Some(setup_line),
+                "[setup] is only for terminal lessons",
+            ));
+        }
+        if setup.run.is_empty() || setup.run[0].trim().is_empty() {
+            diags.push(diag(
+                &file,
+                Some(setup_line),
+                "[setup] needs `run`: a program and its arguments",
+            ));
+        }
+        if !(1..=SETUP_MAX_SECS).contains(&setup.timeout_secs) {
+            diags.push(diag(
+                &file,
+                Some(setup_line),
+                format!("[setup] timeout_secs must be 1 to {SETUP_MAX_SECS}"),
+            ));
+        }
+    }
     if let Some(r) = raw
         .as_ref()
         .filter(|r| r.run.is_some() && r.work_area != WorkArea::Editor)
@@ -806,6 +914,8 @@ fn load_lesson(
         needs_setup: raw.needs_setup,
         needs_setup_line: key_line(&fm.toml, "needs_setup", fm.toml_first_line),
         story: story_data,
+        setup: raw.setup,
+        setup_line,
     })
 }
 
@@ -872,14 +982,18 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                     continue;
                 }
                 let cfile = cpath.join("_chapter.md");
-                let title = match fs::read_to_string(&cfile) {
-                    Ok(t) => first_heading(&t).unwrap_or_else(|| {
-                        diags.push(diag(&cfile, None, "missing `# ` chapter title"));
-                        cname.clone()
-                    }),
+                let (title, intro) = match fs::read_to_string(&cfile) {
+                    Ok(t) => {
+                        let (title, intro) = read_chapter(&cfile, &t, &mut diags);
+                        let title = title.unwrap_or_else(|| {
+                            diags.push(diag(&cfile, None, "missing `# ` chapter title"));
+                            cname.clone()
+                        });
+                        (title, intro)
+                    }
                     Err(e) => {
                         diags.push(diag(&cfile, None, format!("cannot read _chapter.md: {e}")));
-                        cname.clone()
+                        (cname.clone(), false)
                     }
                 };
                 let mut lessons = Vec::new();
@@ -898,6 +1012,7 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
                     dir: cname,
                     title,
                     lessons,
+                    intro,
                 });
             }
         }
@@ -916,6 +1031,9 @@ pub fn load_module(root: &Path) -> Result<Module, Vec<Diagnostic>> {
     }
 
     diags.extend(builds_on_errors(&chapters, &failed));
+    if let Some((r, _)) = &raw {
+        diags.extend(intro_errors(root, &r.certificate, &chapters));
+    }
     if let Some((r, text)) = &raw {
         diags.extend(certificate_errors(
             &manifest,
@@ -1023,6 +1141,38 @@ fn certificate_errors(
             format!("`complete_when` names \"{k}\", but there is no lesson \"{k}\" in this module")
         };
         out.push(diag(manifest, line, problem));
+    }
+    out
+}
+
+/// Where `intro = true` may be: only in a module with `complete_when`, on
+/// chapters before every route chapter and before the closing part (the
+/// chapter holding a `complete_when` lesson, and those after it).
+fn intro_errors(root: &Path, spec: &CertificateSpec, chapters: &[Chapter]) -> Vec<Diagnostic> {
+    let closing_at = spec.complete_when.as_ref().and_then(|keys| {
+        chapters
+            .iter()
+            .position(|c| c.lessons.iter().any(|l| keys.contains(&l.key)))
+    });
+    let mut out = Vec::new();
+    let mut route_seen = false;
+    for (i, c) in chapters.iter().enumerate() {
+        let file = root.join(&c.dir).join("_chapter.md");
+        let closing = closing_at.is_some_and(|at| i >= at);
+        if !c.intro {
+            route_seen |= !closing;
+            continue;
+        }
+        let problem = if closing_at.is_none() {
+            "`intro` needs routes: `[certificate] complete_when` in module.toml naming the lesson they end on"
+        } else if closing {
+            "`intro` can't be on the closing part (the chapter holding a `complete_when` lesson, or one after it)"
+        } else if route_seen {
+            "an `intro` chapter must come before every route chapter"
+        } else {
+            continue;
+        };
+        out.push(diag(&file, None, problem));
     }
     out
 }
@@ -1721,6 +1871,20 @@ fn headings_any(md: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::learner_sections;
+    use super::{first_heading, read_chapter};
+    use std::path::Path;
+
+    /// Apps before 0.20 read `_chapter.md` with `first_heading` alone: a
+    /// chapter with front matter still gives them its title (Plan 22, T2).
+    #[test]
+    fn chapter_front_matter_keeps_the_title_for_older_apps() {
+        let text = "+++\nintro = true\n+++\n# Before you start\n";
+        assert_eq!(first_heading(text).as_deref(), Some("Before you start"));
+        let mut diags = Vec::new();
+        let (title, intro) = read_chapter(Path::new("_chapter.md"), text, &mut diags);
+        assert_eq!(title.as_deref(), Some("Before you start"));
+        assert!(intro && diags.is_empty(), "{diags:?}");
+    }
 
     /// The fields serde lists for an unknown key in `T`.
     fn serde_fields<T: serde::de::DeserializeOwned>(toml_text: &str) -> Vec<String> {
@@ -1750,7 +1914,7 @@ mod tests {
             assert!(super::LESSON_FRONT_MATTER_KEYS.contains(&k), "{k}");
         }
         assert_eq!(
-            super::LESSON_KEYS.len() + 2,
+            super::LESSON_KEYS.len() + 3,
             super::LESSON_FRONT_MATTER_KEYS.len()
         );
     }

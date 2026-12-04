@@ -12,7 +12,9 @@
 //! (`module_sources`, `module_trust`), which a bundle can't write.
 //!
 //! The terminal and a clean-mode Neovim are left out: nothing from the
-//! module runs in them unless the learner types it. A lesson-mode Neovim
+//! module runs in them unless the learner types it. A terminal lesson with
+//! `[setup]` is not: opening its terminal the first time runs the setup,
+//! so it asks too (the same preflight, below). A lesson-mode Neovim
 //! (`nvim_config = "lesson"`) is not: opening the pane runs the module's
 //! starter `init.lua` and every plugin it ships, before anything is typed,
 //! so it asks like Run does. The page asks through
@@ -51,6 +53,10 @@ pub(super) enum Action {
     /// lesson's program, so it always asks, though the `tool` check of
     /// pasted output runs nothing and never does.
     Tool,
+    /// Opening the terminal of a lesson with `[setup]`, which runs the
+    /// module's setup command first. Only the local build has a pane.
+    #[cfg_attr(not(feature = "local"), allow(dead_code))]
+    Setup,
 }
 
 impl Action {
@@ -61,6 +67,7 @@ impl Action {
             Action::Preview => "Previewing this lesson's check",
             Action::Neovim => "Opening Neovim with this lesson's config",
             Action::Tool => "Checking your computer for this lesson",
+            Action::Setup => "Setting up this lesson",
         }
     }
 }
@@ -93,6 +100,7 @@ pub(super) fn needs_trust(
         Action::Run | Action::Preview | Action::Tool => true,
         // Only a lesson-mode pane loads the module's own config.
         Action::Neovim => l.work_area == WorkArea::Neovim && l.nvim_config == NvimConfig::Lesson,
+        Action::Setup => l.setup.is_some(),
     };
     if state.is_server() || !runs_code || !is_download(state, m) {
         return Ok(None);

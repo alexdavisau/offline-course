@@ -1,0 +1,29 @@
+[[fail]]
+why = "gitignore not committed"
+steps = "printf 'notes.tmp\\n.DS_Store\\nphotos/\\n' > .gitignore\n"
+message = "Commit .gitignore"
+
+[[fail]]
+why = "deleted the junk instead"
+steps = "rm -rf notes.tmp .DS_Store photos\nprintf 'notes.tmp\\n' > .gitignore\ngit add .gitignore\ngit commit -q -m 'Ignore notes'\n"
+message = "is gone"
+
+[[fail]]
+why = "committed the junk with it"
+steps = "git add .\nprintf 'notes.tmp\\n.DS_Store\\nphotos/\\n' > .gitignore\ngit add .gitignore\ngit commit -q -m 'Ignore junk'\n"
+message = "was added to Git"
+
+[[fail]]
+why = "a star ignores everything"
+steps = "printf '*\\n' > .gitignore\ngit add -f .gitignore\ngit commit -q -m 'Ignore all'\n"
+message = "would also hide recipes"
+
+[[fail]]
+why = "DS_Store left out"
+steps = "printf 'notes.tmp\\nphotos/\\n' > .gitignore\ngit add .gitignore\ngit commit -q -m 'Ignore junk'\n"
+message = ".DS_Store"
+
+[[fail]]
+why = "fixed gitignore not committed again"
+steps = "printf 'notes.tmp\\n' > .gitignore\ngit add .gitignore\ngit commit -q -m 'Ignore notes'\nprintf 'notes.tmp\\n.DS_Store\\nphotos/\\n' > .gitignore\n"
+message = "Commit your latest .gitignore"

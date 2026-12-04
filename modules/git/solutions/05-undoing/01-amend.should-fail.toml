@@ -1,0 +1,14 @@
+[[fail]]
+why = "made a new commit instead of amending"
+steps = "echo lemons >> shopping.txt\ngit add shopping.txt\ngit commit -q -m \"Shop for the lemon slice\"\n"
+message = "new commit on top"
+
+[[fail]]
+why = "amended the message but never staged lemons"
+steps = "echo lemons >> shopping.txt\ngit commit -q --amend -m \"Shop for the lemon slice\"\n"
+message = "not in the commit"
+
+[[fail]]
+why = "amended lemons in but kept the old message"
+steps = "echo lemons >> shopping.txt\ngit add shopping.txt\ngit commit -q --amend --no-edit\n"
+message = "lemmon"

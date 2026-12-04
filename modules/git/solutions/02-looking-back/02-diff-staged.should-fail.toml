@@ -1,0 +1,14 @@
+[[fail]]
+why = "staged the basil line too"
+steps = "git add tomato-soup.md\ngit commit -q -m 'Add sugar'\n"
+message = "basil line"
+
+[[fail]]
+why = "named the unstaged ingredient"
+steps = "git commit -q -m 'Add basil'\n"
+message = "names the unstaged ingredient"
+
+[[fail]]
+why = "message names no ingredient"
+steps = "git commit -q -m 'Update the soup'\n"
+message = "should name the ingredient"

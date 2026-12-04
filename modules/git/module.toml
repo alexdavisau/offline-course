@@ -1,0 +1,7 @@
+id = "git"
+version = "0.1.0"
+title = "Git"
+kind = "tech"
+summary = "Version control with Git on your own computer: snapshots, history, branches, conflicts, undoing, remotes and a team workflow, all in one recipe book. It builds on the Shell course's Finding your way and Reading and redirecting chapters."
+requires = ["local"]
+glyph = "git"

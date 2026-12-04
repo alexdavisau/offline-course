@@ -66,8 +66,8 @@ pub struct Device {
     pub name: String,
     /// Unix seconds.
     pub created_at: i64,
-    /// Unix seconds: the last sync, to the minute. An app device's stays
-    /// at `created_at`.
+    /// Unix seconds: the last sync, to the minute. An app device's is its
+    /// session's last use, to the hour; `created_at` until then.
     pub last_seen: i64,
     pub revoked: bool,
 }

@@ -14,7 +14,7 @@ import { certificateView } from "./views/certificate.js";
 import { settingsView } from "./views/settings.js";
 import { loginView } from "./views/login.js";
 import { inviteView } from "./views/invite.js";
-import { accountView, confirmSignOut, endSession, markSigningOut, redrawAfterRefusedSignOut } from "./views/account.js";
+import { accountView, confirmSignOut, endSession, freePhoneSpace, markSigningOut, redrawAfterRefusedSignOut } from "./views/account.js";
 import { adminUsersView } from "./views/admin_users.js";
 import { siteNameView } from "./views/admin_site.js";
 import { profilesView } from "./views/profiles.js";
@@ -43,7 +43,7 @@ import { avatarImg, chosenAvatar } from "./avatars.js";
 import { appName, showAppName } from "./theme_choice.js";
 import { offerInstall, isStandalone, startServiceWorker } from "./offline/install.js";
 import { createStore } from "./offline/store.js";
-import { openIdb } from "./offline/idb.js";
+import { openIdb, deleteIdb } from "./offline/idb.js";
 import { oneAtATime, syncNow, stillSignedIn } from "./offline/sync.js";
 
 const view = document.getElementById("view");
@@ -171,7 +171,8 @@ async function phoneStoreFor(userId) {
 
 /** The phone store for the installed app's signed-in person, else null. */
 async function currentPhoneStore() {
-  return standalone() && isServer() && me && me.id ? phoneStoreFor(me.id) : null;
+  // Not while signing out: the store may be about to be freed (M7).
+  return !signingOut && standalone() && isServer() && me && me.id ? phoneStoreFor(me.id) : null;
 }
 
 /** The last sync's result (web/offline/sync.js syncNow), for the phone screens. */
@@ -538,6 +539,8 @@ function storage() {
 
 async function signOut(ev) {
   const button = (ev && ev.currentTarget) || null;
+  // Whose phone storage to free once signed out (the installed app only).
+  const leaving = standalone() && isServer() && me && me.id ? me.id : null;
   // The installed app: answers not on the server yet stay on the phone, but
   // say so and offer to sync first (design section 3.6).
   if (standalone() && isServer() && me.id) {
@@ -573,6 +576,23 @@ async function signOut(ev) {
   // Nothing typed is sent, or kept, once the person chose to leave (N4).
   discardOpenDrafts();
   afterLogin = null;
+  // The installed app: with nothing waiting, their stored courses and
+  // images go too (backlog M7). The cached store is dropped first, so the
+  // next sign-in opens a fresh one.
+  if (leaving) {
+    // No sync starts and no answer is saved while it is freed.
+    signingOut = true;
+    try {
+      const store = await phoneStoreFor(leaving);
+      phoneStore = null;
+      await freePhoneSpace({ store, userId: leaving, deleteDatabase: deleteIdb });
+    } catch (e) {
+      phoneStore = null;
+      console.error("The phone's storage couldn't be opened after signing out:", e);
+    } finally {
+      signingOut = false;
+    }
+  }
   signedOut();
 }
 

@@ -1,0 +1,19 @@
+[[fail]]
+why = "tagged after the reset, so the tag is on the newest commit"
+steps = "git bisect start && git bisect bad && git bisect good HEAD~11 >/dev/null && git bisect run sh test.sh >/dev/null && git bisect reset >/dev/null && git tag culprit\n"
+message = "isn't the first commit that does"
+
+[[fail]]
+why = "tagged the last good commit"
+steps = "git bisect start && git bisect bad && git bisect good HEAD~11 >/dev/null && git bisect run sh test.sh >/dev/null && git tag culprit bisect/bad~1 && git bisect reset >/dev/null\n"
+message = "still passes"
+
+[[fail]]
+why = "never ended the bisect"
+steps = "git bisect start && git bisect bad && git bisect good HEAD~11 >/dev/null && git bisect run sh test.sh >/dev/null && git tag culprit bisect/bad\n"
+message = "still open"
+
+[[fail]]
+why = "fixed the curry in a new commit"
+steps = "git bisect start && git bisect bad && git bisect good HEAD~11 >/dev/null && git bisect run sh test.sh >/dev/null && git tag culprit bisect/bad && git bisect reset >/dev/null && sed 's/^Serves 2$/Serves 4/' curry.md > c.tmp && mv c.tmp curry.md && git commit -q -am 'Serve four again'\n"
+message = "history has changed"
