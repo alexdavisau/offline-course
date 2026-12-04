@@ -20,16 +20,10 @@ export const moduleHash = (course) => `#/m/${enc(course)}`;
 export const lessonHash = (course, key) => `#/l/${enc(course)}/${enc(key)}`;
 export const isStory = (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/story");
 
-/**
- * Thrown when a lesson turns out not to be playable here part-way through
- * (the messy pass at phone width): playLesson reports it as not played,
- * with `reason`, rather than as a failure.
- */
-export class NotPlayed extends Error {
-  constructor(reason) {
-    super(reason);
-    this.reason = reason;
-  }
+/** Whether the page is as narrow as the app's phone layout (800 px or less; unknown counts as narrow). */
+export function atPhoneWidth(page) {
+  const w = page.viewportSize?.()?.width;
+  return !w || w <= 800;
 }
 
 /**
@@ -40,6 +34,8 @@ export class NotPlayed extends Error {
  * else null.
  */
 export async function phoneAway(page) {
+  // At desktop width the card would be a bug in the app, not a reason to skip.
+  if (!atPhoneWidth(page)) return null;
   const card = page.locator("#view .phone-away-page .phone-away h2");
   if (!(await card.count())) return null;
   return `the phone says "${(await card.first().innerText()).trim()}"`;
@@ -104,7 +100,7 @@ export async function openLesson(act, ctx, { next = false } = {}) {
   } else {
     await toCourse(act, ctx.course);
     // At phone width a lesson past the phone window is a row with no link.
-    if (await page.locator(`#view ol.lessons li.phone-locked[data-lesson="${ctx.key}"]`).count()) {
+    if (atPhoneWidth(page) && await page.locator(`#view ol.lessons li.phone-locked[data-lesson="${ctx.key}"]`).count()) {
       return { notPlayed: "the phone says \"Not open on this phone yet\"" };
     }
     link = page.locator(`ol.lessons a[href="${href}"]`);
@@ -219,7 +215,6 @@ export async function playLesson(act, ctx, solution, { beforePath, wrongFirst, v
       await rec.waitOut(ctx.course, out.retryAfter);
     }
   } catch (e) {
-    if (e instanceof NotPlayed) return { status: "not played", reason: e.reason };
     if (e instanceof Hang) return { status: "failed", reason: `hang at ${at}` };
     rec.problem({ kind: "tester-error", course: ctx.course, lesson: ctx.key, step: at, detail: String(e?.message ?? e) });
     return { status: "failed", reason: `tester error at ${at}` };

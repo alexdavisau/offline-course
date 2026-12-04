@@ -9,7 +9,7 @@
 import { prng, lessonSeed } from "../lib/prng.mjs";
 import { isRawError } from "../lib/expected.mjs";
 import { Act, checkOverflow } from "../lib/act.mjs";
-import { enterSolution, press, showPanel, openLesson, isStory, phoneAway, NotPlayed, MAX_THROTTLED } from "../lib/play.mjs";
+import { enterSolution, press, showPanel, openLesson, isStory, phoneAway, MAX_THROTTLED } from "../lib/play.mjs";
 import { runPass } from "./clean.mjs";
 
 const PHONE = { width: 390, height: 844 }; // §4.2
@@ -297,9 +297,13 @@ export const MISTAKES = {
     const library = page.locator('header a[data-nav="library"], a[data-nav="library"]').first();
     if (await library.isVisible()) await act.click(library);
     else await act.goto("#/");
-    const back = await openLesson(act, ctx);
-    // At phone width the lesson may be past the phone window: not played here.
-    if (back.notPlayed && ctx.phone.on) throw new NotPlayed(back.notPlayed);
+    let back = await openLesson(act, ctx);
+    // At phone width the lesson may be past the phone window: back to the
+    // desktop width, where it opens, so the rest of the lesson is still played.
+    if (back.notPlayed && ctx.phone.on) {
+      await toDesktop(act, ctx);
+      back = await openLesson(act, ctx);
+    }
     if (back.notPlayed) throw new Error(`the lesson can't be played after coming back: ${back.notPlayed}`);
     await settle(act, ctx);
   },
@@ -347,12 +351,23 @@ function storyTracker(page) {
 
 /**
  * At phone width a reload or a return can show the phone's card for a lesson
- * past its window ("Not open on this phone yet"), with no work area: the
- * rest of the lesson can't be played here, so it is not played, not a hang.
+ * past its window ("Not open on this phone yet"), with no work area. Rather
+ * than stop there (a hang before), the width goes back to the desktop's and
+ * the lesson is drawn again, so its other mistakes and its Check still run.
+ * True when it did.
  */
-export async function stopAtPhoneCard(page, ctx) {
-  const away = ctx.phone?.on ? await phoneAway(page) : null;
-  if (away) throw new NotPlayed(away);
+export async function leavePhoneCard(act, ctx) {
+  if (!ctx.phone?.on || !(await phoneAway(act.page))) return false;
+  await toDesktop(act, ctx);
+  await settle(act, ctx);
+  return true;
+}
+
+/** Back to the desktop width, the current route drawn again there. */
+async function toDesktop(act, ctx) {
+  if (ctx.desktop) await act.page.setViewportSize(ctx.desktop);
+  ctx.phone.on = false;
+  await redrawAtDesktop(act);
 }
 
 /**
@@ -401,14 +416,14 @@ export async function runMessy({ page, recorder, catalogue, solutions, bestPaths
     if (!names.length) return {};
     const rnd = prng(lessonSeed(seed, lctx.course, lctx.key, "do"));
     const story = lctx.workArea === "story" ? storyTracker(page) : null;
-    const ctx = { ...lctx, solution, story, phone: { on: false } };
+    const ctx = { ...lctx, solution, story, phone: { on: false }, desktop };
     const run = async (list) => {
       for (const name of list) {
         await recorder.begin(`mistake ${name}`, { course: lctx.course, lesson: lctx.key });
         recorder.mistake = name;
         try {
           await MISTAKES[name](act, ctx, rnd);
-          await stopAtPhoneCard(page, ctx);
+          await leavePhoneCard(act, ctx);
           await lookAtScreen(act, name);
           await inspect?.(page, ctx, name);
         } finally {

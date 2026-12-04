@@ -132,13 +132,25 @@ fn wave6_state_checks_follow_the_learner() {
     // left outside, isn't the stretch goal; nor are the steps split over two.
     let after_5 = sol.replace("BEGIN;", "").replace("COMMIT;", "")
         + "\nBEGIN;\nUPDATE loyalty SET tier = tier;\nCOMMIT;\n";
-    assert!(run(loyalty, "loyalty.sql", &after_5, "transaction").contains("should hold steps 2 to 5"));
+    assert!(
+        run(loyalty, "loyalty.sql", &after_5, "transaction").contains("should hold steps 2 to 5")
+    );
     let split = sol.replace("-- Step 4", "COMMIT;\nBEGIN;\n-- Step 4");
     assert!(run(loyalty, "loyalty.sql", &split, "transaction").contains("not several"));
     let step_2_outside = sol
         .replace("BEGIN;\n", "")
         .replace("-- Step 3", "BEGIN;\n-- Step 3");
-    assert!(run(loyalty, "loyalty.sql", &step_2_outside, "transaction").contains("should hold steps 2 to 5"));
+    assert!(run(loyalty, "loyalty.sql", &step_2_outside, "transaction")
+        .contains("should hold steps 2 to 5"));
+    // REPLACE INTO for step 2 adds rows as INSERT does; a replace() in a
+    // SELECT outside the transaction changes nothing.
+    let replace = sol.replacen("INSERT INTO loyalty", "REPLACE INTO loyalty", 1)
+        + "\nWITH x AS (SELECT 1) SELECT replace('a', 'a', 'b') FROM x;\n";
+    assert_ne!(
+        replace, sol,
+        "the solution's step 2 is an INSERT INTO loyalty"
+    );
+    assert!(!run(loyalty, "loyalty.sql", &replace, "transaction").contains("{\"fail\""));
 
     let constraints = "09-changing-data/03-constraints";
     let sol = std::fs::read_to_string(

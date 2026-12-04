@@ -210,15 +210,23 @@ def shown_outside_literals(pattern, value, literals):
     learner's own string literals: SELECT 'SEARCH'; shows SEARCH, but didn't find it."""
     for m in re.finditer(pattern, value, re.IGNORECASE):
         covered = False
+        low = value.lower()
         for lit in literals:
             if not lit:
                 continue
-            start = value.find(lit)
+            # Any case, as the pattern is: SELECT lower('SEARCH') shows search.
+            lit = lit.lower()
+            # A literal that is only the matched word ('SEARCH' in a WHERE)
+            # covers a cell that is exactly that literal, not a real plan row
+            # that happens to contain the word.
+            if len(lit.strip()) <= m.end() - m.start() and low.strip() != lit.strip():
+                continue
+            start = low.find(lit)
             while start >= 0:
                 if start <= m.start() and m.end() <= start + len(lit):
                     covered = True
                     break
-                start = value.find(lit, start + 1)
+                start = low.find(lit, start + 1)
             if covered:
                 break
         if not covered:

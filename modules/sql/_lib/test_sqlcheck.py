@@ -759,6 +759,11 @@ class StateCheck(unittest.TestCase):
         self.assertIsNone(
             state("CREATE INDEX i ON s(a); EXPLAIN QUERY PLAN SELECT b FROM s WHERE a = 1 AND b <> 'search';", shown_goal, seed)
         )
+        # In capitals too, and a lower() of a literal is still the literal.
+        self.assertIsNone(
+            state("CREATE INDEX i ON s(a); EXPLAIN QUERY PLAN SELECT b FROM s WHERE a = 1 AND b <> 'SEARCH';", shown_goal, seed)
+        )
+        self.assertEqual(state("SELECT lower('SEARCH');", shown_goal, seed), "show the plan")
 
     def test_code_and_literals(self):
         code, lits = sqlcheck.code_and_literals("SELECT 'a''b', \"q'x\" -- 'c'\n/* 'd' */ FROM t;")

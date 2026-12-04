@@ -299,6 +299,43 @@ fn read_capped(mut r: impl Read, over: &AtomicBool) -> Vec<u8> {
     kept
 }
 
+/// Like [`read_capped`], but past the cap keeps the first and the last half
+/// of [`OUTPUT_CAP`], joined by a line saying output was left out: a build's
+/// last lines (cargo's `Executable` line, a late error) matter as much as
+/// its first.
+fn read_head_and_tail(mut r: impl Read, over: &AtomicBool) -> Vec<u8> {
+    let half = OUTPUT_CAP / 2;
+    let mut head = Vec::new();
+    let mut tail: std::collections::VecDeque<u8> = std::collections::VecDeque::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match r.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut chunk = &buf[..n];
+                if head.len() < half {
+                    let take = chunk.len().min(half - head.len());
+                    head.extend_from_slice(&chunk[..take]);
+                    chunk = &chunk[take..];
+                }
+                tail.extend(chunk.iter().copied());
+                if tail.len() > half {
+                    over.store(true, Ordering::SeqCst);
+                    let extra = tail.len() - half;
+                    tail.drain(..extra);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    if over.load(Ordering::SeqCst) {
+        head.extend_from_slice(b"\n[output left out]\n");
+    }
+    head.extend(tail);
+    head
+}
+
 /// Runs a program with empty stdin, stopping it after `secs` seconds, or
 /// as soon as it has printed more than [`OUTPUT_CAP`] bytes.
 pub fn run_limited(cmd: Command, secs: u64) -> std::io::Result<Ran> {
@@ -318,8 +355,17 @@ fn run_capped(mut cmd: Command, secs: u64, stop_when_over: bool) -> std::io::Res
     let err = child.stderr.take().expect("piped stderr");
     let over = std::sync::Arc::new(AtomicBool::new(false));
     let (o1, o2) = (over.clone(), over.clone());
-    let t_out = std::thread::spawn(move || read_capped(out, &o1));
-    let t_err = std::thread::spawn(move || read_capped(err, &o2));
+    let (t_out, t_err) = if stop_when_over {
+        (
+            std::thread::spawn(move || read_capped(out, &o1)),
+            std::thread::spawn(move || read_capped(err, &o2)),
+        )
+    } else {
+        (
+            std::thread::spawn(move || read_head_and_tail(out, &o1)),
+            std::thread::spawn(move || read_head_and_tail(err, &o2)),
+        )
+    };
     let start = Instant::now();
     let mut timed_out = false;
     let mut overflowed = false;
@@ -1244,11 +1290,16 @@ mod tests {
     #[test]
     fn a_build_that_prints_past_the_cap_is_not_stopped() {
         let mut cmd = Command::new("sh");
-        cmd.args(["-c", "i=0; while [ $i -lt 60000 ]; do echo 'warning: a line of compiler output'; i=$((i+1)); done; exit 0"]);
+        cmd.args(["-c", "i=0; while [ $i -lt 60000 ]; do echo 'warning: a line of compiler output'; i=$((i+1)); done; echo 'Executable unittests src/main.rs (target/x)'; exit 0"]);
         let ran = run_capped(cmd, 60, false).unwrap();
         assert!(ran.success, "the build ran to its end");
         assert!(ran.overflowed);
-        assert_eq!(ran.stdout.len(), OUTPUT_CAP);
+        assert!(ran.stdout.len() <= OUTPUT_CAP + 32);
+        // Its last line is kept.
+        assert!(ran
+            .stdout
+            .trim_end()
+            .ends_with("Executable unittests src/main.rs (target/x)"));
     }
 
     #[test]

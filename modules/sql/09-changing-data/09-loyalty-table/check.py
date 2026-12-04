@@ -201,7 +201,7 @@ GOALS = {
     },
 }
 
-DATA_CHANGE = re.compile(r"\b(insert|update|delete|replace)\b", re.IGNORECASE)
+WITH_CHANGE = re.compile(r"\b(insert|replace)\s+(?:or\s+\w+\s+)?into\b|\b(update)\s+(?:or\s+\w+\s+)?\w+\s+set\b|\b(delete)\s+from\b", re.IGNORECASE)
 BEGIN = re.compile(r"^\s*begin\b", re.IGNORECASE)
 END = re.compile(r"^\s*(commit|end)\b", re.IGNORECASE)
 OUTSIDE = "the transaction should hold steps 2 to 5: put BEGIN before step 2's INSERT and COMMIT after step 5's DELETE"
@@ -215,11 +215,19 @@ def change_kind(sql):
     if not first:
         return None
     word = first.group(1).lower()
-    if word in ("insert", "update", "delete", "replace"):
+    # REPLACE INTO adds rows, as INSERT does (INSERT OR REPLACE is an insert too).
+    if word in ("insert", "replace"):
+        return "insert"
+    if word in ("update", "delete"):
         return word
     if word == "with":
-        found = DATA_CHANGE.search(code)
-        return found.group(1).lower() if found else None
+        # The statement after the WITH: a function such as replace(...) in a
+        # SELECT isn't a change.
+        found = WITH_CHANGE.search(code)
+        if not found:
+            return None
+        kind = next(g for g in found.groups() if g).lower()
+        return "insert" if kind == "replace" else kind
     return None
 
 
