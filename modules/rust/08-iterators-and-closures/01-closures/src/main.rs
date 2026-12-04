@@ -1,0 +1,14 @@
+// Write by_time and by_closeness here, above main.
+
+fn main() {
+    let mut runners = vec![
+        (String::from("Ana"), 312),
+        (String::from("Ben"), 298),
+        (String::from("Cy"), 305),
+        (String::from("Dee"), 330),
+    ];
+    by_time(&mut runners);
+    println!("{:?}", runners);
+    by_closeness(&mut runners, 320);
+    println!("{:?}", runners);
+}

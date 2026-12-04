@@ -1,0 +1,60 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "doubled before filtering"
+message = "should be `[4, 8, 20]`"
+[fail.files]
+"src/main.rs" = '''
+// Write doubled_evens and long_words here, above main.
+fn doubled_evens(numbers: &[u32]) -> Vec<u32> {
+    numbers.iter().map(|n| n * 2).filter(|n| *n % 2 == 0).collect()
+}
+
+fn long_words(words: &[&str], min: usize) -> Vec<String> {
+    words.iter().filter(|w| w.len() >= min).map(|w| w.to_string()).collect()
+}
+
+fn main() {
+    println!("{:?}", doubled_evens(&[1, 2, 3, 4, 10]));
+    println!("{:?}", long_words(&["cup", "kettle", "tea", "teapot"], 4));
+}
+'''
+
+[[fail]]
+why = "a word exactly min long left out"
+message = "long_words("
+[fail.files]
+"src/main.rs" = '''
+// Write doubled_evens and long_words here, above main.
+fn doubled_evens(numbers: &[u32]) -> Vec<u32> {
+    numbers.iter().filter(|n| **n % 2 == 0).map(|n| n * 2).collect()
+}
+
+fn long_words(words: &[&str], min: usize) -> Vec<String> {
+    words.iter().filter(|w| w.len() > min).map(|w| w.to_string()).collect()
+}
+
+fn main() {
+    println!("{:?}", doubled_evens(&[1, 2, 3, 4, 10]));
+    println!("{:?}", long_words(&["cup", "kettle", "tea", "teapot"], 4));
+}
+'''
+
+[[fail]]
+why = "n % 2 on a double reference"
+message = "E0369"
+[fail.files]
+"src/main.rs" = '''
+// Write doubled_evens and long_words here, above main.
+fn doubled_evens(numbers: &[u32]) -> Vec<u32> {
+    numbers.iter().filter(|n| n % 2 == 0).map(|n| n * 2).collect()
+}
+
+fn long_words(words: &[&str], min: usize) -> Vec<String> {
+    words.iter().filter(|w| w.len() >= min).map(|w| w.to_string()).collect()
+}
+
+fn main() {
+    println!("{:?}", doubled_evens(&[1, 2, 3, 4, 10]));
+    println!("{:?}", long_words(&["cup", "kettle", "tea", "teapot"], 4));
+}
+'''

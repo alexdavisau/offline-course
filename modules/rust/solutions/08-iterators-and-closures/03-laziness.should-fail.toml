@@ -1,0 +1,13 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+# Picks are stored one string of letters per snippet (AUTHORING section 5.8).
+[[fail]]
+why = "thought map runs where it's written"
+answers = ["a", "b", "a"]
+
+[[fail]]
+why = "thought each step runs over the whole list first"
+answers = ["c", "a", "c"]
+
+[[fail]]
+why = "thought an unused iterator doesn't compile"
+answers = ["d", "b", "c"]

@@ -1,0 +1,125 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "a separator before the first price"
+message = "line 5 of the output"
+[fail.files]
+"src/main.rs" = '''
+// Write total, count_over, dearest and price_list here, above main.
+fn total(prices: &[u32]) -> u32 {
+    prices.iter().sum()
+}
+
+fn count_over(prices: &[u32], limit: u32) -> usize {
+    prices.iter().filter(|p| **p > limit).count()
+}
+
+fn dearest(prices: &[u32]) -> u32 {
+    match prices.iter().max() {
+        Some(p) => *p,
+        None => 0,
+    }
+}
+
+fn price_list(prices: &[u32]) -> String {
+    prices.iter().fold(String::new(), |mut acc, p| {
+        acc.push_str(" + ");
+        acc.push_str(&p.to_string());
+        acc
+    })
+}
+
+fn main() {
+    let prices = [450, 1200, 99];
+    println!("{}", total(&prices));
+    println!("{}", count_over(&prices, 400));
+    println!("{}", dearest(&prices));
+    println!("{}", dearest(&[]));
+    println!("{}", price_list(&prices));
+}
+'''
+
+[[fail]]
+why = "counted a price equal to the limit"
+message = "count_over(&[300, 500, 700], 500) should give 1"
+[fail.files]
+"src/main.rs" = '''
+// Write total, count_over, dearest and price_list here, above main.
+fn total(prices: &[u32]) -> u32 {
+    prices.iter().sum()
+}
+
+fn count_over(prices: &[u32], limit: u32) -> usize {
+    prices.iter().filter(|p| **p >= limit).count()
+}
+
+fn dearest(prices: &[u32]) -> u32 {
+    match prices.iter().max() {
+        Some(p) => *p,
+        None => 0,
+    }
+}
+
+fn price_list(prices: &[u32]) -> String {
+    prices.iter().fold(String::new(), |mut acc, p| {
+        if !acc.is_empty() {
+            acc.push_str(" + ");
+        }
+        acc.push_str(&p.to_string());
+        acc
+    })
+}
+
+fn main() {
+    let prices = [450, 1200, 99];
+    println!("{}", total(&prices));
+    println!("{}", count_over(&prices, 400));
+    println!("{}", dearest(&prices));
+    println!("{}", dearest(&[]));
+    println!("{}", price_list(&prices));
+}
+'''
+
+[[fail]]
+why = "total still a for loop"
+message = "without a `for` loop"
+[fail.files]
+"src/main.rs" = '''
+// Write total, count_over, dearest and price_list here, above main.
+fn total(prices: &[u32]) -> u32 {
+    let mut sum = 0;
+    for p in prices {
+        sum += p;
+    }
+    sum
+}
+
+fn count_over(prices: &[u32], limit: u32) -> usize {
+    prices.iter().filter(|p| **p > limit).count()
+}
+
+fn dearest(prices: &[u32]) -> u32 {
+    match prices.iter().max() {
+        Some(p) => *p,
+        None => 0,
+    }
+}
+
+fn price_list(prices: &[u32]) -> String {
+    prices.iter().fold(String::new(), |mut acc, p| {
+        if !acc.is_empty() {
+            acc.push_str(" + ");
+        }
+        acc.push_str(&p.to_string());
+        acc
+    })
+}
+
+fn main() {
+    let prices = [450, 1200, 99];
+    println!("{}", total(&prices));
+    println!("{}", count_over(&prices, 400));
+    println!("{}", dearest(&prices));
+    println!("{}", dearest(&[]));
+    println!("{}", price_list(&prices));
+}
+'''
