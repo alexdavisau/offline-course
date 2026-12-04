@@ -301,7 +301,15 @@ fn read_capped(mut r: impl Read, over: &AtomicBool) -> Vec<u8> {
 
 /// Runs a program with empty stdin, stopping it after `secs` seconds, or
 /// as soon as it has printed more than [`OUTPUT_CAP`] bytes.
-pub fn run_limited(mut cmd: Command, secs: u64) -> std::io::Result<Ran> {
+pub fn run_limited(cmd: Command, secs: u64) -> std::io::Result<Ran> {
+    run_capped(cmd, secs, true)
+}
+
+/// [`run_limited`], with `stop_when_over`: whether printing past
+/// [`OUTPUT_CAP`] stops the program. A build isn't stopped: a compiler that
+/// prints a flood of warnings may still succeed, and only the first
+/// [`OUTPUT_CAP`] bytes are kept either way.
+fn run_capped(mut cmd: Command, secs: u64, stop_when_over: bool) -> std::io::Result<Ran> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -319,7 +327,7 @@ pub fn run_limited(mut cmd: Command, secs: u64) -> std::io::Result<Ran> {
         if let Some(s) = child.try_wait()? {
             break Some(s);
         }
-        if over.load(Ordering::SeqCst) {
+        if stop_when_over && over.load(Ordering::SeqCst) {
             let _ = child.kill();
             let _ = child.wait();
             overflowed = true;
@@ -422,13 +430,7 @@ impl LessonLock {
                     });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    // A lock dated in the future (the clock moved back)
-                    // counts as stale too, or it would block for ever.
-                    let modified = fs::metadata(path).and_then(|m| m.modified()).ok();
-                    let stale_now =
-                        modified.is_some_and(|t| t.elapsed().map_or(true, |a| a >= stale));
-                    if stale_now {
-                        let _ = fs::remove_file(path);
+                    if is_stale(path, stale) && clear_stale(path, stale) {
                         continue;
                     }
                 }
@@ -443,6 +445,47 @@ impl LessonLock {
                 );
             }
             std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+/// Whether the file at `path` is older than `stale`. A file dated in the
+/// future (the clock moved back) counts as stale too, or it would block
+/// for ever. A file that is gone isn't stale.
+fn is_stale(path: &Path, stale: Duration) -> bool {
+    let modified = fs::metadata(path).and_then(|m| m.modified()).ok();
+    modified.is_some_and(|t| t.elapsed().map_or(true, |a| a >= stale))
+}
+
+/// How long a stale lock's clearing may take before its guard file is
+/// itself left over (a Check stopped while clearing).
+const BREAKER_STALE: Duration = Duration::from_secs(10);
+
+/// Clears the stale lock at `path`; true once it is gone. Two waiters can
+/// both see the same stale lock: without a guard, the second could remove
+/// the lock the first has just taken, and both would run. So the clearing
+/// is done only while holding a guard file beside it, and the lock is
+/// checked for staleness again under the guard.
+fn clear_stale(path: &Path, stale: Duration) -> bool {
+    let guard = path.with_extension("clearing");
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&guard)
+    {
+        Ok(_) => {
+            if is_stale(path, stale) {
+                let _ = fs::remove_file(path);
+            }
+            let gone = !path.exists();
+            let _ = fs::remove_file(&guard);
+            gone
+        }
+        Err(_) => {
+            if is_stale(&guard, BREAKER_STALE) {
+                let _ = fs::remove_file(&guard);
+            }
+            false
         }
     }
 }
@@ -656,7 +699,7 @@ impl Lesson {
 
     /// Builds `source`; on a compiler error reports it and returns `None`.
     fn build(&self, dir: &Path, source: &str, args: &[&str]) -> Option<Ran> {
-        let ran = match run_limited(self.cargo_in(dir, args), BUILD_SECS) {
+        let ran = match run_capped(self.cargo_in(dir, args), BUILD_SECS, false) {
             Ok(r) => r,
             Err(e) => {
                 fail(&format!("couldn't start cargo to build your code: {e}"));
@@ -1130,6 +1173,46 @@ mod tests {
         drop(third);
         assert!(!path.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stale_lock_is_cleared_only_under_its_guard() {
+        let dir = std::env::temp_dir().join(format!("checkkit-guard-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("check-y.lock");
+        let guard = path.with_extension("clearing");
+        let tiny = Duration::from_millis(10);
+        fs::write(&path, "1\n").unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        // Another waiter is clearing it: this one leaves the lock alone.
+        fs::write(&guard, "").unwrap();
+        assert!(!clear_stale(&path, tiny));
+        assert!(path.exists());
+        let held = LessonLock::take(&path, Duration::from_millis(200), tiny);
+        assert!(held.is_err(), "took a lock another waiter was clearing");
+        // Once the guard is gone, the stale lock is cleared.
+        fs::remove_file(&guard).unwrap();
+        assert!(clear_stale(&path, tiny));
+        assert!(!path.exists() && !guard.exists());
+        // A fresh lock, taken meanwhile by the first waiter, is never cleared
+        // by a second that saw the old one stale.
+        let fresh =
+            LessonLock::take(&path, Duration::from_millis(200), Duration::from_secs(60)).unwrap();
+        assert!(!clear_stale(&path, Duration::from_secs(60)));
+        assert!(path.exists());
+        drop(fresh);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_build_that_prints_past_the_cap_is_not_stopped() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "i=0; while [ $i -lt 60000 ]; do echo 'warning: a line of compiler output'; i=$((i+1)); done; exit 0"]);
+        let ran = run_capped(cmd, 60, false).unwrap();
+        assert!(ran.success, "the build ran to its end");
+        assert!(ran.overflowed);
+        assert_eq!(ran.stdout.len(), OUTPUT_CAP);
     }
 
     #[test]

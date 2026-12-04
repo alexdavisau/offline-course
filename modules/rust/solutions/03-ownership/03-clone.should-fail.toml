@@ -54,3 +54,18 @@ fn main() {
     println!("backup: {backup}");
 }
 """
+
+[[fail]]
+why = "moved through another name, never cloned"
+message = "make backup with original.clone()"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let original = String::from("Draft 1: the plan");
+    // Keep original as it is, and make backup a copy of it.
+    println!("original: {original}");
+    let copy = original;
+    let backup = copy;
+    println!("backup: {backup}");
+}
+"""
