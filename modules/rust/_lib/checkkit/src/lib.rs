@@ -168,7 +168,18 @@ pub fn code_only(src: &str) -> String {
             i += 1;
         }
     }
-    out.into_iter().collect()
+    // A blanked character becomes as many spaces as it had bytes, so a byte
+    // position in the result is the same position in `src`.
+    b.iter()
+        .zip(out)
+        .map(|(&orig, o)| {
+            if o == ' ' && orig != ' ' {
+                " ".repeat(orig.len_utf8())
+            } else {
+                o.to_string()
+            }
+        })
+        .collect()
 }
 
 fn ident_before(b: &[char], i: usize) -> bool {
@@ -250,6 +261,8 @@ pub struct Ran {
     pub stdout: String,
     pub stderr: String,
     pub success: bool,
+    /// The exit code, when the program ended by itself with one.
+    pub code: Option<i32>,
     pub timed_out: bool,
     /// It printed more than [`OUTPUT_CAP`] bytes and was stopped.
     pub overflowed: bool,
@@ -339,6 +352,7 @@ pub fn run_limited(mut cmd: Command, secs: u64) -> std::io::Result<Ran> {
         stdout,
         stderr,
         success: status.is_some_and(|s| s.success()),
+        code: status.and_then(|s| s.code()),
         timed_out,
         // A program that printed past the cap and then ended by itself
         // still printed too much.
@@ -698,7 +712,13 @@ impl Lesson {
     /// A compiler error, a panic or a program that never ends is reported
     /// and gives `None`.
     pub fn run(&self, source: &str) -> Option<Ran> {
-        let ran = self.run_raw(source)?;
+        self.run_with(source, &[])
+    }
+
+    /// As [`Lesson::run`], with `args` given to the program on its command
+    /// line (what `std::env::args` sees after the program's own name).
+    pub fn run_with(&self, source: &str, args: &[&str]) -> Option<Ran> {
+        let ran = self.run_raw_with(source, args)?;
         if ran.overflowed {
             fail(OVERFLOW_MESSAGE);
             return None;
@@ -727,6 +747,13 @@ impl Lesson {
     /// Builds and runs `source` without judging how it ended. `None` only
     /// when it didn't compile (reported).
     pub fn run_raw(&self, source: &str) -> Option<Ran> {
+        self.run_raw_with(source, &[])
+    }
+
+    /// As [`Lesson::run_raw`], with `args` on the program's command line.
+    /// Use it to look at an exit code ([`Ran::code`]) or at `stderr`: a
+    /// program that ends with `std::process::exit(1)` isn't a failure here.
+    pub fn run_raw_with(&self, source: &str, args: &[&str]) -> Option<Ran> {
         let (dir, pkg) = match self.crate_for(source) {
             Ok(d) => d,
             Err(e) => {
@@ -742,7 +769,8 @@ impl Lesson {
             .join("debug")
             .join(format!("{pkg}{}", std::env::consts::EXE_SUFFIX));
         let mut cmd = Command::new(exe);
-        cmd.current_dir(std::env::var("WORK_DIR").unwrap_or_else(|_| ".".into()));
+        cmd.args(args)
+            .current_dir(std::env::var("WORK_DIR").unwrap_or_else(|_| ".".into()));
         match run_limited(cmd, RUN_SECS) {
             Ok(r) => Some(r),
             Err(e) => {
@@ -853,6 +881,159 @@ impl Lesson {
         }
         true
     }
+}
+
+impl Lesson {
+    /// Builds `source` as it is with `cargo test` and runs its own `#[test]`
+    /// functions (the learner's tests), one at a time, stopping them after
+    /// [`TEST_SECS`]. `args` go to the test program: a name filter, or
+    /// `--skip name`. A compiler error, the tests' included, is reported and
+    /// gives `None`. The result isn't judged: read it with [`test_results`]
+    /// and [`test_panic`]. (Hidden tests from [`Lesson::test`] sit in the
+    /// module `trainer_check`; pass the filter `trainer_check` there, so a
+    /// failing test of the learner's isn't reported as a panic.)
+    pub fn run_tests(&self, source: &str, args: &[&str]) -> Option<Ran> {
+        let (dir, _) = match self.crate_for(source) {
+            Ok(d) => d,
+            Err(e) => {
+                fail(&format!(
+                    "the check couldn't set up its scratch folder: {e}"
+                ));
+                return None;
+            }
+        };
+        let built = self.build(&dir, source, &["test", "--no-run"])?;
+        let Some(exe) = test_executable(&built.stderr, &dir) else {
+            fail("the check couldn't find the tests it built: press Check again");
+            return None;
+        };
+        let mut cmd = Command::new(exe);
+        cmd.arg("--test-threads=1")
+            .args(args)
+            .current_dir(std::env::var("WORK_DIR").unwrap_or_else(|_| ".".into()));
+        match run_limited(cmd, TEST_SECS) {
+            Ok(r) => Some(r),
+            Err(e) => {
+                fail(&format!("the check couldn't start the tests it built: {e}"));
+                None
+            }
+        }
+    }
+
+    /// A scratch folder for this lesson's data files, under the shared
+    /// target folder (never the working copy), made if missing. `None`
+    /// (reported) when it can't be made.
+    pub fn scratch_dir(&self) -> Option<PathBuf> {
+        let dir = self
+            .root
+            .join("trainer")
+            .join("work")
+            .join(format!("files-{}", self.id));
+        match fs::create_dir_all(&dir) {
+            Ok(()) => Some(dir),
+            Err(e) => {
+                fail(&format!(
+                    "the check couldn't set up its scratch folder: {e}"
+                ));
+                None
+            }
+        }
+    }
+
+    /// Writes `text` to the file `name` in [`Lesson::scratch_dir`] and gives
+    /// its full path, for a program that reads a file the check chooses.
+    pub fn scratch_file(&self, name: &str, text: &str) -> Option<PathBuf> {
+        let path = self.scratch_dir()?.join(name);
+        match fs::write(&path, text) {
+            Ok(()) => Some(path),
+            Err(e) => {
+                fail(&format!("the check couldn't write its test file: {e}"));
+                None
+            }
+        }
+    }
+}
+
+/// The tests a test program ran, from its `test <name> ... ok` lines, as
+/// (name, passed), in the order they ran. Ignored tests are left out.
+pub fn test_results(stdout: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    for l in stdout.lines() {
+        let Some(rest) = l.strip_prefix("test ") else {
+            continue;
+        };
+        let Some((name, verdict)) = rest.rsplit_once(" ... ") else {
+            continue;
+        };
+        match verdict.trim() {
+            "ok" => out.push((name.trim().to_string(), true)),
+            "FAILED" => out.push((name.trim().to_string(), false)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Why the test `name` failed: the panic message and its line in
+/// src/main.rs (0 when not there), from the test program's
+/// `---- <name> stdout ----` section.
+pub fn test_panic(stdout: &str, name: &str) -> Option<(String, usize)> {
+    let head = format!("---- {name} stdout ----");
+    let at = stdout.find(&head)?;
+    let rest = &stdout[at + head.len()..];
+    let end = rest.find("\n---- ").unwrap_or(rest.len());
+    let (msg, line) = panic_message(&rest[..end])?;
+    // assert_eq! puts the two values on the lines after its message.
+    let section = &rest[..end];
+    let mut text = msg;
+    for l in section.lines() {
+        let t = l.trim();
+        if t.starts_with("left:") || t.starts_with("right:") {
+            text.push(' ');
+            text.push_str(t);
+        }
+    }
+    Some((text, line))
+}
+
+/// `source` with its `fn main()` renamed (on the same line, so line numbers
+/// stay) and `new_main`, which defines a new `fn main`, added at the end:
+/// a check calls the learner's functions with other data, so output typed
+/// into `main` fails. `fn main`, `(` and `)` may have spaces between them,
+/// on one line. `None` when there is no `fn main()`.
+pub fn swap_main(source: &str, new_main: &str) -> Option<String> {
+    let code = code_only(source);
+    let mut from = 0;
+    let (at, end) = loop {
+        let at = from + code[from..].find("fn main")?;
+        from = at + 7;
+        if code[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        let rest = &code[from..];
+        let open = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        if !rest[open..].starts_with('(') {
+            continue;
+        }
+        let inner = &rest[open + 1..];
+        let close = inner.len() - inner.trim_start_matches([' ', '\t']).len();
+        if inner[close..].starts_with(')') {
+            break (at, from + open + 1 + close + 1);
+        }
+    };
+    let mut out = String::with_capacity(source.len() + new_main.len() + 40);
+    out.push_str(&source[..at]);
+    out.push_str("#[allow(dead_code)] fn trainer_old_main()");
+    out.push_str(&source[end..]);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(new_main);
+    Some(out)
 }
 
 /// `source` with `tests` added after it in a hidden module `trainer_check`.
@@ -1130,6 +1311,52 @@ mod tests {
         drop(third);
         assert!(!path.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn code_only_keeps_byte_positions() {
+        let src = "// café — note\nlet s = \"é\"; fn main() {}\n";
+        let c = code_only(src);
+        assert_eq!(c.len(), src.len());
+        assert_eq!(c.find("fn main"), src.find("fn main"));
+        assert_eq!(
+            set_let("let s = \"é\"; // ü\nlet n = 1;\n", "n", "2").unwrap(),
+            "let s = \"é\"; // ü\nlet n = 2;\n"
+        );
+    }
+
+    #[test]
+    fn swap_main_renames_and_appends() {
+        let src = "// Ünïcode first\nfn report() {}\n\nfn main () {\n    report();\n}\n";
+        let out = swap_main(src, "fn main() { report(); report(); }\n").unwrap();
+        assert_eq!(out.lines().count(), src.lines().count() + 1);
+        assert!(out.contains("#[allow(dead_code)] fn trainer_old_main() {"));
+        assert!(out.ends_with("fn main() { report(); report(); }\n"));
+        // `fn main` in a comment, a string or another name doesn't count.
+        assert!(swap_main("// fn main()\nfn domain() {}\n", "").is_none());
+        assert!(swap_main("fn mains() {}\n", "").is_none());
+        let s = swap_main("let t = \"fn main()\";\nfn main(){}", "fn main() {}\n").unwrap();
+        assert!(s.starts_with("let t = \"fn main()\";\n#[allow"));
+    }
+
+    #[test]
+    fn test_results_and_panics_are_read() {
+        let out = "\nrunning 3 tests\ntest tests::good_line ... ok\ntest tests::bad_level ... FAILED\ntest tests::slow ... ignored\n\nfailures:\n\n---- tests::bad_level stdout ----\n\nthread 'tests::bad_level' panicked at src/main.rs:41:9:\nassertion `left == right` failed\n  left: 3\n right: 4\nnote: run with `RUST_BACKTRACE=1`\n\n\nfailures:\n    tests::bad_level\n\ntest result: FAILED. 1 passed; 1 failed; 1 ignored\n";
+        assert_eq!(
+            test_results(out),
+            vec![
+                ("tests::good_line".to_string(), true),
+                ("tests::bad_level".to_string(), false)
+            ]
+        );
+        assert_eq!(
+            test_panic(out, "tests::bad_level"),
+            Some((
+                "assertion `left == right` failed left: 3 right: 4".to_string(),
+                41
+            ))
+        );
+        assert_eq!(test_panic(out, "tests::good_line"), None);
     }
 
     #[test]
