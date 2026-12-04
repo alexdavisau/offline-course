@@ -1,0 +1,52 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "args[1] with no arguments"
+message = "(a panic)"
+[fail.files]
+"src/main.rs" = """
+// greet: says hello to the name given, from the city given if there is one.
+
+fn main() {
+    // Read the command-line arguments here.
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() == 3 {
+        println!("Hello, {} from {}!", args[1], args[2]);
+    } else {
+        println!("Hello, {}!", args[1]);
+    }
+}
+"""
+
+[[fail]]
+why = "args[0] taken as the name"
+message = "with the arguments Ada Sydney should be"
+[fail.files]
+"src/main.rs" = """
+// greet: says hello to the name given, from the city given if there is one.
+
+fn main() {
+    // Read the command-line arguments here.
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(0) {
+        None => println!("usage: greet <name> [city]"),
+        Some(name) => match args.get(1) {
+            Some(city) => println!("Hello, {name} from {city}!"),
+            None => println!("Hello, {name}!"),
+        },
+    }
+}
+"""
+
+[[fail]]
+why = "the output typed in"
+message = "with the one argument Bo"
+[fail.files]
+"src/main.rs" = """
+// greet: says hello to the name given, from the city given if there is one.
+
+fn main() {
+    // Read the command-line arguments here.
+    let _args: Vec<String> = std::env::args().collect();
+    println!("Hello, Ada from Sydney!");
+}
+"""

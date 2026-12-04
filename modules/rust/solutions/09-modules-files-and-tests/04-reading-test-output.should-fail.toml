@@ -1,0 +1,13 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+# Picks are stored one string of letters per item (AUTHORING section 5.8).
+[[fail]]
+why = "counted every test as passed"
+answers = ["a", "b", "c"]
+
+[[fail]]
+why = "read right as what the code gave"
+answers = ["b", "b", "a"]
+
+[[fail]]
+why = "took the first test named"
+answers = ["b", "a", "c"]

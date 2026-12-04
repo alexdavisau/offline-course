@@ -1,0 +1,17 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+# Picks are stored one string of letters per item (AUTHORING section 5.8).
+[[fail]]
+why = "only src/invoice.rs"
+answers = ["a", "b", "c", "b"]
+
+[[fail]]
+why = "wrapped the file in mod invoice again"
+answers = ["a,c", "b", "a", "b"]
+
+[[fail]]
+why = "thought a file needs no pub"
+answers = ["a,c", "a", "c", "b"]
+
+[[fail]]
+why = "thought both files are fine"
+answers = ["a,c", "b", "c", "a"]
