@@ -9,7 +9,7 @@
 import { prng, lessonSeed } from "../lib/prng.mjs";
 import { isRawError } from "../lib/expected.mjs";
 import { Act, checkOverflow } from "../lib/act.mjs";
-import { enterSolution, press, showPanel, openLesson, isStory, MAX_THROTTLED } from "../lib/play.mjs";
+import { enterSolution, press, showPanel, openLesson, isStory, phoneAway, NotPlayed, MAX_THROTTLED } from "../lib/play.mjs";
 import { runPass } from "./clean.mjs";
 
 const PHONE = { width: 390, height: 844 }; // §4.2
@@ -298,6 +298,8 @@ export const MISTAKES = {
     if (await library.isVisible()) await act.click(library);
     else await act.goto("#/");
     const back = await openLesson(act, ctx);
+    // At phone width the lesson may be past the phone window: not played here.
+    if (back.notPlayed && ctx.phone.on) throw new NotPlayed(back.notPlayed);
     if (back.notPlayed) throw new Error(`the lesson can't be played after coming back: ${back.notPlayed}`);
     await settle(act, ctx);
   },
@@ -343,6 +345,29 @@ function storyTracker(page) {
   return { latest: () => chain.then(() => last), stop: () => page.off("response", on) };
 }
 
+/**
+ * At phone width a reload or a return can show the phone's card for a lesson
+ * past its window ("Not open on this phone yet"), with no work area: the
+ * rest of the lesson can't be played here, so it is not played, not a hang.
+ */
+export async function stopAtPhoneCard(page, ctx) {
+  const away = ctx.phone?.on ? await phoneAway(page) : null;
+  if (away) throw new NotPlayed(away);
+}
+
+/**
+ * A resize doesn't redraw the page. A course page drawn at phone width keeps
+ * its locked rows (no links) after the width goes back, and the next
+ * lesson's `toCourse` finds it already showing, so every later lesson of the
+ * course would stop there. Draws the current route again at desktop width.
+ */
+export async function redrawAtDesktop(act) {
+  try {
+    const hash = await act.page.evaluate(() => location.hash);
+    if (hash) await act.goto(hash);
+  } catch { /* a hang is recorded by act; the next lesson opens by its own route */ }
+}
+
 // ---------- the pass ----------
 
 /**
@@ -383,6 +408,7 @@ export async function runMessy({ page, recorder, catalogue, solutions, bestPaths
         recorder.mistake = name;
         try {
           await MISTAKES[name](act, ctx, rnd);
+          await stopAtPhoneCard(page, ctx);
           await lookAtScreen(act, name);
           await inspect?.(page, ctx, name);
         } finally {
@@ -401,6 +427,8 @@ export async function runMessy({ page, recorder, catalogue, solutions, bestPaths
         await recorder.begin("phone width", { course: lctx.course, lesson: lctx.key });
         try { await phoneOverflow(act); } catch { /* the page is gone: the lesson's own result says so */ } finally { await recorder.end(); }
         await page.setViewportSize(desktop);
+        await recorder.begin("desktop width", { course: lctx.course, lesson: lctx.key });
+        try { await redrawAtDesktop(act); } finally { await recorder.end(); }
       },
     };
   };
