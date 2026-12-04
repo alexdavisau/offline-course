@@ -32,9 +32,9 @@ mod support;
 
 #[path = "support/lessons.rs"]
 mod lessons;
-use lessons::{modules, scripts, starter};
+use lessons::{modules, scripts};
 #[cfg(feature = "sandbox")]
-use lessons::{par, sandbox_check, with_file};
+use lessons::{par, sandbox_check, starter, with_file};
 
 const DIR: &str = "tests/fixtures_regex_variants";
 
@@ -47,6 +47,7 @@ struct File {
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Variant {
+    #[cfg_attr(not(feature = "sandbox"), allow(dead_code))]
     pattern: String,
     verdict: String,
     message: Option<String>,
