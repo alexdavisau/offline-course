@@ -152,6 +152,7 @@ function env(over = {}) {
     pageScheme: () => "light",
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
     NEOVIM_TRUST: "Opening this lesson in Neovim runs the module's own Neovim config",
+    SETUP_TRUST: "Opening this lesson's terminal first runs the module's setup command",
   };
   const reloads = [];
   vm.createContext(sandbox);
