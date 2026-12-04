@@ -374,8 +374,9 @@ fn migration_keeps_local_verdicts() {
     // 0.3.0's chapters 7 to 14 (Content Wave 5), then Content Wave 6: SQL's
     // chapters 9 to 11 and Vim's chapters 3 to 7, then Content Wave 7: the
     // Lua course's chapters 1 to 4, then Content Wave 8: the Git course's
-    // chapters 1 to 7, then Content Wave 9: the Rust course's chapters 1 to 4.
-    const AFTER_2C: [(&str, &str); 54] = [
+    // chapters 1 to 7, then Content Wave 9: the Rust course's chapters 1 to 4,
+    // then Content Wave 10: its chapters 5 to 9.
+    const AFTER_2C: [(&str, &str); 59] = [
         ("shell", "03-reading-and-redirecting"),
         ("shell", "04-pipes-and-filters"),
         ("shell", "05-finding-things"),
@@ -433,6 +434,11 @@ fn migration_keeps_local_verdicts() {
         ("rust", "02-control-flow-and-functions"),
         ("rust", "03-ownership"),
         ("rust", "04-structs-and-enums"),
+        ("rust", "05-collections"),
+        ("rust", "06-errors"),
+        ("rust", "07-traits-and-generics"),
+        ("rust", "08-iterators-and-closures"),
+        ("rust", "09-modules-files-and-tests"),
     ];
     let later: std::collections::HashSet<String> = modules()
         .iter()

@@ -1094,8 +1094,9 @@ async fn sandbox_off_keeps_code_local() {
     // Window functions' six, and Modelling and performance's three, and
     // Content Wave 7's Lua course, chapters 1 to 4: 27 editor lessons (its
     // other five are answer lessons), and Content Wave 9's Rust course,
-    // chapters 1 to 4: 23 editor lessons (its other eight are answer lessons).
-    assert_eq!(seen, 280, "editor lessons");
+    // chapters 1 to 4: 23 editor lessons (its other eight are answer lessons),
+    // and Content Wave 10's Rust chapters 5 to 9: 32 editor lessons (nine answer lessons).
+    assert_eq!(seen, 312, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 

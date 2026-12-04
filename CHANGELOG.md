@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Content Wave 10: Rust 0.2.0 finishes the **Rust** course with five more chapters of 41 lessons (72 in all), each ending in a project that grows the `logtally` log summariser. Collections (vectors, `get` or indexing, looping, building strings with `format!` and widths, lines and words, `HashMap`, `entry`, sorting; counting entries by level and source); Errors (panics and recoverable errors, `Result`, `parse`, the `?` operator, `ok_or`, your own error type, `unwrap` and `expect`; a parser that reports bad lines and never panics); Traits and generics (traits, default methods, `#[derive]`, `Display`, generic functions, trait bounds; text or CSV output through one trait); Iterators and closures (closures, `map`, `filter`, `collect`, laziness, `sum`, `count`, `fold`, chaining, `iter` and `into_iter`, sorting with closures; the summary rewritten with iterators, same output); and Modules, files and tests (modules and `pub`, modules in their own files, writing and reading tests, reading a file, command-line arguments, exit codes and stderr; `logtally <file> [--csv]` with the learner's own tests, which the check runs against broken parsers). The Rust check helper `checkkit` gains exit codes, command-line arguments, data files, the learner's own tests and a shared `main` swap; its source scan now keeps byte positions with non-ASCII text.
+
 ## [0.20.0] - 2026-12-04
 
 ### Added
