@@ -1,0 +1,66 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "written for i32 only"
+message = "make largest generic"
+[fail.files]
+"src/main.rs" = """
+fn largest(items: &[i32]) -> i32 {
+    let mut best = items[0];
+    for item in items {
+        if *item > best {
+            best = *item;
+        }
+    }
+    best
+}
+
+fn main() {
+    println!("{}", largest(&[4, 17, 9]));
+    println!("{}", largest(&[0.5, -3.0, 2.25]));
+    println!("{}", largest(&['k', 'z', 'a']));
+}
+"""
+
+[[fail]]
+why = "keeps the smaller value"
+message = "should be `17`"
+[fail.files]
+"src/main.rs" = """
+fn largest<T: PartialOrd + Copy>(items: &[T]) -> T {
+    let mut best = items[0];
+    for item in items {
+        if *item < best {
+            best = *item;
+        }
+    }
+    best
+}
+
+fn main() {
+    println!("{}", largest(&[4, 17, 9]));
+    println!("{}", largest(&[0.5, -3.0, 2.25]));
+    println!("{}", largest(&['k', 'z', 'a']));
+}
+"""
+
+[[fail]]
+why = "compares each value with its neighbour, not the best so far"
+message = "largest(&"
+[fail.files]
+"src/main.rs" = """
+fn largest<T: PartialOrd + Copy>(items: &[T]) -> T {
+    let mut best = items[0];
+    for i in 1..items.len() {
+        if items[i] > items[i - 1] {
+            best = items[i];
+        }
+    }
+    best
+}
+
+fn main() {
+    println!("{}", largest(&[4, 17, 9]));
+    println!("{}", largest(&[0.5, -3.0, 2.25]));
+    println!("{}", largest(&['k', 'z', 'a']));
+}
+"""

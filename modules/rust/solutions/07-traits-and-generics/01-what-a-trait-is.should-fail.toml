@@ -1,0 +1,16 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "swapped the two bodies"
+answer = "29"
+
+[[fail]]
+why = "added the fields, not the costs"
+answer = "5"
+
+[[fail]]
+why = "two answers"
+answer = "31 or 29"
+
+[[fail]]
+why = "a second number after a comma"
+answer = "31, 29"

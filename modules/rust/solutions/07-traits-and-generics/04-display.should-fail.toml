@@ -1,0 +1,99 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "no space before the unit"
+message = "should be `walk: 350 m`"
+[fail.files]
+"src/main.rs" = """
+use std::fmt;
+
+enum Distance {
+    Unknown,
+    Metres(u32),
+    Kilometres(u32),
+}
+
+impl fmt::Display for Distance {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Distance::Unknown => write!(f, "unknown"),
+            Distance::Metres(m) => write!(f, "{m}m"),
+            Distance::Kilometres(km) => write!(f, "{km}km"),
+        }
+    }
+}
+
+fn main() {
+    let walk = Distance::Metres(350);
+    let drive = Distance::Kilometres(12);
+    println!("walk: {walk}");
+    println!("drive: {}", drive);
+    let text = Distance::Unknown.to_string();
+    println!("swim: {text}");
+}
+"""
+
+[[fail]]
+why = "numbers typed in"
+message = "Distance::Metres(0).to_string()"
+[fail.files]
+"src/main.rs" = """
+use std::fmt;
+
+enum Distance {
+    Unknown,
+    Metres(u32),
+    Kilometres(u32),
+}
+
+impl fmt::Display for Distance {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Distance::Unknown => write!(f, "unknown"),
+            Distance::Metres(_) => write!(f, "350 m"),
+            Distance::Kilometres(_) => write!(f, "12 km"),
+        }
+    }
+}
+
+fn main() {
+    let walk = Distance::Metres(350);
+    let drive = Distance::Kilometres(12);
+    println!("walk: {walk}");
+    println!("drive: {}", drive);
+    let text = Distance::Unknown.to_string();
+    println!("swim: {text}");
+}
+"""
+
+[[fail]]
+why = "fmt line ends with a semicolon"
+message = "doesn't compile yet"
+[fail.files]
+"src/main.rs" = """
+use std::fmt;
+
+enum Distance {
+    Unknown,
+    Metres(u32),
+    Kilometres(u32),
+}
+
+impl fmt::Display for Distance {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Distance::Unknown => write!(f, "unknown"),
+            Distance::Metres(m) => write!(f, "{m} m"),
+            Distance::Kilometres(km) => write!(f, "{km} km"),
+        };
+    }
+}
+
+fn main() {
+    let walk = Distance::Metres(350);
+    let drive = Distance::Kilometres(12);
+    println!("walk: {walk}");
+    println!("drive: {}", drive);
+    let text = Distance::Unknown.to_string();
+    println!("swim: {text}");
+}
+"""

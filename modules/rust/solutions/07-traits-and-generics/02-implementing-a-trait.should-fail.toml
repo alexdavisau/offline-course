@@ -1,0 +1,151 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "parcel fee without the base 10"
+message = "should be `parcel, 3 kg: $16`"
+[fail.files]
+"src/main.rs" = """
+trait Shipping {
+    fn describe(&self) -> String;
+
+    fn fee(&self) -> u32 {
+        10
+    }
+
+    fn line(&self) -> String {
+        format!("{}: ${}", self.describe(), self.fee())
+    }
+}
+
+struct Parcel {
+    kg: u32,
+}
+
+struct Letter {
+    to: String,
+}
+
+impl Shipping for Parcel {
+    fn describe(&self) -> String {
+        format!("parcel, {} kg", self.kg)
+    }
+
+    fn fee(&self) -> u32 {
+        2 * self.kg
+    }
+}
+
+impl Shipping for Letter {
+    fn describe(&self) -> String {
+        format!("letter to {}", self.to)
+    }
+}
+
+fn main() {
+    let books = Parcel { kg: 3 };
+    let card = Letter { to: String::from("Jo") };
+    println!("{}", books.line());
+    println!("{}", card.line());
+}
+"""
+
+[[fail]]
+why = "letter writes its own fee of 10"
+message = "Letter keeps the default fee"
+[fail.files]
+"src/main.rs" = """
+trait Shipping {
+    fn describe(&self) -> String;
+
+    fn fee(&self) -> u32 {
+        10
+    }
+
+    fn line(&self) -> String {
+        format!("{}: ${}", self.describe(), self.fee())
+    }
+}
+
+struct Parcel {
+    kg: u32,
+}
+
+struct Letter {
+    to: String,
+}
+
+impl Shipping for Parcel {
+    fn describe(&self) -> String {
+        format!("parcel, {} kg", self.kg)
+    }
+
+    fn fee(&self) -> u32 {
+        10 + 2 * self.kg
+    }
+}
+
+impl Shipping for Letter {
+    fn describe(&self) -> String {
+        format!("letter to {}", self.to)
+    }
+
+    fn fee(&self) -> u32 {
+        10
+    }
+}
+
+fn main() {
+    let books = Parcel { kg: 3 };
+    let card = Letter { to: String::from("Jo") };
+    println!("{}", books.line());
+    println!("{}", card.line());
+}
+"""
+
+[[fail]]
+why = "typed the output into describe"
+message = "describe() of a 0 kg parcel"
+[fail.files]
+"src/main.rs" = """
+trait Shipping {
+    fn describe(&self) -> String;
+
+    fn fee(&self) -> u32 {
+        10
+    }
+
+    fn line(&self) -> String {
+        format!("{}: ${}", self.describe(), self.fee())
+    }
+}
+
+struct Parcel {
+    kg: u32,
+}
+
+struct Letter {
+    to: String,
+}
+
+impl Shipping for Parcel {
+    fn describe(&self) -> String {
+        "parcel, 3 kg".to_string()
+    }
+
+    fn fee(&self) -> u32 {
+        10 + 2 * self.kg
+    }
+}
+
+impl Shipping for Letter {
+    fn describe(&self) -> String {
+        "letter to Jo".to_string()
+    }
+}
+
+fn main() {
+    let books = Parcel { kg: 3 };
+    let card = Letter { to: String::from("Jo") };
+    println!("{}", books.line());
+    println!("{}", card.line());
+}
+"""
