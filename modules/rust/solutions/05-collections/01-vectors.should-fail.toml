@@ -1,0 +1,63 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "limit left out"
+message = "line 1 of the output should be `[4, 8, 12, 16, 20]`"
+[fail.files]
+"src/main.rs" = """
+// Write the function multiples here, above main.
+fn multiples(step: u32, limit: u32) -> Vec<u32> {
+    let mut found = Vec::new();
+    let mut k = step;
+    while k < limit {
+        found.push(k);
+        k = k + step;
+    }
+    found
+}
+
+fn main() {
+    let fours = multiples(4, 20);
+    println!("{:?}", fours);
+    println!("{} of them, the second is {}", fours.len(), fours[1]);
+}
+"""
+
+[[fail]]
+why = "counting from 0"
+message = "line 1 of the output should be `[4, 8, 12, 16, 20]`"
+[fail.files]
+"src/main.rs" = """
+// Write the function multiples here, above main.
+fn multiples(step: u32, limit: u32) -> Vec<u32> {
+    let mut found = Vec::new();
+    let mut k = 0;
+    while k <= limit {
+        found.push(k);
+        k = k + step;
+    }
+    found
+}
+
+fn main() {
+    let fours = multiples(4, 20);
+    println!("{:?}", fours);
+    println!("{} of them, the second is {}", fours.len(), fours[1]);
+}
+"""
+
+[[fail]]
+why = "the vector typed in"
+message = "multiples(3, 10) should give [3, 6, 9]"
+[fail.files]
+"src/main.rs" = """
+// Write the function multiples here, above main.
+fn multiples(step: u32, limit: u32) -> Vec<u32> {
+    vec![4, 8, 12, 16, 20]
+}
+
+fn main() {
+    let fours = multiples(4, 20);
+    println!("{:?}", fours);
+    println!("{} of them, the second is {}", fours.len(), fours[1]);
+}
+"""
