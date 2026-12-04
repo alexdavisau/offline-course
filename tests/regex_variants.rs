@@ -14,21 +14,27 @@
 //! ```
 //!
 //! A project's messages read `<goal>: <message>`, stretch goals included.
-#![cfg(feature = "sandbox")]
+//! The fixtures' own tests run in every build; grading them needs the
+//! `sandbox` feature.
 
 use std::collections::BTreeSet;
 use std::fs;
 
 use serde::Deserialize;
-use trainer::check::{CheckOutcome, CheckSpec};
+#[cfg(feature = "sandbox")]
+use trainer::check::CheckOutcome;
+use trainer::check::CheckSpec;
 use trainer::module::{Lesson, Module, WorkArea};
 
+#[cfg(feature = "sandbox")]
 #[path = "support/runtime.rs"]
 mod support;
 
 #[path = "support/lessons.rs"]
 mod lessons;
-use lessons::{modules, par, sandbox_check, scripts, starter, with_file};
+use lessons::{modules, scripts, starter};
+#[cfg(feature = "sandbox")]
+use lessons::{par, sandbox_check, with_file};
 
 const DIR: &str = "tests/fixtures_regex_variants";
 
@@ -73,6 +79,7 @@ fn variants(key: &str) -> Vec<Variant> {
 }
 
 /// Every message, `<goal>: <message>` for a project's goals.
+#[cfg(feature = "sandbox")]
 fn messages(o: &CheckOutcome) -> Vec<String> {
     match &o.criteria {
         Some(goals) => goals
@@ -84,6 +91,7 @@ fn messages(o: &CheckOutcome) -> Vec<String> {
 }
 
 /// What's wrong with `o` for `v`, if anything.
+#[cfg(feature = "sandbox")]
 fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
     let msgs = messages(o);
     let want_pass = match v.verdict.as_str() {
@@ -106,7 +114,8 @@ fn judge(v: &Variant, o: &CheckOutcome) -> Option<String> {
             .filter(|c| c.optional)
             .map(|c| c.passed)
             .collect();
-        if stretch != [s == "pass"] {
+        // Every stretch goal has the stated verdict (and there is one).
+        if stretch.is_empty() || stretch.iter().any(|&p| p != (s == "pass")) {
             return Some(format!("stretch should {s}: {msgs:?}"));
         }
     }
@@ -122,8 +131,7 @@ fn every_regex_lesson_has_variants() {
     assert_eq!(
         ls.len(),
         25,
-        "chapter 1: six editor lessons and the project; chapter 2: seven and the project; \
-         chapter 3: six and the project; chapter 4: two (re-sub, lookahead) and the project"
+        "the Regex course's editor lessons, one project per chapter included"
     );
     assert!(ls.iter().all(|l| l.work_area == WorkArea::Editor));
     // The variants replace this one file.
@@ -248,6 +256,7 @@ fn every_project_sample_names_a_goal() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
+#[cfg(feature = "sandbox")]
 #[test]
 fn regex_variants_in_the_sandbox() {
     let m = regex();
