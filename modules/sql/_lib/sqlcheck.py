@@ -163,6 +163,69 @@ def strip_comments(text):
     return "\n".join(line.split("--")[0] for line in text.splitlines())
 
 
+def code_and_literals(text):
+    """text with its comments removed and every string literal emptied to '', and the list of
+    those literals' contents. A -- or /* inside a literal stays part of it, and a quote inside a
+    comment or a "quoted name" doesn't start a literal. Used by the text and shown state tests,
+    so a word written only inside quotes ('index', 'SEARCH') doesn't count."""
+    out, literals = [], []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("--", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            out.append(" ")
+            i = n if end < 0 else end + 2
+        elif c == "'":
+            j, value = i + 1, []
+            while j < n:
+                if text[j] == "'":
+                    if text.startswith("''", j):
+                        value.append("'")
+                        j += 2
+                        continue
+                    break
+                value.append(text[j])
+                j += 1
+            literals.append("".join(value))
+            out.append("''")
+            i = j + 1
+        elif c in "\"`[":
+            close = "]" if c == "[" else c
+            end = text.find(close, i + 1)
+            end = n if end < 0 else end + 1
+            out.append(text[i:end])
+            i = end
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out), literals
+
+
+def shown_outside_literals(pattern, value, literals):
+    """True when pattern (any case) matches value somewhere that isn't a copy of one of the
+    learner's own string literals: SELECT 'SEARCH'; shows SEARCH, but didn't find it."""
+    for m in re.finditer(pattern, value, re.IGNORECASE):
+        covered = False
+        for lit in literals:
+            if not lit:
+                continue
+            start = value.find(lit)
+            while start >= 0:
+                if start <= m.start() and m.end() <= start + len(lit):
+                    covered = True
+                    break
+                start = value.find(lit, start + 1)
+            if covered:
+                break
+        if not covered:
+            return True
+    return False
+
+
 def statements(text):
     """The real statements in text: pieces ending in ; (or the end), skipping empty ones like ;;"""
     out = []
@@ -578,8 +641,10 @@ def main_query(query_file, seed, q):
 #     rejects  a statement that must fail (a constraint at work), run inside a savepoint
 #     accepts  a statement that must work, run inside a savepoint
 #     plan     a query whose EXPLAIN QUERY PLAN detail must match the regex in match
-#     text     a regex (any case) the learner's file, comments removed, must match
-#     shown    a regex some cell of the learner's own results (any statement) must match
+#     text     a regex (any case) the learner's file, comments removed and string literals
+#              emptied, must match (so 'index' in quotes isn't an index)
+#     shown    a regex some cell of the learner's own results (any statement) must match, other
+#              than where the cell repeats one of the file's string literals (SELECT 'SEARCH')
 # plus fail, the line printed when it doesn't hold, and optional negate (True: the test must
 # not hold, for a text the file must not contain). A rows or plan probe that fails to run (no such
 # table) fails the test, negate or not. The probes get a deadline of their own, and one that runs
@@ -697,9 +762,12 @@ def state_holds(db, test, text, results):
         else:
             ok = re.search(test["match"], detail, re.IGNORECASE) is not None
     elif "text" in test:
-        ok = text_matches(test["text"], strip_comments(text))
+        ok = text_matches(test["text"], code_and_literals(text)[0])
     elif "shown" in test:
-        ok = any(re.search(test["shown"], str(c), re.IGNORECASE) for _, rows in results for r in rows for c in r)
+        literals = code_and_literals(text)[1]
+        ok = any(
+            shown_outside_literals(test["shown"], str(c), literals) for _, rows in results for r in rows for c in r
+        )
     else:
         raise ValueError(f"a state test needs rows, rejects, accepts, plan, text or shown: {test}")
     return not ok if test.get("negate") else ok

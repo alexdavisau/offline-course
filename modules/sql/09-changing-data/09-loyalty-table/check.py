@@ -201,30 +201,57 @@ GOALS = {
     },
 }
 
-DATA_CHANGE = re.compile(r"^\s*(insert|update|delete|replace)\b", re.IGNORECASE)
+DATA_CHANGE = re.compile(r"\b(insert|update|delete|replace)\b", re.IGNORECASE)
 BEGIN = re.compile(r"^\s*begin\b", re.IGNORECASE)
 END = re.compile(r"^\s*(commit|end)\b", re.IGNORECASE)
+OUTSIDE = "the transaction should hold steps 2 to 5: put BEGIN before step 2's INSERT and COMMIT after step 5's DELETE"
+
+
+def change_kind(sql):
+    """The kind of change a statement makes to rows (insert, update, delete or replace, with a
+    WITH ... in front included), or None. Words inside quotes don't count."""
+    code = sqlcheck.code_and_literals(sql)[0].strip()
+    first = re.match(r"(\w+)", code)
+    if not first:
+        return None
+    word = first.group(1).lower()
+    if word in ("insert", "update", "delete", "replace"):
+        return word
+    if word == "with":
+        found = DATA_CHANGE.search(code)
+        return found.group(1).lower() if found else None
+    return None
 
 
 def transaction_failure(text):
-    """The fail line for the stretch goal, or None: a BEGIN ... COMMIT (or END) that has at least
-    one INSERT, UPDATE or DELETE inside it."""
-    inside, changes, seen_begin = False, 0, False
+    """The fail line for the stretch goal, or None: one BEGIN ... COMMIT (or END) that holds every
+    INSERT, UPDATE and DELETE in the file, step 2's INSERT and step 5's DELETE among them. A change
+    left outside it, or the steps split over two transactions, doesn't count."""
+    inside, seen_begin, outside = False, False, False
+    blocks, current = [], None
     for sql in sqlcheck.statements(text):
-        sql = sqlcheck.strip_comments(sql)
-        if BEGIN.match(sql):
-            inside, changes, seen_begin = True, 0, True
-        elif END.match(sql) and inside:
-            if changes:
-                return None
-            inside = False
-        elif inside and DATA_CHANGE.match(sql):
-            changes += 1
+        code = sqlcheck.code_and_literals(sql)[0]
+        if BEGIN.match(code):
+            inside, seen_begin, current = True, True, set()
+        elif END.match(code) and inside:
+            if current:
+                blocks.append(current)
+            inside, current = False, None
+        else:
+            kind = change_kind(sql)
+            if kind and inside:
+                current.add(kind)
+            elif kind:
+                outside = True
     if not seen_begin:
         return "start a transaction with BEGIN before step 2"
     if inside:
         return "finish the transaction with COMMIT after step 5"
-    return "the transaction should hold steps 2 to 5: put BEGIN before step 2's INSERT and COMMIT after step 5's DELETE"
+    if len(blocks) > 1:
+        return "steps 2 to 5 should be in one transaction, not several: one BEGIN before step 2 and one COMMIT after step 5"
+    if outside or not blocks or not {"insert", "delete"} <= blocks[0]:
+        return OUTSIDE
+    return None
 
 
 if len(sys.argv) > 1 and sys.argv[1] == "transaction":
