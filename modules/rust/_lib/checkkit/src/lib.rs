@@ -405,6 +405,8 @@ pub const LOCK_STALE_SECS: u64 = 90;
 #[derive(Debug)]
 pub struct LessonLock {
     path: PathBuf,
+    /// What this holder wrote in the file, so it removes only its own lock.
+    token: String,
 }
 
 impl LessonLock {
@@ -424,9 +426,14 @@ impl LessonLock {
             {
                 Ok(mut f) => {
                     use std::io::Write;
-                    let _ = writeln!(f, "{}", std::process::id());
+                    let nanos = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_nanos());
+                    let token = format!("{} {nanos}\n", std::process::id());
+                    let _ = f.write_all(token.as_bytes());
                     return Ok(LessonLock {
                         path: path.to_path_buf(),
+                        token,
                     });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -465,7 +472,10 @@ const BREAKER_STALE: Duration = Duration::from_secs(10);
 /// both see the same stale lock: without a guard, the second could remove
 /// the lock the first has just taken, and both would run. So the clearing
 /// is done only while holding a guard file beside it, and the lock is
-/// checked for staleness again under the guard.
+/// checked for staleness again under the guard. A gap remains between that
+/// check and the removal (std has no file locks before Rust 1.89, and the
+/// course supports cargo 1.70); closing it would take three Checks of one
+/// lesson at the same moment.
 fn clear_stale(path: &Path, stale: Duration) -> bool {
     let guard = path.with_extension("clearing");
     match fs::OpenOptions::new()
@@ -491,8 +501,13 @@ fn clear_stale(path: &Path, stale: Duration) -> bool {
 }
 
 impl Drop for LessonLock {
+    /// Removes the lock only if it is still this holder's: a Check that ran
+    /// past the stale time may have had its lock cleared and taken by
+    /// another, and must not remove that one.
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        if fs::read_to_string(&self.path).is_ok_and(|t| t == self.token) {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -1202,6 +1217,27 @@ mod tests {
         assert!(!clear_stale(&path, Duration::from_secs(60)));
         assert!(path.exists());
         drop(fresh);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_holder_removes_only_its_own_lock() {
+        let dir = std::env::temp_dir().join(format!("checkkit-own-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("check-z.lock");
+        let slow =
+            LessonLock::take(&path, Duration::from_secs(1), Duration::from_secs(60)).unwrap();
+        // Its lock went stale and another Check cleared it and took its own.
+        fs::remove_file(&path).unwrap();
+        let next =
+            LessonLock::take(&path, Duration::from_secs(1), Duration::from_secs(60)).unwrap();
+        drop(slow);
+        assert!(
+            path.exists(),
+            "the slow holder removed the new holder's lock"
+        );
+        drop(next);
+        assert!(!path.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
