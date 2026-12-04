@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Security practitioner, part 1, 0.1.2: the `password-store` project's "old records still let the right password in" goal loads the learner's code with a quick stand-in for `kdf.py`, since it only asks whether the right password gets in. With eight checks at once on a 2-CPU server, the slowest accepted answer (20,000 iterations) took 16.4 s of the 20 s budget; it now takes 13.0 s.
 - Rust 0.1.1: **Run** builds without debug information (`--config profile.dev.debug=0`), so the build folder stays smaller. An answer may give its working in brackets ("16 (6 + 10)"). The `clone` lesson accepts a clone moved through another name (`let copy = original.clone(); let backup = copy;`).
+- Lua 0.1.1: the `options`, `vim-opt` and `buffers` checks run the file again with the values changed, so a hard-coded print no longer passes; a project with an endless loop now reports the 4-second message once, not the whole check's time limit; Examples of Run lessons say to press **Run**; wording fixes in `vim-fn`, `sorting` and `settings-table`.
+- SQL 0.2.1: the loyalty table's stretch goal needs one transaction around every change from step 2 to step 5; the shared SQL check's `text` test ignores string literals, and its `shown` test ignores matches inside the learner's own literals; two Concepts trimmed to 150 words.
+- Vim 0.3.1: three Concepts trimmed to 150 words.
 - `trainer validate`: a should-fail entry's line is where the TOML parser found it (spaced `[[ fail ]]` headers, `"""` bodies and the inline form were misplaced); an editor lesson's entry that writes a file outside its `editable` list is a problem, since the server would never send that file to the check; a should-fail list straight under `solutions/` is reported.
 
 ### Fixed
