@@ -12,15 +12,15 @@ expected = "todo\n- book the hall\n- write the invitations\n- buy stamps\n"
 
 ## Concept
 
-One Neovim can edit several files. `:e` (for *edit*) opens another file in the window you're in:
+`:e` (for *edit*) opens another file in the current window:
 
 ```
 :e other.txt
 ```
 
-The file you left stays loaded as a hidden buffer (from **Buffers, windows and tabs**), unsaved changes and all. (Classic Vim refuses to leave unsaved changes unless `:set hidden` is on; Neovim has it on from the start.)
+The file you left stays loaded as a hidden buffer (from **Buffers, windows and tabs**), unsaved changes and all. (Classic Vim won't leave unsaved changes unless `:set hidden` is on; Neovim has it on.)
 
-`:ls` lists the buffers by number, with flags:
+`:ls` lists buffers by number, with flags:
 
 | Flag | Means |
 |---|---|
@@ -31,7 +31,7 @@ The file you left stays loaded as a hidden buffer (from **Buffers, windows and t
 
 `:b1` shows buffer 1 in the window, `:b notes` the one whose name holds `notes`, and `Ctrl-^` (often `Ctrl-6`) swaps back to the last one.
 
-A hidden change isn't saved until you save it: `:wa` saves every changed buffer, `:wqa` saves them and quits. While any buffer has a `+`, `:q` and `:qa` warn instead: `E162: No write since last change for buffer "week.txt"`.
+`:wa` saves every changed buffer; `:wqa` saves them and quits. While any buffer has a `+`, `:q` and `:qa` warn: `E162: No write since last change for buffer "week.txt"`.
 
 ## Example
 
