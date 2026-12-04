@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Security practitioner, part 1, 0.1.2: the `password-store` project's "old records still let the right password in" goal loads the learner's code with a quick stand-in for `kdf.py`, since it only asks whether the right password gets in. With eight checks at once on a 2-CPU server, the slowest accepted answer (20,000 iterations) took 16.4 s of the 20 s budget; it now takes 13.0 s.
+- Rust 0.1.1: **Run** builds without debug information (`--config profile.dev.debug=0`), so the build folder stays smaller. An answer may give its working in brackets ("16 (6 + 10)"). The `clone` lesson accepts a clone moved through another name (`let copy = original.clone(); let backup = copy;`).
+- `trainer validate`: a should-fail entry's line is where the TOML parser found it (spaced `[[ fail ]]` headers, `"""` bodies and the inline form were misplaced); an editor lesson's entry that writes a file outside its `editable` list is a problem, since the server would never send that file to the check; a should-fail list straight under `solutions/` is reported.
+
+### Fixed
+
+- Rust course checks: two Checks waiting on the same stale lock can no longer both run (the lock is cleared under a guard file and checked again there), and a build that prints more than 1 MiB is no longer stopped and reported as a compile failure.
+- Phone app: a resent answer for a course still loaded but no longer shown to that learner no longer comes back with its old verdict.
+- Course tester: at phone width, a lesson the phone shows as "Not open on this phone yet" (or "Do this one on your computer") is not played, instead of a hang, and the page is drawn again when the width goes back, so one locked course page no longer hangs every later lesson of the course.
+- Tests: `local_sandbox`'s start-wait test fails at once, saying why, when the Python sandbox runtime is missing, instead of waiting for ever.
+
 ## [0.20.0] - 2026-12-04
 
 ### Added
