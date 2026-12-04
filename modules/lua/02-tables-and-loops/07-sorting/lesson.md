@@ -24,7 +24,7 @@ table.sort(scores)
 
 Now `scores` holds 5, 12, 30. It sorts the list itself and gives back nothing, so write it on a line of its own, not after `=`.
 
-In Neovim's Lua, strings sort letter by letter, by each character's code. For lower-case words that's alphabetical order, but every capital comes before every lower-case letter: `"Zoe"` sorts before `"amy"`.
+In Neovim's Lua, strings sort letter by letter. For lower-case words that's alphabetical order. Capitals and lower-case letters can mix less neatly: most Neovim builds sort every capital first, so `"Zoe"` comes before `"amy"`, but some don't, so keep the case the same when order matters.
 
 A map has no order to sort. To show a map's keys in order, copy them into a list with `pairs`, sort the list, then loop over it with `ipairs`.
 
@@ -43,6 +43,8 @@ Output:
 7
 19
 ```
+
+Copy it into the editor and press **Run** to see it for yourself.
 
 ## Try it
 

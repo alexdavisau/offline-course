@@ -47,6 +47,8 @@ Output:
 pink blue
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 In `main.lua`:
@@ -70,4 +72,4 @@ Count from 0, and make the range end at the first line that must stay as it is.
 
 ## Check
 
-After `main.lua` runs, the current buffer must hold exactly `# settings`, `tabstop = 4` and `number = true`, and the file must print `3` then `tabstop = 4`.
+After `main.lua` runs, the current buffer must hold exactly `# settings`, `tabstop = 4` and `number = true`, and the file must print `3` then `tabstop = 4`. The check runs it a second time with each line set changed on the way in (each `4` made a `6`, and a `list = true` line added after `number = true`), where it must print `4` then `tabstop = 6`: so the lines must be read from the buffer, not typed in.

@@ -70,6 +70,8 @@ Output:
 2
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 Below the table in `main.lua`, print every setting as `name = value`, sorted by name, and then, last, how many settings there are. For the starter, **Run** should print:
@@ -101,4 +103,4 @@ Four goals. The check runs `main.lua` as it is, and a copy with `wrap = false` a
 - **sorted by name:** the setting lines are in sorted order.
 - **count line last:** the last line is `6 settings`, or `8 settings` for the copy.
 
-It draws on: One structure, two uses: tables; Maps: values by name; Counting with #; Looping over a list: ipairs; Looping over a map: pairs; Putting a list in order: table.sort; and Joining text with ...
+It draws on: Joining text with ..; One structure, two uses: tables; Maps: values by name; Counting with #; Looping over a list: ipairs; Looping over a map: pairs; and Putting a list in order: table.sort.

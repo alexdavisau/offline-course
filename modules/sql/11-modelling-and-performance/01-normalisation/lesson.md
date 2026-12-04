@@ -12,17 +12,17 @@ hint = "in the wide table, Mia's suburb is written out again on every one of her
 
 ## Concept
 
-The café could have kept everything in one wide table, one row per order line, with the customer's details copied onto each:
+The café could have kept one wide table, a row per order line, with the customer's details copied onto each:
 
-| order_id | customer | suburb | item | quantity |
-|---|---|---|---|---|
-| 17 | Mia Thompson | Newtown | Blueberry muffin | 1 |
-| 21 | Mia Thompson | Newtown | Latte | 2 |
-| 34 | Oliver Nguyen | Glebe | Flat white | 1 |
+| order_id | customer | suburb | item |
+|---|---|---|---|
+| 17 | Mia Thompson | Newtown | Blueberry muffin |
+| 21 | Mia Thompson | Newtown | Latte |
+| 34 | Oliver Nguyen | Glebe | Flat white |
 
-It's easy to read, but every copy is a chance for a mistake. When Mia moves, all her rows must change; miss one and the table says two things. A customer with no orders can't be stored at all.
+Easy to read, but every copy is a chance for a mistake. When Mia moves, all her rows must change; miss one and the table says two things. A customer with no orders can't be stored at all.
 
-**Normalisation** is designing tables so each fact is stored **once**. A customer's suburb lives in one row of `customers`; an order line holds only `customer_id`, the key pointing there. A join (from **Joining two tables**) puts the pieces back together when you need them.
+**Normalisation** is designing tables so each fact is stored **once**. A customer's suburb lives in one row of `customers`; an order line holds only `customer_id`, the key pointing there. A join (**Joining two tables**) puts the pieces back together.
 
 That's how the café's `customers`, `items` and `orders` are built.
 

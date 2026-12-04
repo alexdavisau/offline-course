@@ -48,6 +48,8 @@ Output:
 cy
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 Below the list in `main.lua`:

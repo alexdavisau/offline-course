@@ -1,0 +1,15 @@
+[[fail]]
+why = "the count and line typed in, not read from the buffer"
+message = "not values typed in"
+[fail.files]
+"main.lua" = """
+-- 1. Fill the current buffer with the three lines:
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { "# settings", "tabstop = 8", "number = true" })
+
+-- 2. Replace only the second line:
+vim.api.nvim_buf_set_lines(0, 1, 2, false, { "tabstop = 4" })
+
+-- 3. Print the line count, then the second line:
+print(3)
+print("tabstop = 4")
+"""

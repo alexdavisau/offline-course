@@ -54,6 +54,8 @@ table: 0x7f3a2c01b2c8
 }
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` holds a table, `opts`, and sets `wildignore`. Change it so that **Run** shows, readably:

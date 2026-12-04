@@ -38,6 +38,8 @@ Output:
 .bak,.swp
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 In `main.lua`:
@@ -60,4 +62,4 @@ Adding works through a function stored in `vim.opt.wildignore`: look at how the 
 
 ## Check
 
-After `main.lua` runs, `wildignore` must hold `*.o`, `*.pyc` and `*.tmp` in that order, and the file must print it. Setting `vim.o.wildignore` to the whole string passes too: the option ends up the same.
+After `main.lua` runs, `wildignore` must hold `*.o`, `*.pyc` and `*.tmp` in that order, and the file must print it. Setting `vim.o.wildignore` to the whole string passes too: the option ends up the same. The check runs it a second time with `*.pyc` stored as `*.pyo` whenever `wildignore` is set, where it must print `*.o,*.pyo,*.tmp`: so the line must be read from the option, not typed in.

@@ -1,5 +1,5 @@
 id = "vim"
-version = "0.3.0"
+version = "0.3.1"
 title = "Vim"
 kind = "tech"
 summary = "Move around and edit text with Vim motions, inside Neovim: copy and paste, search and substitute, macros, buffers and windows, and Ex commands."

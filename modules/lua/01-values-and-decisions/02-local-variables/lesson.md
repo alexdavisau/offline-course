@@ -52,6 +52,8 @@ The third line works out `count + 4` with the old value, then stores 7. Output:
 7
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` stores 8 in `width` and prints it. Under the comment, store 2 in `width`, so the file prints:
