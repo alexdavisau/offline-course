@@ -1,0 +1,22 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "print! instead of println!"
+message = "print! doesn't end the line"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    print!("Rust checks before it runs");
+    print!("Ferris is the Rust crab");
+}
+"""
+
+[[fail]]
+why = "missing semicolon between the lines"
+message = "line 2"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    println!("Rust checks before it runs")
+    println!("Ferris is the Rust crab");
+}
+"""

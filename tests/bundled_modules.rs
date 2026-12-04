@@ -33,7 +33,7 @@ fn every_bundled_module_validates() {
 #[test]
 fn bundled_lessons_have_stable_keys() {
     use trainer::module::load_module;
-    for id in ["python", "vim", "neovim-config", "lua", "git"] {
+    for id in ["python", "vim", "neovim-config", "lua", "git", "rust"] {
         let m = load_module(&Path::new("modules").join(id)).unwrap();
         for l in m.lessons() {
             let text = fs::read_to_string(&l.file).unwrap();
@@ -62,6 +62,7 @@ fn bundled_modules_set_their_glyph() {
         ("modules/neovim-config", "nv"),
         ("modules/lua", "lu"),
         ("modules/git", "git"),
+        ("modules/rust", "rs"),
     ] {
         let m = trainer::module::load_module(Path::new(dir)).unwrap();
         assert_eq!(m.glyph.as_deref(), Some(glyph), "{dir}");

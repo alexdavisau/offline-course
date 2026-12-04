@@ -1,0 +1,16 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "thought price * 2; changed price"
+answer = "22"
+
+[[fail]]
+why = "took the first value worked out"
+answer = "12"
+
+[[fail]]
+why = "two answers"
+answer = "16 or 22"
+
+[[fail]]
+why = "a second number after a comma"
+answer = "16, 22"

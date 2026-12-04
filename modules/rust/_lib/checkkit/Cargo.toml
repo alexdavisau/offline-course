@@ -1,0 +1,16 @@
+[package]
+name = "checkkit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace, even inside another project's folder.
+[workspace]
+
+[dependencies]
+
+# The same as checkkit::PROFILE, which every scratch crate uses, so the
+# library is built once for all of them.
+[profile.dev]
+debug = 0
+incremental = false

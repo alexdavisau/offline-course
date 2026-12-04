@@ -1,0 +1,20 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "counted the tuple as well"
+answer = "3"
+
+[[fail]]
+why = "counted only one String"
+answer = "1"
+
+[[fail]]
+why = "thought quoted text is never on the heap"
+answer = "0"
+
+[[fail]]
+why = "two numbers after a comma"
+answer = "2, 3"
+
+[[fail]]
+why = "a second number in words"
+answer = "two, three"

@@ -1,0 +1,49 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "cloned in main instead of borrowing"
+message = "the parameter should be a `&String`"
+[fail.files]
+"src/main.rs" = """
+fn fits_on_tag(name: String) -> bool {
+    name.len() <= 10
+}
+
+fn main() {
+    let guest = String::from("Charlotte");
+    let fits = fits_on_tag(guest.clone());
+    println!("{guest} fits: {fits}");
+}
+"""
+
+[[fail]]
+why = "the line typed in"
+message = "don't type the line in"
+[fail.files]
+"src/main.rs" = """
+fn fits_on_tag(name: &String) -> bool {
+    name.len() <= 10
+}
+
+fn main() {
+    let guest = String::from("Charlotte");
+    let fits = fits_on_tag(&guest);
+    println!("Charlotte fits: {fits}");
+}
+"""
+
+[[fail]]
+why = "printed the name before moving it"
+message = "line 1 of the output should be `Charlotte fits: true`"
+[fail.files]
+"src/main.rs" = """
+fn fits_on_tag(name: String) -> bool {
+    name.len() <= 10
+}
+
+fn main() {
+    let guest = String::from("Charlotte");
+    println!("{guest}");
+    let fits = fits_on_tag(guest);
+    println!("fits: {fits}");
+}
+"""

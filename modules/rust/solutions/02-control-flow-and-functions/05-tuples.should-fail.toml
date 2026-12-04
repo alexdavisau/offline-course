@@ -1,0 +1,89 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "minutes first, hours second"
+message = "give the hours first"
+[fail.files]
+"src/main.rs" = """
+// Write the function hours_and_minutes here, above main.
+fn hours_and_minutes(minutes: u32) -> (u32, u32) {
+    (minutes % 60, minutes / 60)
+}
+
+fn main() {
+    let film = 135;
+    // Call hours_and_minutes with film, unpack what it gives, and print it.
+    let (mins, hours) = hours_and_minutes(film);
+    println!("{film} minutes is {hours} h {mins} min");
+}
+"""
+
+[[fail]]
+why = "the line typed in"
+message = "don't type it in"
+[fail.files]
+"src/main.rs" = """
+// Write the function hours_and_minutes here, above main.
+fn hours_and_minutes(minutes: u32) -> (u32, u32) {
+    (minutes / 60, minutes % 60)
+}
+
+fn main() {
+    let film = 135;
+    // Call hours_and_minutes with film, unpack what it gives, and print it.
+    println!("135 minutes is 2 h 15 min");
+}
+"""
+
+[[fail]]
+why = "/ for the minutes too"
+message = "2 h 15 min"
+[fail.files]
+"src/main.rs" = """
+// Write the function hours_and_minutes here, above main.
+fn hours_and_minutes(minutes: u32) -> (u32, u32) {
+    (minutes / 60, minutes / 60)
+}
+
+fn main() {
+    let film = 135;
+    // Call hours_and_minutes with film, unpack what it gives, and print it.
+    let (hours, mins) = hours_and_minutes(film);
+    println!("{film} minutes is {hours} h {mins} min");
+}
+"""
+
+[[fail]]
+why = "i32 in the first line"
+message = "keep the first line"
+[fail.files]
+"src/main.rs" = """
+// Write the function hours_and_minutes here, above main.
+fn hours_and_minutes(minutes: i32) -> (i32, i32) {
+    (minutes / 60, minutes % 60)
+}
+
+fn main() {
+    let film = 135;
+    // Call hours_and_minutes with film, unpack what it gives, and print it.
+    let (hours, mins) = hours_and_minutes(film);
+    println!("{film} minutes is {hours} h {mins} min");
+}
+"""
+
+[[fail]]
+why = "worked out in main, not the function"
+message = "hours_and_minutes(0) should give (0, 0)"
+[fail.files]
+"src/main.rs" = """
+// Write the function hours_and_minutes here, above main.
+fn hours_and_minutes(minutes: u32) -> (u32, u32) {
+    (2, 15)
+}
+
+fn main() {
+    let film = 135;
+    // Call hours_and_minutes with film, unpack what it gives, and print it.
+    let (hours, mins) = (film / 60, film % 60);
+    println!("{film} minutes is {hours} h {mins} min");
+}
+"""

@@ -1,0 +1,76 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "the range stops one star short"
+message = "should be `Pizza: ****`"
+[fail.files]
+"src/main.rs" = """
+// Write the function add_stars here, above main.
+fn add_stars(text: &mut String, stars: u32) {
+    for n in 1..stars {
+        text.push_str("*");
+    }
+}
+
+fn main() {
+    let mut review = String::from("Pizza: ");
+    add_stars(&mut review, 4);
+    println!("{review}");
+}
+"""
+
+[[fail]]
+why = "review not made with let mut"
+message = "not declared as mutable"
+[fail.files]
+"src/main.rs" = """
+// Write the function add_stars here, above main.
+fn add_stars(text: &mut String, stars: u32) {
+    for n in 1..=stars {
+        text.push_str("*");
+    }
+}
+
+fn main() {
+    let review = String::from("Pizza: ");
+    add_stars(&mut review, 4);
+    println!("{review}");
+}
+"""
+
+[[fail]]
+why = "takes and returns a String instead of borrowing"
+message = "keep the first line"
+[fail.files]
+"src/main.rs" = """
+// Write the function add_stars here, above main.
+fn add_stars(text: String, stars: u32) -> String {
+    let mut out = text;
+    for n in 1..=stars {
+        out.push_str("*");
+    }
+    out
+}
+
+fn main() {
+    let review = String::from("Pizza: ");
+    let review = add_stars(review, 4);
+    println!("{review}");
+}
+"""
+
+[[fail]]
+why = "four stars typed in"
+message = "should give"
+[fail.files]
+"src/main.rs" = """
+// Write the function add_stars here, above main.
+fn add_stars(text: &mut String, stars: u32) {
+    text.push_str("****");
+}
+
+fn main() {
+    let mut review = String::from("Pizza: ");
+    add_stars(&mut review, 4);
+    println!("{review}");
+}
+"""

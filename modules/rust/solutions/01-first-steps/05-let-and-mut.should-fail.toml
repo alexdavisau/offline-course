@@ -1,0 +1,69 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "no mut: score can't change"
+message = "line 5"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let points = 7;
+    let score = 10;
+    // Add points to score, twice, then print the score.
+    score = score + points;
+    score = score + points;
+    println!("score: {score}");
+}
+"""
+
+[[fail]]
+why = "the number typed in"
+message = "working it out from the variables"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let points = 7;
+    let mut score = 10;
+    // Add points to score, twice, then print the score.
+    score = 24;
+    println!("score: {score}");
+}
+"""
+
+[[fail]]
+why = "points added once"
+message = "score: 24"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let points = 7;
+    let mut score = 10;
+    // Add points to score, twice, then print the score.
+    score = score + points;
+    println!("score: {score}");
+}
+"""
+
+[[fail]]
+why = "worked out in one line when score is made, so score never changes"
+message = "with other starting values"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let points = 7;
+    let mut score = 10 + points + points;
+    // Add points to score, twice, then print the score.
+    println!("score: {score}");
+}
+"""
+
+[[fail]]
+why = "let mut on points, not on score"
+message = "make score with let mut"
+[fail.files]
+"src/main.rs" = """
+fn main() {
+    let mut points = 7;
+    let score = 10 + points + points;
+    // Add points to score, twice, then print the score.
+    println!("score: {score}");
+}
+"""
