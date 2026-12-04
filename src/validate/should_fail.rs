@@ -53,7 +53,7 @@ pub(crate) fn list_file(m: &Module, l: &Lesson) -> PathBuf {
 #[serde(deny_unknown_fields)]
 struct ListToml {
     #[serde(default)]
-    fail: Vec<EntryToml>,
+    fail: Vec<toml::Spanned<EntryToml>>,
 }
 
 #[derive(Deserialize)]
@@ -167,7 +167,40 @@ pub(crate) fn read(m: &Module, l: &Lesson) -> List {
     };
     let terminal = l.work_area == crate::module::WorkArea::Terminal;
     parse(&text, Takes::of(l), terminal, &mut out);
+    if l.work_area == crate::module::WorkArea::Editor {
+        not_editable(l, &mut out);
+    }
     out
+}
+
+/// An editor lesson's entries may only write its editable files: the server
+/// keeps and sends only those, so with `--sandbox` any other file never
+/// reaches the check, and the entry would fail for the wrong reason. Such
+/// an entry is a problem, and is not run.
+fn not_editable(l: &Lesson, out: &mut List) {
+    let editable: Vec<PathBuf> = l.editable.iter().map(PathBuf::from).collect();
+    let mut kept = Vec::with_capacity(out.entries.len());
+    for e in std::mem::take(&mut out.entries) {
+        let stray = match &e.input {
+            Input::Files(files) => files
+                .iter()
+                .map(|(p, _)| p)
+                .find(|p| !editable.iter().any(|ed| ed == *p)),
+            _ => None,
+        };
+        match stray {
+            Some(p) => out.problems.push((
+                e.line,
+                format!(
+                    "\"{}\" writes {}, which isn't one of the lesson's editable files: the check would never see it — give only editable files",
+                    e.why,
+                    p.display()
+                ),
+            )),
+            None => kept.push(e),
+        }
+    }
+    out.entries = kept;
 }
 
 fn parse(text: &str, takes: Takes, terminal: bool, out: &mut List) {
@@ -199,16 +232,11 @@ fn parse(text: &str, takes: Takes, terminal: bool, out: &mut List) {
         ));
         return;
     }
-    // Each `[[fail]]` header's line, in order: the entries' lines.
-    let headers: Vec<usize> = text
-        .lines()
-        .enumerate()
-        .filter(|(_, l)| l.trim_start().starts_with("[[fail]]"))
-        .map(|(i, _)| i + 1)
-        .collect();
     let mut seen = HashSet::new();
-    for (i, e) in parsed.fail.into_iter().enumerate() {
-        let line = headers.get(i).copied();
+    for e in parsed.fail {
+        // The entry's own line, from where the TOML parser found it.
+        let line = Some(line_of(text, e.span().start));
+        let e = e.into_inner();
         let Some(why) = e.why.as_deref().map(str::trim).filter(|w| !w.is_empty()) else {
             out.problems.push((
                 line,
@@ -362,8 +390,15 @@ pub(crate) fn stray_lists(m: &Module) -> Vec<Diagnostic> {
     };
     let mut found: Vec<(String, String, PathBuf)> = Vec::new();
     let mut inside: Vec<PathBuf> = Vec::new();
+    let mut loose: Vec<PathBuf> = Vec::new();
     for c in chapters.flatten() {
         if !c.file_type().is_ok_and(|t| t.is_dir()) {
+            if c.file_name()
+                .to_string_lossy()
+                .ends_with(SHOULD_FAIL_SUFFIX)
+            {
+                loose.push(c.path());
+            }
             continue;
         }
         let chapter = c.file_name().to_string_lossy().into_owned();
@@ -397,6 +432,12 @@ pub(crate) fn stray_lists(m: &Module) -> Vec<Diagnostic> {
             });
         }
     }
+    loose.sort();
+    out.extend(loose.into_iter().map(|path| Diagnostic {
+        file: path,
+        line: None,
+        message: "a should-fail list goes in its chapter's folder: solutions/<chapter>/<lesson>.should-fail.toml".into(),
+    }));
     inside.sort();
     out.extend(inside.into_iter().map(|path| Diagnostic {
         file: path,
@@ -448,6 +489,10 @@ mod tests {
         out
     }
 
+    fn parsed_files(text: &str) -> List {
+        parsed(text, Takes::Files)
+    }
+
     fn parsed_terminal(text: &str) -> List {
         let mut out = List::default();
         parse(text, Takes::Files, true, &mut out);
@@ -494,6 +539,51 @@ mod tests {
                 Some(1),
                 "\"a\" needs files or steps: this lesson takes either".to_string()
             )]
+        );
+    }
+
+    #[test]
+    fn an_editor_entry_writing_a_file_that_isnt_editable_is_a_problem() {
+        let m = crate::module::load_module(Path::new("tests/fixtures/mini")).unwrap();
+        let mut l = m.lesson("02-file").unwrap().clone();
+        l.work_area = crate::module::WorkArea::Editor;
+        l.editable = vec!["main.py".into()];
+        let mut out = parsed_files(
+            "[[fail]]\nwhy = \"a\"\nfiles = { \"main.py\" = \"x\" }\n\n[[fail]]\nwhy = \"b\"\nfiles = { \"main.py\" = \"x\", \"data.csv\" = \"y\" }\n",
+        );
+        not_editable(&l, &mut out);
+        assert_eq!(
+            out.entries
+                .iter()
+                .map(|e| e.why.as_str())
+                .collect::<Vec<_>>(),
+            ["a"]
+        );
+        assert_eq!(out.problems.len(), 1, "{:?}", out.problems);
+        assert_eq!(out.problems[0].0, Some(5));
+        assert!(out.problems[0].1.contains("data.csv"), "{:?}", out.problems);
+    }
+
+    #[test]
+    fn entry_lines_come_from_the_toml_not_a_text_scan() {
+        // A spaced header, and a file body holding a line that looks like one.
+        let l = parsed_files(
+            "[[ fail ]]\nwhy = \"a\"\nfiles = { \"x.toml\" = \"\"\"\n[[fail]]\n\"\"\" }\n\n[[fail]]\nwhy = \"b\"\nfiles = { \"x.toml\" = \"y\" }\n",
+        );
+        assert!(l.problems.is_empty(), "{:?}", l.problems);
+        assert_eq!(
+            l.entries.iter().map(|e| e.line).collect::<Vec<_>>(),
+            [Some(1), Some(7)]
+        );
+        // The inline form: each entry's own line.
+        let l = parsed(
+            "fail = [\n  { why = \"a\", answer = \"x\" },\n  { why = \"b\", answer = \"y\" },\n]\n",
+            Takes::Answer,
+        );
+        assert!(l.problems.is_empty(), "{:?}", l.problems);
+        assert_eq!(
+            l.entries.iter().map(|e| e.line).collect::<Vec<_>>(),
+            [Some(2), Some(3)]
         );
     }
 

@@ -10,7 +10,7 @@ run = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rus
 timeout_secs = 60
 
 [run]
-cmd = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rust-target"', "--", "4000", "3"]
+cmd = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rust-target"', "--config", "profile.dev.debug=0", "--", "4000", "3"]
 timeout_secs = 30
 +++
 # Exit codes and stderr

@@ -1074,28 +1074,10 @@ async fn sandbox_off_keeps_code_local() {
             seen += 1;
         }
     }
-    // 106, plus shell chapter 7's eight script lessons (editor, `command` check, `[run] cmd`),
-    // chapter 8's project, csv-summary, and Regex chapter 1's seven pattern lessons,
-    // chapter 2's eight, chapter 3's seven and chapter 4's three (re-sub, lookahead and
-    // the project; its grep and sed lessons are terminal lessons), and Security practitioner
-    // part 1's eight crypto lessons (six in chapter 2, two in chapter 3) and chapter 5's
-    // attack-surface-review project, and part 2's spot-the-spray and its chapter 6 project,
-    // and part 3's two sshd_config lessons (harden-sshd and its chapter 12 project)
-    // and its chapter 13's two Python function lessons (validate-with-regex, luhn-check)
-    // and its chapter 14's three SQL lessons (asset-inventory, triage-findings and the
-    // remediation-queue project), and its chapter 16's three script lessons
-    // (desired-state-script, add-a-guardrail and the automate-the-leaver project),
-    // and its chapter 17's three Python lessons (decode-a-token, totp and
-    // breached-password-check) and two SQL lessons (access-review-query and
-    // the quarterly-access-audit project), and part 4's chapter 18's Python
-    // lesson (hash-the-evidence) and script lesson (build-a-timeline), Python's
-    // Content Wave 5 chapters, and
-    // SQL's Content Wave 6 chapters: Changing data's seven editor lessons,
-    // Window functions' six, and Modelling and performance's three, and
-    // Content Wave 7's Lua course, chapters 1 to 4: 27 editor lessons (its
-    // other five are answer lessons), and Content Wave 9's Rust course,
-    // chapters 1 to 4: 23 editor lessons (its other eight are answer lessons),
-    // and Content Wave 10's Rust chapters 5 to 9: 32 editor lessons (nine answer lessons).
+    // Editor lessons per course: python 83, sql 72, lua 27, regex 25, rust 55,
+    // security-practitioner-3 15, security-practitioner-1 9, shell 9, case-0 6,
+    // case-1 6, security-practitioner-2 2, security-practitioner-4 2,
+    // neovim-config 1. A new course or chapter changes this count.
     assert_eq!(seen, 312, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
@@ -1255,14 +1237,16 @@ async fn bundled_placement() {
             assert_eq!(v["runs_here"], here, "{id}");
             // The Run button shows exactly when the lesson has a Run here.
             assert_eq!(v["run_here"], here && l.run.is_some(), "{id}");
-            // Except the Regex course's: a pattern has nothing to run, and
-            // its check reports up to three failing samples instead. And
+            // Except a lesson checked only by the Regex course's shared
+            // pattern check (`_lib/regexcheck.py`): a pattern has nothing to
+            // run, and its check reports up to three failing samples instead. And
             // Security practitioner's sshd_config lessons: a config file has
             // nothing to run either, and its check names each wrong line.
             let config_only = m.id == "security-practitioner-3"
                 && matches!(l.key.as_str(), "harden-sshd" | "harden-the-dock-server")
                 && l.editable == ["sshd_config"];
-            if here && l.work_area == WorkArea::Editor && m.id != "regex" && !config_only {
+            let pattern_only = only_regexcheck(&l.check);
+            if here && l.work_area == WorkArea::Editor && !pattern_only && !config_only {
                 assert!(l.run.is_some(), "{id}: every bundled code lesson has a Run");
             }
             // The spec's cases, independent of the predicate.
@@ -1412,4 +1396,17 @@ async fn the_quota_is_asked_before_inputs_are_read() {
     assert_eq!(status, StatusCode::OK, "{v}");
     drop(going);
     assert!(s.state.store.events_for(&s.user_id).unwrap().len() == 1);
+}
+
+/// Whether every script `spec` runs is the shared pattern check
+/// `_lib/regexcheck.py` (a criteria check: each of its goals).
+fn only_regexcheck(spec: &trainer::check::CheckSpec) -> bool {
+    use trainer::check::CheckSpec;
+    match spec {
+        CheckSpec::Python { script, .. } => script.ends_with("_lib/regexcheck.py"),
+        CheckSpec::Criteria { items, .. } => {
+            !items.is_empty() && items.iter().all(|c| only_regexcheck(&c.check))
+        }
+        _ => false,
+    }
 }

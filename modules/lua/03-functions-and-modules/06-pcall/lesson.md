@@ -50,6 +50,8 @@ true 5
 false not a number
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` has a ready-made function, `check_tabstop`, which stops with an error when a value isn't a good tab width, and a list of values to try. Below them, call it through `pcall` for each value, and print one line per value:

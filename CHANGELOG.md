@@ -10,6 +10,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Content Wave 10: Rust 0.2.0 finishes the **Rust** course with five more chapters of 41 lessons (72 in all), each ending in a project that grows the `logtally` log summariser. Collections (vectors, `get` or indexing, looping, building strings with `format!` and widths, lines and words, `HashMap`, `entry`, sorting; counting entries by level and source); Errors (panics and recoverable errors, `Result`, `parse`, the `?` operator, `ok_or`, your own error type, `unwrap` and `expect`; a parser that reports bad lines and never panics); Traits and generics (traits, default methods, `#[derive]`, `Display`, generic functions, trait bounds; text or CSV output through one trait); Iterators and closures (closures, `map`, `filter`, `collect`, laziness, `sum`, `count`, `fold`, chaining, `iter` and `into_iter`, sorting with closures; the summary rewritten with iterators, same output); and Modules, files and tests (modules and `pub`, modules in their own files, writing and reading tests, reading a file, command-line arguments, exit codes and stderr; `logtally <file> [--csv]` with the learner's own tests, which the check runs against broken parsers). The Rust check helper `checkkit` gains exit codes, command-line arguments, data files, the learner's own tests and a shared `main` swap; its source scan now keeps byte positions with non-ASCII text.
 
+### Changed
+
+- Security practitioner, part 1, 0.1.2: the `password-store` project's "old records still let the right password in" goal loads the learner's code with a quick stand-in for `kdf.py`, since it only asks whether the right password gets in. With eight checks at once on a 2-CPU server, the slowest accepted answer (20,000 iterations) took 16.4 s of the 20 s budget; it now takes 13.0 s.
+- Rust 0.1.1: **Run** builds without debug information (`--config profile.dev.debug=0`), so the build folder stays smaller. An answer may give its working in brackets ("16 (6 + 10)"). The `clone` lesson accepts a clone moved through another name (`let copy = original.clone(); let backup = copy;`).
+- Lua 0.1.1: the `options`, `vim-opt` and `buffers` checks run the file again with the values changed, so a hard-coded print no longer passes; a project with an endless loop now reports the 4-second message once, not the whole check's time limit; Examples of Run lessons say to press **Run**; wording fixes in `vim-fn`, `sorting` and `settings-table`.
+- SQL 0.2.1: the loyalty table's stretch goal needs one transaction around every change from step 2 to step 5; step 2 may use REPLACE INTO, and a `replace()` in a query isn't counted as a change; the shared SQL check's `text` test ignores string literals, and its `shown` test ignores matches inside the learner's own literals (in any case); two Concepts trimmed to 150 words.
+- Vim 0.3.1: three Concepts trimmed to 150 words.
+- `trainer validate`: a should-fail entry's line is where the TOML parser found it (spaced `[[ fail ]]` headers, `"""` bodies and the inline form were misplaced); an editor lesson's entry that writes a file outside its `editable` list is a problem, since the server would never send that file to the check; a should-fail list straight under `solutions/` is reported.
+
+### Fixed
+
+- Rust course checks: two Checks waiting on the same stale lock can no longer both run (the lock is cleared under a guard file and checked again there), a Check removes only its own lock file, and a build that prints more than 1 MiB is no longer stopped and reported as a compile failure (its first and last half MiB are kept, so cargo's last lines still count).
+- Phone app: a resent answer for a course still loaded but no longer shown to that learner no longer comes back with its old verdict.
+- Course tester: at phone width, a lesson the phone shows as "Not open on this phone yet" (or "Do this one on your computer") no longer hangs the messy pass: the tester goes back to the desktop width and plays the rest of the lesson there. The page is drawn again whenever the width goes back, so one locked course page no longer hangs every later lesson of the course. At desktop width the phone's card is never a reason to skip a lesson.
+- Tests: `local_sandbox`'s start-wait test fails at once, saying why, when the Python sandbox runtime is missing, instead of waiting for ever.
+
 ## [0.20.0] - 2026-12-04
 
 ### Added

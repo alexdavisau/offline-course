@@ -58,6 +58,8 @@ Output:
 low
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 Neovim's `signcolumn` setting is a string. `main.lua` stores one in `signcolumn`. Below it, print one line:

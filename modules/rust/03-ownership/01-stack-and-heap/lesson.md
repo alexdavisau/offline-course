@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|there are|there[’']?re)\s+)?(2|two)(\s+(variables?|of them))?(\s*[:,;(—-]?\s*(because|since|as|town|label|the|they|both|only)\b.*)?'''
+expected = '''(?i)((it[’']?s|it is|there are|there[’']?re)\s+)?(2|two)(\s+(variables?|of them))?(\s*\(\s*\d+(\s*[-+*/x]\s*\d+)+\s*\))?(\s*[:,;(—-]?\s*(because|since|as|town|label|the|they|both|only)\b.*)?'''
 match = "regex"
 hint = "only one kind of value here can grow, so only it needs room on the heap."
 +++

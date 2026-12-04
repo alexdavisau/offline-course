@@ -26,7 +26,7 @@ Checks are Rust, as the Lua course's are Lua: the only program a learner needs i
   timeout_secs = 60
 
   [run]
-  cmd = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rust-target"']
+  cmd = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rust-target"', "--config", "profile.dev.debug=0"]
   timeout_secs = 30
   ```
 
@@ -47,7 +47,7 @@ Checks are Rust, as the Lua course's are Lua: the only program a learner needs i
   - `lesson.scratch_file("other.log", text)` writes a data file in the lesson's scratch folder (under `.rust-target`, never the working copy) and gives its full path, to pass as an argument.
   - `lesson.run_tests(&src, &[])` builds the learner's file with `cargo test` and runs the learner's own `#[test]` functions; `test_results(&ran.stdout)` lists (name, passed) and `test_panic(&ran.stdout, name)` says why one failed. Hidden tests from `lesson.test` live in the module `trainer_check`: in a lesson where the learner writes tests too, pass the filter `"trainer_check"` so the learner's failing test isn't reported as a panic in the check's calls.
   - `swap_main(&src, NEW_MAIN)` renames the learner's `fn main()` (on its own line, so line numbers stay) and adds another `main`, so a check can call the learner's functions with other data.
-- **One Check of a lesson at a time.** The launcher takes a lock file, `.rust-target/trainer/locks/check-<lesson>.lock`, made with `create_new` before it touches the lesson's scratch crates and removed when the check ends, so two Checks of one lesson (two windows) take turns instead of sharing scratch crates. A second Check waits up to 45 s; a lock older than 90 s is left from a stopped Check (the app stops one after 60 s) and is cleared.
+- **One Check of a lesson at a time.** The launcher takes a lock file, `.rust-target/trainer/locks/check-<lesson>.lock`, made with `create_new` before it touches the lesson's scratch crates and removed when the check ends, so two Checks of one lesson (two windows) take turns instead of sharing scratch crates. A second Check waits up to 45 s; a lock older than 90 s is left from a stopped Check (the app stops one after 60 s) and is cleared. Only one waiter clears it: the clearing is done while holding a guard file, `check-<lesson>.clearing`, and the lock is checked again under it, so a second waiter that saw the same stale lock can't remove the first one's new lock.
 - The hidden tests' program is found from cargo's `Executable unittests src/main.rs (<path>)` line, reading from the first ` (` to the last `)`, so a data folder such as `C:\Users\Alex (Work)` works.
 - **A compiler error** reads: "your code doesn't compile yet. The first error is on line 4: cannot assign twice to immutable variable `x` (E0384). Press Run to see the compiler's full message". An error in the check's own hidden code (a function renamed) reads "your code compiles, but the check couldn't use it: …", with `lesson.keep_hint`.
 - **Edition 2021**, in every `Cargo.toml` and scratch crate.

@@ -44,6 +44,8 @@ Output:
 Kim drinks 2 cups
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` stores the name of a Neovim setting in `option`, and whether it's on in `enabled`. Below them, make the file print:

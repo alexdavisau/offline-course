@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|there are|there[’']?d be)\s+)?(0|zero|none|nothing|no)(\s+(lines?|output|of (them|it)|at all|lines of output|of the lines))*(\s*[:,;(.—-]?\s*(because|since)\b.*|\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
+expected = '''(?i)((it[’']?s|it is|there are|there[’']?d be)\s+)?(0|zero|none|nothing|no)(\s+(lines?|output|of (them|it)|at all|lines of output|of the lines))*(\s*\(\s*\d+(\s*[-+*/x]\s*\d+)+\s*\))?(\s*[:,;(.—-]?\s*(because|since)\b.*|\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
 match = "regex"
 hint = "think about what the compiler does before anything runs."
 +++

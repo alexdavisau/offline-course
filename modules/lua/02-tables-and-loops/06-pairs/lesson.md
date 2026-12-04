@@ -43,6 +43,8 @@ milk: 1
 tea: 3
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` has a map of three settings. Below it, print one line per setting in the form `name = value`:

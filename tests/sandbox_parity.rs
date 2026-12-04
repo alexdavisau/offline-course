@@ -62,14 +62,9 @@ fn parity_lessons(ms: &[Module]) -> Vec<(&Module, &Lesson)> {
         .collect()
 }
 
-/// The bundled course's shape, from `modules/*`: 213
-/// lessons the oracle covers, 162 with a `python` check (Regex chapter 1's
-/// seven pattern lessons, chapter 2's eight, chapter 3's seven and chapter
-/// 4's three, Security practitioner part 1's eight crypto lessons, part
-/// 3's two sshd_config lessons, two function lessons and three identity
-/// lessons, part 4's hash-the-evidence, and SQL's sqlcheck lessons among
-/// them) and 51 with `sql_rows` (part 3's five among them; no lesson has
-/// both).
+/// The bundled courses' shape, from `modules/*`: 213 lessons the oracle
+/// covers, 162 with a `python` check and 51 with `sql_rows` (no lesson has
+/// both). A new Python or SQL lesson in any course changes these counts.
 #[test]
 fn parity_covers_every_python_and_sql_lesson() {
     let ms = modules();

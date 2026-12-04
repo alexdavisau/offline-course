@@ -49,6 +49,8 @@ Output:
 2. Tue
 ```
 
+Copy it into the editor and press **Run** to see it for yourself.
+
 ## Try it
 
 `main.lua` has a list of plugins. Below it, print one line per plugin, in order, in this form:

@@ -746,6 +746,31 @@ class StateCheck(unittest.TestCase):
             state("CREATE INDEX i ON s(a); EXPLAIN QUERY PLAN SELECT b FROM s WHERE a = 1;", goal, seed)
         )
 
+    def test_text_and_shown_skip_string_literals(self):
+        seed = "CREATE TABLE s(a INTEGER, b TEXT);"
+        text_goal = {"tests": [{"text": r"\bindex\b", "fail": "make an index"}]}
+        self.assertEqual(state("INSERT INTO s VALUES (1, 'index');", text_goal, seed), "make an index")
+        self.assertEqual(state("SELECT 'it''s an index';", text_goal, seed), "make an index")
+        self.assertIsNone(state("CREATE INDEX i ON s(b); SELECT 'x -- y';", text_goal, seed))
+        shown_goal = {"tests": [{"shown": r"\bsearch\b", "fail": "show the plan"}]}
+        self.assertEqual(state("SELECT 'SEARCH';", shown_goal, seed), "show the plan")
+        self.assertEqual(state("SELECT 'a search plan';", shown_goal, seed), "show the plan")
+        # A literal elsewhere in the file doesn't hide a real plan line.
+        self.assertIsNone(
+            state("CREATE INDEX i ON s(a); EXPLAIN QUERY PLAN SELECT b FROM s WHERE a = 1 AND b <> 'search';", shown_goal, seed)
+        )
+        # In capitals too, and a lower() of a literal is still the literal.
+        self.assertIsNone(
+            state("CREATE INDEX i ON s(a); EXPLAIN QUERY PLAN SELECT b FROM s WHERE a = 1 AND b <> 'SEARCH';", shown_goal, seed)
+        )
+        self.assertEqual(state("SELECT lower('SEARCH');", shown_goal, seed), "show the plan")
+
+    def test_code_and_literals(self):
+        code, lits = sqlcheck.code_and_literals("SELECT 'a''b', \"q'x\" -- 'c'\n/* 'd' */ FROM t;")
+        self.assertEqual(lits, ["a'b"])
+        self.assertNotIn("a'b", code)
+        self.assertIn("\"q'x\"", code)
+
     @unittest.skipIf(sys.platform == "wasi", "WASI has no subprocess")
     def test_main_state_goals(self):
         with tempfile.TemporaryDirectory() as d:

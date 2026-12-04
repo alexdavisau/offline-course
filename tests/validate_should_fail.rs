@@ -207,9 +207,21 @@ fn stray_lists_are_reported() {
         "",
     )
     .unwrap();
+    // Straight under solutions/, not in its chapter's folder.
+    fs::write(
+        root.join("solutions/01-greet.should-fail.toml"),
+        "[[fail]]\nwhy = \"x\"\nanswer = \"y\"\n",
+    )
+    .unwrap();
     let mut p = problems(&root);
     p.sort();
-    assert_eq!(p.len(), 2, "{p:#?}");
+    assert_eq!(p.len(), 3, "{p:#?}");
+    assert!(
+        p.iter().any(|d| d.contains(
+            "01-greet.should-fail.toml: a should-fail list goes in its chapter's folder"
+        )),
+        "{p:#?}"
+    );
     assert!(
         p.iter().any(|d| {
             d.contains(

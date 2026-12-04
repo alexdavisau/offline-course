@@ -23,9 +23,9 @@ print(vim.fn.toupper("tea"))
 
 shows `TEA`.
 
-`vim.fn.has("…")` asks Neovim whether it has something: `has("nvim-0.11")` for a version, `has("win32")`, `has("mac")` and `has("linux")` for the system it runs on.
+`vim.fn.has("…")` asks Neovim whether it has something: `has("nvim-0.11")` for a version, `has("wsl")` for Linux running inside Windows, and a name for each system it runs on.
 
-These functions come from Vimscript, which answers yes or no with the **numbers** 1 and 0. In Lua, 0 counts as true, so a bare `if vim.fn.has("mac") then` is always true. Compare with 1:
+These functions come from Vimscript, which answers yes or no with the **numbers** 1 and 0. In Lua, 0 counts as true, so a bare `if vim.fn.has("wsl") then` is always true. Compare with 1:
 
 ```lua
 if vim.fn.has("nvim-0.11") == 1 then
@@ -44,6 +44,8 @@ Output, on Neovim 0.10 or later:
 ```
 HELLO true
 ```
+
+Copy it into the editor and press **Run** to see it for yourself.
 
 ## Try it
 

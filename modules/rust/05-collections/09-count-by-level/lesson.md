@@ -45,7 +45,7 @@ run = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rus
 timeout_secs = 20
 
 [run]
-cmd = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rust-target"']
+cmd = ["cargo", "run", "--offline", "-q", "--config", 'build.target-dir="../.rust-target"', "--config", "profile.dev.debug=0"]
 timeout_secs = 30
 +++
 # Project: count entries by level

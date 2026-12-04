@@ -12,7 +12,7 @@ expected = "Guests\nanna\nben\nkai\nmia\nzoe\n"
 
 ## Concept
 
-Your computer has small command-line programs that each do one job to text: `sort` sorts lines, `uniq` drops a line that repeats the one above it, `tr` swaps characters. A **filter** sends lines from the file through one of them and puts its output back in their place.
+Your computer has small command-line programs that each do one job to text: `sort` sorts lines, `uniq` drops a line that repeats the one above it, `tr` swaps characters. A **filter** sends lines through one of them and puts its output back in their place.
 
 Write `!` and the command after a range:
 
@@ -22,7 +22,7 @@ Write `!` and the command after a range:
 
 That sends lines 2 to the last through `sort -u` (sort, keeping one of each repeated line), and replaces them with the result. Lines outside the range don't move.
 
-In Normal mode, `!` is an operator: `!ip` then a command filters the paragraph, and `!!` filters the cursor's line. Vim fills in the range and the `:` for you, so you type only the command and `Enter`.
+In Normal mode, `!` is an operator: `!ip` then a command filters the paragraph, and `!!` filters the cursor's line. Vim fills in the range and the `:`, so you type only the command and `Enter`.
 
 `:sort` from **Sorting lines: :sort** is built into Vim; a filter can use any program on the computer. `u` undoes a filter like any other change.
 
