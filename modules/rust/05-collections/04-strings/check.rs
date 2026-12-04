@@ -7,11 +7,12 @@ use checkkit::*;
 const TESTS: &str = r#"
     #[test]
     fn rows() {
-        let cases: [(&str, u32, &str); 5] = [
+        let cases: [(&str, u32, &str); 6] = [
             ("Mai Ly", 7, "MAI LY        7"),
             (" bartholomew ", 999, "BARTHOLOMEW  999"),
             ("Al", 123456, "AL        123456"),
             ("", 5, "?             5"),
+            ("   ", 9, "?             9"),
             ("Zoe", 0, "ZOE           0"),
         ];
         for (player, points, want) in cases {

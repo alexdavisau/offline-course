@@ -102,7 +102,7 @@ fn table(counts: &HashMap<String, u32>) -> Vec<String> {
 
 - `count_levels` counts the entries of each level in `log`, keyed by the level's name. Lines `parse_line` can't read, blank ones too, are left out.
 - `count_sources` does the same for each entry's source.
-- `table` gives one row per key, sorted by name: `format!("{:<8}{:>4}", name, count)`, the name on the left of 8 columns and the count on the right of 4.
+- `table` gives one row per key, sorted by name: `format!("{:<8}{:>4}", name, count)`, the name at the start of 8 columns and the count at the end of 4.
 
 Then fill in `report`: it prints `By level`, that table's rows, a blank line (`println!("");` prints one), `By source` and that table's rows. `main` calls it with the sample log, so **Run** must print exactly:
 

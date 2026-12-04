@@ -19,7 +19,7 @@ timeout_secs = 30
 
 **`format!`** works as `println!` does, but gives the text back as a `String` instead of printing it: `let label = format!("{} kg", mass);`.
 
-A placeholder can set a **width**, the least number of characters it fills, padding with spaces. `{:<8}` puts the value on the left of 8 columns, and `{:>4}` on the right of 4. A name can go first: `{city:<8}`. A value wider than its width is shown whole, never cut.
+A placeholder can set a **width**, the least number of characters it fills, padding with spaces. `{:<8}` lines the value up at the start of 8 columns, and `{:>4}` at the end of 4. A name can go first: `{city:<8}`. A value wider than its width is shown whole, never cut.
 
 Some methods of a `&str` or a `String`:
 
@@ -63,7 +63,7 @@ A game prints a scoreboard. Above `main`, write a function that gives one row of
 fn score_row(player: &str, points: u32) -> String {
 ```
 
-The row is the player's name, without spaces at its ends and in capitals, on the left of 10 columns, then the points on the right of 5. A name that is blank, empty once trimmed, shows as `?`. `main` prints three rows between bars, so **Run** shows:
+The row is the player's name, without spaces at its ends and in capitals, at the start of 10 columns, then the points at the end of 5. A name that is blank, empty once trimmed, shows as `?`. `main` prints three rows between bars, so **Run** shows:
 
 ```
 |KIM         340|
@@ -79,4 +79,4 @@ Trim the name before you check whether it's empty: `"   "` holds three character
 
 ## Check
 
-`fn score_row` must be written (else "write the function …"), and `src/main.rs` must print exactly the three lines. Hidden tests then call it with `("Mai Ly", 7)`, `(" bartholomew ", 999)`, `("Al", 123456)`, `("", 5)` and `("Zoe", 0)`, which must give `MAI LY        7`, `BARTHOLOMEW  999` (a name wider than 10 shown whole), `AL        123456`, `?             5` and `ZOE           0`. Not trimming leaves `KIM` with its spaces; `{:>10}{:<5}` puts the name on the right. Another first line gets the keep message naming `fn score_row(player: &str, points: u32) -> String`. Right variants tried: `format!("{name:<10}{points:>5}")`, and an `if … else` giving the name. Measured with cargo 1.90: the Example's output, and that `{:<4}` with `Melbourne` shows `Melbourne` whole.
+`fn score_row` must be written (else "write the function …"), and `src/main.rs` must print exactly the three lines. Hidden tests then call it with `("Mai Ly", 7)`, `(" bartholomew ", 999)`, `("Al", 123456)`, `("", 5)`, `("   ", 9)` (blank once trimmed) and `("Zoe", 0)`, which must give `MAI LY        7`, `BARTHOLOMEW  999` (a name wider than 10 shown whole), `AL        123456`, `?             5`, `?             9` and `ZOE           0`. Not trimming leaves `KIM` with its spaces; `{:>10}{:<5}` puts the name at the end of its columns. Another first line gets the keep message naming `fn score_row(player: &str, points: u32) -> String`. Right variants tried: `format!("{name:<10}{points:>5}")`, and an `if … else` giving the name. Measured with cargo 1.90: the Example's output, and that `{:<4}` with `Melbourne` shows `Melbourne` whole.

@@ -37,6 +37,7 @@ const TIME: &str = r#"
             ("9:15:02", "the hour has one digit, not two"),
             ("09:5:02", "the minutes have one digit, not two"),
             ("+9:15:02", "+9 isn't two digits"),
+            ("09:5:002", "the minutes have one digit and the seconds three"),
         ];
         for (text, why) in bad {
             let ok = match parse_time(text) {
@@ -71,7 +72,7 @@ const ERRORS: &str = r#"
                 return;
             }
         }
-        for (line, time) in [("25:00:00 INFO cron: x", "25:00:00"), ("9:15 WARN db: slow", "9:15"), ("ab:cd:ef ERROR db: x", "ab:cd:ef")] {
+        for (line, time) in [("25:00:00 INFO cron: x", "25:00:00"), ("9:15 WARN db: slow", "9:15"), ("ab:cd:ef ERROR db: x", "ab:cd:ef"), ("25:00:00 DEBUG x: y", "25:00:00")] {
             let ok = match parse_line(line) {
                 Err(ParseError::BadTime(t)) => t.as_str() == time,
                 _ => false,

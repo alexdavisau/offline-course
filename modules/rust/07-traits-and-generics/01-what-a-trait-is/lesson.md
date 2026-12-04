@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|it prints|prints|the total is|total is|that[’']?s)\s+)?(31|thirty[- ]?one)(\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
+expected = '''(?i)((it[’']?s|it is|it prints|prints|the total is|total is|that[’']?s)\s+)?(31|thirty[- ]?one)(\s*[:,;(.—-]?\s*(because|since)\b.*|\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
 match = "regex"
 hint = "each type runs its own body of cost: work out each call with that value's fields, then add."
 +++
