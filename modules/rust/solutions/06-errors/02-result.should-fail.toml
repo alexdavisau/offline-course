@@ -1,0 +1,118 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "no check for too big an amount"
+message = "attempt to subtract with overflow"
+[fail.files]
+"src/main.rs" = """
+// Write withdraw and show here, above main.
+fn withdraw(balance: u32, amount: u32) -> Result<u32, String> {
+    if amount == 0 {
+        return Err(String::from("the amount must be more than 0"));
+    }
+    Ok(balance - amount)
+}
+
+fn show(balance: u32, amount: u32) {
+    match withdraw(balance, amount) {
+        Ok(left) => println!("took {amount}, {left} left"),
+        Err(e) => println!("refused: {e}"),
+    }
+}
+
+fn main() {
+    show(100, 30);
+    show(50, 80);
+    show(20, 0);
+    show(45, 45);
+}
+"""
+
+[[fail]]
+why = "the whole balance refused"
+message = "should be `took 45, 0 left`"
+[fail.files]
+"src/main.rs" = """
+// Write withdraw and show here, above main.
+fn withdraw(balance: u32, amount: u32) -> Result<u32, String> {
+    if amount == 0 {
+        return Err(String::from("the amount must be more than 0"));
+    }
+    if amount >= balance {
+        return Err(format!("not enough money: the balance is {balance}"));
+    }
+    Ok(balance - amount)
+}
+
+fn show(balance: u32, amount: u32) {
+    match withdraw(balance, amount) {
+        Ok(left) => println!("took {amount}, {left} left"),
+        Err(e) => println!("refused: {e}"),
+    }
+}
+
+fn main() {
+    show(100, 30);
+    show(50, 80);
+    show(20, 0);
+    show(45, 45);
+}
+"""
+
+[[fail]]
+why = "the balance left out of the message"
+message = "should be `refused: not enough money: the balance is 50`"
+[fail.files]
+"src/main.rs" = """
+// Write withdraw and show here, above main.
+fn withdraw(balance: u32, amount: u32) -> Result<u32, String> {
+    if amount == 0 {
+        return Err(String::from("the amount must be more than 0"));
+    }
+    if amount > balance {
+        return Err(String::from("not enough money"));
+    }
+    Ok(balance - amount)
+}
+
+fn show(balance: u32, amount: u32) {
+    match withdraw(balance, amount) {
+        Ok(left) => println!("took {amount}, {left} left"),
+        Err(e) => println!("refused: {e}"),
+    }
+}
+
+fn main() {
+    show(100, 30);
+    show(50, 80);
+    show(20, 0);
+    show(45, 45);
+}
+"""
+
+[[fail]]
+why = "the output typed into main"
+message = "when the check calls show with other values"
+[fail.files]
+"src/main.rs" = """
+// Write withdraw and show here, above main.
+fn withdraw(balance: u32, amount: u32) -> Result<u32, String> {
+    if amount == 0 {
+        return Err(String::from("the amount must be more than 0"));
+    }
+    if amount > balance {
+        return Err(format!("not enough money: the balance is {balance}"));
+    }
+    Ok(balance - amount)
+}
+
+fn show(balance: u32, amount: u32) {
+    let _ = withdraw(balance, amount);
+}
+
+fn main() {
+    println!("took 30, 70 left");
+    println!("refused: not enough money: the balance is 50");
+    println!("refused: the amount must be more than 0");
+    println!("took 45, 0 left");
+}
+"""

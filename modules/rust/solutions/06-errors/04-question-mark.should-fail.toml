@@ -1,0 +1,215 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+
+[[fail]]
+why = "unwrap in place of ?"
+message = "panic"
+[fail.files]
+"src/main.rs" = """
+use std::num::ParseIntError;
+
+// Gives width times height for a size such as "3x4".
+fn area(size: &str) -> Result<u32, ParseIntError> {
+    // A size with no x is split into the whole text and an empty
+    // height, which parse refuses.
+    let (width, height) = match size.split_once('x') {
+        Some(parts) => parts,
+        None => (size, ""),
+    };
+    // Parse width and height with ?, then give back their product.
+    let width: u32 = width.trim().parse().unwrap();
+    let height: u32 = height.trim().parse().unwrap();
+    Ok(width * height)
+}
+
+// Write total_area here.
+fn total_area(first: &str, second: &str) -> Result<u32, ParseIntError> {
+    Ok(area(first)? + area(second)?)
+}
+
+fn show(first: &str, second: &str) {
+    match total_area(first, second) {
+        Ok(total) => println!("{first} and {second}: {total}"),
+        Err(e) => println!("{first} and {second}: {e}"),
+    }
+}
+
+fn main() {
+    show("3x4", "2x5");
+    show("10 x 2", "1x1");
+    show("3x", "2x2");
+    show("4x4", "big");
+}
+"""
+
+[[fail]]
+why = "the error type is String"
+message = "couldn't convert the error to `String`"
+[fail.files]
+"src/main.rs" = """
+use std::num::ParseIntError;
+
+// Gives width times height for a size such as "3x4".
+fn area(size: &str) -> Result<u32, String> {
+    // A size with no x is split into the whole text and an empty
+    // height, which parse refuses.
+    let (width, height) = match size.split_once('x') {
+        Some(parts) => parts,
+        None => (size, ""),
+    };
+    // Parse width and height with ?, then give back their product.
+    let width: u32 = width.trim().parse()?;
+    let height: u32 = height.trim().parse()?;
+    Ok(width * height)
+}
+
+// Write total_area here.
+fn total_area(first: &str, second: &str) -> Result<u32, ParseIntError> {
+    Ok(area(first)? + area(second)?)
+}
+
+fn show(first: &str, second: &str) {
+    match total_area(first, second) {
+        Ok(total) => println!("{first} and {second}: {total}"),
+        Err(e) => println!("{first} and {second}: {e}"),
+    }
+}
+
+fn main() {
+    show("3x4", "2x5");
+    show("10 x 2", "1x1");
+    show("3x", "2x2");
+    show("4x4", "big");
+}
+"""
+
+[[fail]]
+why = "bad sizes counted as 0"
+message = "should be `3x and 2x2: cannot parse integer from empty string`"
+[fail.files]
+"src/main.rs" = """
+use std::num::ParseIntError;
+
+// Gives width times height for a size such as "3x4".
+fn area(size: &str) -> Result<u32, ParseIntError> {
+    // A size with no x is split into the whole text and an empty
+    // height, which parse refuses.
+    let (width, height) = match size.split_once('x') {
+        Some(parts) => parts,
+        None => (size, ""),
+    };
+    // Parse width and height with ?, then give back their product.
+    let width: u32 = match width.trim().parse() {
+        Ok(n) => n,
+        Err(_) => 0,
+    };
+    let height: u32 = match height.trim().parse() {
+        Ok(n) => n,
+        Err(_) => 0,
+    };
+    Ok(width * height)
+}
+
+// Write total_area here.
+fn total_area(first: &str, second: &str) -> Result<u32, ParseIntError> {
+    Ok(area(first)? + area(second)?)
+}
+
+fn show(first: &str, second: &str) {
+    match total_area(first, second) {
+        Ok(total) => println!("{first} and {second}: {total}"),
+        Err(e) => println!("{first} and {second}: {e}"),
+    }
+}
+
+fn main() {
+    show("3x4", "2x5");
+    show("10 x 2", "1x1");
+    show("3x", "2x2");
+    show("4x4", "big");
+}
+"""
+
+[[fail]]
+why = "total_area multiplies the areas"
+message = "should be `3x4 and 2x5: 22`"
+[fail.files]
+"src/main.rs" = """
+use std::num::ParseIntError;
+
+// Gives width times height for a size such as "3x4".
+fn area(size: &str) -> Result<u32, ParseIntError> {
+    // A size with no x is split into the whole text and an empty
+    // height, which parse refuses.
+    let (width, height) = match size.split_once('x') {
+        Some(parts) => parts,
+        None => (size, ""),
+    };
+    // Parse width and height with ?, then give back their product.
+    let width: u32 = width.trim().parse()?;
+    let height: u32 = height.trim().parse()?;
+    Ok(width * height)
+}
+
+// Write total_area here.
+fn total_area(first: &str, second: &str) -> Result<u32, ParseIntError> {
+    let a = area(first)?;
+    let b = area(second)?;
+    Ok(a * b)
+}
+
+fn show(first: &str, second: &str) {
+    match total_area(first, second) {
+        Ok(total) => println!("{first} and {second}: {total}"),
+        Err(e) => println!("{first} and {second}: {e}"),
+    }
+}
+
+fn main() {
+    show("3x4", "2x5");
+    show("10 x 2", "1x1");
+    show("3x", "2x2");
+    show("4x4", "big");
+}
+"""
+
+[[fail]]
+why = "a match in place of one ?"
+message = "in total_area, put ? after each call to area"
+[fail.files]
+"src/main.rs" = """
+use std::num::ParseIntError;
+
+// Gives width times height for a size such as "3x4".
+fn area(size: &str) -> Result<u32, ParseIntError> {
+    // A size with no x is split into the whole text and an empty
+    // height, which parse refuses.
+    let (width, height) = match size.split_once('x') {
+        Some(parts) => parts,
+        None => (size, ""),
+    };
+    // Parse width and height with ?, then give back their product.
+    let width: u32 = width.trim().parse()?;
+    let height: u32 = height.trim().parse()?;
+    Ok(width * height)
+}
+
+// Write total_area here.
+fn total_area(first: &str, second: &str) -> Result<u32, ParseIntError> {
+    let a = match area(first) { Ok(a) => a, Err(e) => return Err(e) };
+    Ok(a + area(second)?)
+}
+
+fn show(first: &str, second: &str) {
+    match total_area(first, second) {
+        Ok(total) => println!("{first} and {second}: {total}"),
+        Err(e) => println!("{first} and {second}: {e}"),
+    }
+}
+
+fn main() {
+    show("3x4", "2x5");
+    show("10 x 2", "1x1");
+    show("3x", "2x2");
+    show("4x4", "big");
+}
+"""
