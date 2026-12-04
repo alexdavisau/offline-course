@@ -1074,11 +1074,11 @@ async fn sandbox_off_keeps_code_local() {
             seen += 1;
         }
     }
-    // Editor lessons per course: python 83, sql 72, lua 27, regex 25, rust 23,
+    // Editor lessons per course: python 83, sql 72, lua 27, regex 25, rust 55,
     // security-practitioner-3 15, security-practitioner-1 9, shell 9, case-0 6,
     // case-1 6, security-practitioner-2 2, security-practitioner-4 2,
     // neovim-config 1. A new course or chapter changes this count.
-    assert_eq!(seen, 280, "editor lessons");
+    assert_eq!(seen, 312, "editor lessons");
     assert!(s.state.store.events_for(&s.user_id).unwrap().is_empty());
 }
 

@@ -1,0 +1,16 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "thought a panic stops the program before anything prints"
+answer = "0"
+
+[[fail]]
+why = "thought every line prints"
+answer = "5"
+
+[[fail]]
+why = "counted the line that divides by zero"
+answer = "3 lines"
+
+[[fail]]
+why = "two answers"
+answer = "2 or 3"

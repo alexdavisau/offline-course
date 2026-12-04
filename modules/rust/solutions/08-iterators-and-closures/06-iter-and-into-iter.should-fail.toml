@@ -1,0 +1,17 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+# Picks are stored one string of letters per snippet (AUTHORING section 5.8).
+[[fail]]
+why = "thought into_iter only borrows"
+answers = ["a", "a", "c", "a", "d"]
+
+[[fail]]
+why = "thought iter_mut needs no let mut"
+answers = ["a", "b", "a", "a", "d"]
+
+[[fail]]
+why = "thought a for loop over &names moves it"
+answers = ["a", "b", "c", "b", "d"]
+
+[[fail]]
+why = "thought iter can change items"
+answers = ["a", "b", "c", "a", "a"]

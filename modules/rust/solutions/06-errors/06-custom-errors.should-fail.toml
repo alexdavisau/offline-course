@@ -1,0 +1,213 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+
+[[fail]]
+why = "no derive(Debug)"
+message = "doesn't implement `Debug`"
+[fail.files]
+"src/main.rs" = """
+// Write ConfigError, its describe method and parse_setting here, above show.
+enum ConfigError {
+    MissingEquals,
+    UnknownKey(String),
+    BadNumber(String),
+}
+
+impl ConfigError {
+    fn describe(&self) -> String {
+        match self {
+            ConfigError::MissingEquals => String::from("no = in the line"),
+            ConfigError::UnknownKey(key) => format!("unknown key {key}"),
+            ConfigError::BadNumber(text) => format!("bad number {text}"),
+        }
+    }
+}
+
+fn parse_setting(line: &str) -> Result<(String, u32), ConfigError> {
+    let (key, value) = line.split_once('=').ok_or(ConfigError::MissingEquals)?;
+    let key = key.trim();
+    let value = value.trim();
+    if key != "width" && key != "height" {
+        return Err(ConfigError::UnknownKey(key.to_string()));
+    }
+    match value.parse::<u32>() {
+        Ok(n) => Ok((key.to_string(), n)),
+        Err(_) => Err(ConfigError::BadNumber(value.to_string())),
+    }
+}
+
+fn show(line: &str) {
+    match parse_setting(line) {
+        Ok((key, n)) => println!("{key} set to {n}"),
+        Err(e) => println!("error: {}", e.describe()),
+    }
+}
+
+fn main() {
+    println!("{:?}", parse_setting("width"));
+    show("width=80");
+    show("height = 24");
+    show("colour=blue");
+    show("height=tall");
+    show("depth");
+}
+"""
+
+[[fail]]
+why = "BadNumber holds the key"
+message = "should be `error: bad number tall`"
+[fail.files]
+"src/main.rs" = """
+// Write ConfigError, its describe method and parse_setting here, above show.
+#[derive(Debug)]
+enum ConfigError {
+    MissingEquals,
+    UnknownKey(String),
+    BadNumber(String),
+}
+
+impl ConfigError {
+    fn describe(&self) -> String {
+        match self {
+            ConfigError::MissingEquals => String::from("no = in the line"),
+            ConfigError::UnknownKey(key) => format!("unknown key {key}"),
+            ConfigError::BadNumber(text) => format!("bad number {text}"),
+        }
+    }
+}
+
+fn parse_setting(line: &str) -> Result<(String, u32), ConfigError> {
+    let (key, value) = line.split_once('=').ok_or(ConfigError::MissingEquals)?;
+    let key = key.trim();
+    let value = value.trim();
+    if key != "width" && key != "height" {
+        return Err(ConfigError::UnknownKey(key.to_string()));
+    }
+    match value.parse::<u32>() {
+        Ok(n) => Ok((key.to_string(), n)),
+        Err(_) => Err(ConfigError::BadNumber(key.to_string())),
+    }
+}
+
+fn show(line: &str) {
+    match parse_setting(line) {
+        Ok((key, n)) => println!("{key} set to {n}"),
+        Err(e) => println!("error: {}", e.describe()),
+    }
+}
+
+fn main() {
+    println!("{:?}", parse_setting("width"));
+    show("width=80");
+    show("height = 24");
+    show("colour=blue");
+    show("height=tall");
+    show("depth");
+}
+"""
+
+[[fail]]
+why = "the number checked before the key"
+message = "should be `error: unknown key colour` but is `error: bad number blue`"
+[fail.files]
+"src/main.rs" = """
+// Write ConfigError, its describe method and parse_setting here, above show.
+#[derive(Debug)]
+enum ConfigError {
+    MissingEquals,
+    UnknownKey(String),
+    BadNumber(String),
+}
+
+impl ConfigError {
+    fn describe(&self) -> String {
+        match self {
+            ConfigError::MissingEquals => String::from("no = in the line"),
+            ConfigError::UnknownKey(key) => format!("unknown key {key}"),
+            ConfigError::BadNumber(text) => format!("bad number {text}"),
+        }
+    }
+}
+
+fn parse_setting(line: &str) -> Result<(String, u32), ConfigError> {
+    let (key, value) = line.split_once('=').ok_or(ConfigError::MissingEquals)?;
+    let key = key.trim();
+    let value = value.trim();
+    let n: u32 = match value.parse() {
+        Ok(n) => n,
+        Err(_) => return Err(ConfigError::BadNumber(value.to_string())),
+    };
+    if key != "width" && key != "height" {
+        return Err(ConfigError::UnknownKey(key.to_string()));
+    }
+    Ok((key.to_string(), n))
+}
+
+fn show(line: &str) {
+    match parse_setting(line) {
+        Ok((key, n)) => println!("{key} set to {n}"),
+        Err(e) => println!("error: {}", e.describe()),
+    }
+}
+
+fn main() {
+    println!("{:?}", parse_setting("width"));
+    show("width=80");
+    show("height = 24");
+    show("colour=blue");
+    show("height=tall");
+    show("depth");
+}
+"""
+
+[[fail]]
+why = "|| in place of &&"
+message = "should be `width set to 80`"
+[fail.files]
+"src/main.rs" = """
+// Write ConfigError, its describe method and parse_setting here, above show.
+#[derive(Debug)]
+enum ConfigError {
+    MissingEquals,
+    UnknownKey(String),
+    BadNumber(String),
+}
+
+impl ConfigError {
+    fn describe(&self) -> String {
+        match self {
+            ConfigError::MissingEquals => String::from("no = in the line"),
+            ConfigError::UnknownKey(key) => format!("unknown key {key}"),
+            ConfigError::BadNumber(text) => format!("bad number {text}"),
+        }
+    }
+}
+
+fn parse_setting(line: &str) -> Result<(String, u32), ConfigError> {
+    let (key, value) = line.split_once('=').ok_or(ConfigError::MissingEquals)?;
+    let key = key.trim();
+    let value = value.trim();
+    if key != "width" || key != "height" {
+        return Err(ConfigError::UnknownKey(key.to_string()));
+    }
+    match value.parse::<u32>() {
+        Ok(n) => Ok((key.to_string(), n)),
+        Err(_) => Err(ConfigError::BadNumber(value.to_string())),
+    }
+}
+
+fn show(line: &str) {
+    match parse_setting(line) {
+        Ok((key, n)) => println!("{key} set to {n}"),
+        Err(e) => println!("error: {}", e.describe()),
+    }
+}
+
+fn main() {
+    println!("{:?}", parse_setting("width"));
+    show("width=80");
+    show("height = 24");
+    show("colour=blue");
+    show("height=tall");
+    show("depth");
+}
+"""

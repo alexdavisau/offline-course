@@ -1,0 +1,102 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+
+[[fail]]
+why = "the parts not trimmed"
+message = "should be `theme is dark`"
+[fail.files]
+"src/main.rs" = """
+// Write setting here, above show.
+fn setting(line: &str) -> Result<(String, String), String> {
+    let (name, value) = line.split_once('=').ok_or(String::from("no = sign"))?;
+    if name.is_empty() {
+        return Err(String::from("the name is empty"));
+    }
+    if value.is_empty() {
+        return Err(String::from("the value is empty"));
+    }
+    Ok((name.to_string(), value.to_string()))
+}
+
+fn show(line: &str) {
+    match setting(line) {
+        Ok((name, value)) => println!("{name} is {value}"),
+        Err(e) => println!("skipped {line}: {e}"),
+    }
+}
+
+fn main() {
+    show("volume=7");
+    show(" theme = dark ");
+    show("mute");
+    show("=4");
+    show("speed=");
+}
+"""
+
+[[fail]]
+why = "the value checked before the name"
+message = "setting(\"  =  \") should give Err(\"the name is empty\")"
+[fail.files]
+"src/main.rs" = """
+// Write setting here, above show.
+fn setting(line: &str) -> Result<(String, String), String> {
+    let (name, value) = line.split_once('=').ok_or(String::from("no = sign"))?;
+    let name = name.trim();
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(String::from("the value is empty"));
+    }
+    if name.is_empty() {
+        return Err(String::from("the name is empty"));
+    }
+    Ok((name.to_string(), value.to_string()))
+}
+
+fn show(line: &str) {
+    match setting(line) {
+        Ok((name, value)) => println!("{name} is {value}"),
+        Err(e) => println!("skipped {line}: {e}"),
+    }
+}
+
+fn main() {
+    show("volume=7");
+    show(" theme = dark ");
+    show("mute");
+    show("=4");
+    show("speed=");
+}
+"""
+
+[[fail]]
+why = "spaces count as a name"
+message = "setting(\"  =  \") should give Err(\"the name is empty\")"
+[fail.files]
+"src/main.rs" = """
+// Write setting here, above show.
+fn setting(line: &str) -> Result<(String, String), String> {
+    let (name, value) = line.split_once('=').ok_or(String::from("no = sign"))?;
+    if name.is_empty() {
+        return Err(String::from("the name is empty"));
+    }
+    if value.is_empty() {
+        return Err(String::from("the value is empty"));
+    }
+    Ok((name.trim().to_string(), value.trim().to_string()))
+}
+
+fn show(line: &str) {
+    match setting(line) {
+        Ok((name, value)) => println!("{name} is {value}"),
+        Err(e) => println!("skipped {line}: {e}"),
+    }
+}
+
+fn main() {
+    show("volume=7");
+    show(" theme = dark ");
+    show("mute");
+    show("=4");
+    show("speed=");
+}
+"""

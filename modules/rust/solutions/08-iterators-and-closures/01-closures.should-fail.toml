@@ -1,0 +1,90 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "subtracted the target from every time"
+message = "attempt to subtract with overflow"
+[fail.files]
+"src/main.rs" = '''
+// Write by_time and by_closeness here, above main.
+fn by_time(runners: &mut Vec<(String, u32)>) {
+    runners.sort_by_key(|r| r.1);
+}
+
+fn by_closeness(runners: &mut Vec<(String, u32)>, target: u32) {
+    runners.sort_by_key(|r| r.1 - target);
+}
+
+fn main() {
+    let mut runners = vec![
+        (String::from("Ana"), 312),
+        (String::from("Ben"), 298),
+        (String::from("Cy"), 305),
+        (String::from("Dee"), 330),
+    ];
+    by_time(&mut runners);
+    println!("{:?}", runners);
+    by_closeness(&mut runners, 320);
+    println!("{:?}", runners);
+}
+'''
+
+[[fail]]
+why = "sorted by name"
+message = "line 1 of the output"
+[fail.files]
+"src/main.rs" = '''
+// Write by_time and by_closeness here, above main.
+fn by_time(runners: &mut Vec<(String, u32)>) {
+    runners.sort_by_key(|r| r.0.clone());
+}
+
+fn by_closeness(runners: &mut Vec<(String, u32)>, target: u32) {
+    runners.sort_by_key(|r| {
+        if r.1 > target {
+            r.1 - target
+        } else {
+            target - r.1
+        }
+    });
+}
+
+fn main() {
+    let mut runners = vec![
+        (String::from("Ana"), 312),
+        (String::from("Ben"), 298),
+        (String::from("Cy"), 305),
+        (String::from("Dee"), 330),
+    ];
+    by_time(&mut runners);
+    println!("{:?}", runners);
+    by_closeness(&mut runners, 320);
+    println!("{:?}", runners);
+}
+'''
+
+[[fail]]
+why = "by_closeness line typed into main"
+message = "with target 1000"
+[fail.files]
+"src/main.rs" = '''
+// Write by_time and by_closeness here, above main.
+fn by_time(runners: &mut Vec<(String, u32)>) {
+    runners.sort_by_key(|r| r.1);
+}
+
+fn by_closeness(runners: &mut Vec<(String, u32)>, target: u32) {
+    runners.sort_by_key(|r| r.1 + target);
+}
+
+fn main() {
+    let mut runners = vec![
+        (String::from("Ana"), 312),
+        (String::from("Ben"), 298),
+        (String::from("Cy"), 305),
+        (String::from("Dee"), 330),
+    ];
+    by_time(&mut runners);
+    println!("{:?}", runners);
+    by_closeness(&mut runners, 320);
+    println!("[(\"Ana\", 312), (\"Dee\", 330), (\"Cy\", 305), (\"Ben\", 298)]");
+}
+'''

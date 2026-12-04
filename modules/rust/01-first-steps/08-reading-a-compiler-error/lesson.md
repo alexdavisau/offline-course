@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(5|five)(:\d+)?(\s*\(\s*\d+(\s*[-+*/x]\s*\d+)+\s*\))?(\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
+expected = '''(?i)((it[’']?s|it is|on)\s+)?(line\s*)?(5|five)(:\d+)?(\s*\(\s*\d+(\s*[-+*/x]\s*\d+)+\s*\))?(\s*[:,;(.—-]?\s*(because|since)\b.*|\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
 match = "regex"
 hint = "the arrow line names the file, then the line, then the column."
 +++
@@ -19,7 +19,7 @@ When your code doesn't compile, **Run** shows the compiler's message. It has the
 | `error[E0308]` | an error, with its code: E0308 means "the types don't match" |
 | the text after it | what's wrong, in a few words |
 | `--> src/main.rs:4:25` | where: the file, then the line (4), then the column (25), counting characters along the line |
-| the numbered lines | your code, copied, with the line number on the left |
+| the numbered lines | your code, copied, with the line number before each one |
 | `^` | marks the exact spot, with a note beside it |
 | `-` | marks a place that explains why, such as where a type was decided |
 | `help:` | a suggested fix, when the compiler has one |

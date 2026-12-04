@@ -1,0 +1,98 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "dropped blank lines before numbering"
+message = "`3: call Sam`"
+[fail.files]
+"src/main.rs" = '''
+// Write numbered here, above main.
+fn numbered(text: &str) -> Vec<String> {
+    text.lines().filter(|l| !l.trim().is_empty()).enumerate().map(|(i, l)| format!("{}: {l}", i + 1)).collect()
+}
+
+const NOTES: &str = "buy milk\n\ncall Sam\n   \npay rent";
+
+fn main() {
+    let lines = numbered(NOTES);
+    for line in lines {
+        println!("{line}");
+    }
+}
+'''
+
+[[fail]]
+why = "numbered from 0"
+message = "`1: buy milk`"
+[fail.files]
+"src/main.rs" = '''
+// Write numbered here, above main.
+fn numbered(text: &str) -> Vec<String> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            if line.trim().is_empty() {
+                None
+            } else {
+                Some(format!("{}: {}", i, line))
+            }
+        })
+        .collect()
+}
+
+const NOTES: &str = "buy milk\n\ncall Sam\n   \npay rent";
+
+fn main() {
+    let lines = numbered(NOTES);
+    for line in lines {
+        println!("{line}");
+    }
+}
+'''
+
+[[fail]]
+why = "a line of spaces kept"
+message = "`5: pay rent`"
+[fail.files]
+"src/main.rs" = '''
+// Write numbered here, above main.
+fn numbered(text: &str) -> Vec<String> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            if line.is_empty() {
+                None
+            } else {
+                Some(format!("{}: {}", i + 1, line))
+            }
+        })
+        .collect()
+}
+
+const NOTES: &str = "buy milk\n\ncall Sam\n   \npay rent";
+
+fn main() {
+    let lines = numbered(NOTES);
+    for line in lines {
+        println!("{line}");
+    }
+}
+'''
+
+[[fail]]
+why = "output typed into main"
+message = "numbered(\"only\")"
+[fail.files]
+"src/main.rs" = '''
+// Write numbered here, above main.
+fn numbered(text: &str) -> Vec<String> {
+    text.lines().enumerate().map(|(i, l)| format!("{i}: {l}")).collect()
+}
+
+const NOTES: &str = "buy milk\n\ncall Sam\n   \npay rent";
+
+fn main() {
+    let lines = numbered(NOTES);
+    println!("1: buy milk");
+    println!("3: call Sam");
+    println!("5: pay rent");
+}
+'''

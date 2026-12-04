@@ -4,7 +4,7 @@ work_area = "answer"
 
 [check]
 type = "answer"
-expected = '''(?i)((it[’']?s|it is|it prints|prints|cost is)\s+)?(16|sixteen)(\s*\(\s*\d+(\s*[-+*/x]\s*\d+)+\s*\))?(\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
+expected = '''(?i)((it[’']?s|it is|it prints|prints|cost is)\s+)?(16|sixteen)(\s*\(\s*\d+(\s*[-+*/x]\s*\d+)+\s*\))?(\s*[:,;(.—-]?\s*(because|since)\b.*|\s*[:,;(.—-]?\s*[a-z(][^0-9]*)?'''
 match = "regex"
 hint = "a line ending in ; works its value out and throws it away, so look for the line without one."
 +++

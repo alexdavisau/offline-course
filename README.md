@@ -77,7 +77,7 @@ The repo ships 20 courses in `modules/`:
 | Neovim config | Write your own Neovim config in Lua, with no plugin manager |
 | Python | Python fundamentals: variables, types, decisions, lists, loops and functions |
 | Regex | Patterns for checking, extracting and cleaning text, in Python and then in grep and sed |
-| Rust | Rust from the start: values, control flow, functions, ownership and borrowing, structs and enums, towards a log summariser |
+| Rust | Rust from the start: values, control flow, ownership and borrowing, structs and enums, collections, errors, traits, iterators, modules and tests, building a log summariser for the command line |
 | Security basics, part 1 | The ideas behind cyber security: risk, controls, access and protecting data |
 | Security basics, part 2 | Networks, zero trust, the cloud, security operations and incidents; with part 1, prepares you for ISC2 CC |
 | Security practitioner, part 1 | Concepts, change, cryptography, threats and weaknesses (Security+ SY0-801, part 1 of 4) |

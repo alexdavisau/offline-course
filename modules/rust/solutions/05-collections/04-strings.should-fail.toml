@@ -1,0 +1,63 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "name not trimmed"
+message = "line 1 of the output should be `|KIM         340|`"
+[fail.files]
+"src/main.rs" = """
+// Write the function score_row here, above main.
+fn score_row(player: &str, points: u32) -> String {
+    let mut name = player.to_uppercase();
+    if name.is_empty() {
+        name = "?".to_string();
+    }
+    format!("{:<10}{:>5}", name, points)
+}
+
+fn main() {
+    println!("|{}|", score_row("  kim ", 340));
+    println!("|{}|", score_row("Ngaio", 1205));
+    println!("|{}|", score_row("   ", 0));
+}
+"""
+
+[[fail]]
+why = "widths the wrong way round"
+message = "line 1 of the output should be `|KIM         340|`"
+[fail.files]
+"src/main.rs" = """
+// Write the function score_row here, above main.
+fn score_row(player: &str, points: u32) -> String {
+    let mut name = player.trim().to_uppercase();
+    if name.is_empty() {
+        name = "?".to_string();
+    }
+    format!("{:>10}{:<5}", name, points)
+}
+
+fn main() {
+    println!("|{}|", score_row("  kim ", 340));
+    println!("|{}|", score_row("Ngaio", 1205));
+    println!("|{}|", score_row("   ", 0));
+}
+"""
+
+[[fail]]
+why = "blank checked before trimming"
+message = "line 3 of the output should be `|?             0|`"
+[fail.files]
+"src/main.rs" = """
+// Write the function score_row here, above main.
+fn score_row(player: &str, points: u32) -> String {
+    let mut name = player.trim().to_uppercase();
+    if player.is_empty() {
+        name = "?".to_string();
+    }
+    format!("{:<10}{:>5}", name, points)
+}
+
+fn main() {
+    println!("|{}|", score_row("  kim ", 340));
+    println!("|{}|", score_row("Ngaio", 1205));
+    println!("|{}|", score_row("   ", 0));
+}
+"""

@@ -1,0 +1,253 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "only two tests"
+message = "write at least three tests"
+[fail.files]
+"src/main.rs" = """
+// The parking fee in cents for a stay of `minutes`: the first hour is
+// free, then 300 cents for each hour, or part of an hour, after it.
+fn fee(minutes: u32) -> u32 {
+    if minutes <= 60 {
+        return 0;
+    }
+    let hours = (minutes - 60 + 59) / 60;
+    hours * 300
+}
+
+fn main() {
+    for minutes in [45, 90, 200] {
+        println!("{minutes} minutes: {} cents", fee(minutes));
+    }
+}
+
+// Write your tests below.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t0() {
+        assert_eq!(fee(60), 0);
+    }
+
+    #[test]
+    fn t1() {
+        assert_eq!(fee(180), 600);
+    }
+}
+"""
+
+[[fail]]
+why = "tests that assert nothing"
+message = "your tests didn't notice"
+[fail.files]
+"src/main.rs" = """
+// The parking fee in cents for a stay of `minutes`: the first hour is
+// free, then 300 cents for each hour, or part of an hour, after it.
+fn fee(minutes: u32) -> u32 {
+    if minutes <= 60 {
+        return 0;
+    }
+    let hours = (minutes - 60 + 59) / 60;
+    hours * 300
+}
+
+fn main() {
+    for minutes in [45, 90, 200] {
+        println!("{minutes} minutes: {} cents", fee(minutes));
+    }
+}
+
+// Write your tests below.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t0() {
+        assert!(true);
+    }
+
+    #[test]
+    fn t1() {
+        assert!(true);
+    }
+
+    #[test]
+    fn t2() {
+        assert!(true);
+    }
+}
+"""
+
+[[fail]]
+why = "a wrong fee worked out by hand"
+message = "fails on the fee function as given"
+[fail.files]
+"src/main.rs" = """
+// The parking fee in cents for a stay of `minutes`: the first hour is
+// free, then 300 cents for each hour, or part of an hour, after it.
+fn fee(minutes: u32) -> u32 {
+    if minutes <= 60 {
+        return 0;
+    }
+    let hours = (minutes - 60 + 59) / 60;
+    hours * 300
+}
+
+fn main() {
+    for minutes in [45, 90, 200] {
+        println!("{minutes} minutes: {} cents", fee(minutes));
+    }
+}
+
+// Write your tests below.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t0() {
+        assert_eq!(fee(60), 0);
+    }
+
+    #[test]
+    fn t1() {
+        assert_eq!(fee(90), 150);
+    }
+
+    #[test]
+    fn t2() {
+        assert_eq!(fee(180), 600);
+    }
+}
+"""
+
+[[fail]]
+why = "only free stays tested"
+message = "leaves out the part of an hour"
+[fail.files]
+"src/main.rs" = """
+// The parking fee in cents for a stay of `minutes`: the first hour is
+// free, then 300 cents for each hour, or part of an hour, after it.
+fn fee(minutes: u32) -> u32 {
+    if minutes <= 60 {
+        return 0;
+    }
+    let hours = (minutes - 60 + 59) / 60;
+    hours * 300
+}
+
+fn main() {
+    for minutes in [45, 90, 200] {
+        println!("{minutes} minutes: {} cents", fee(minutes));
+    }
+}
+
+// Write your tests below.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t0() {
+        assert_eq!(fee(0), 0);
+    }
+
+    #[test]
+    fn t1() {
+        assert_eq!(fee(30), 0);
+    }
+
+    #[test]
+    fn t2() {
+        assert_eq!(fee(60), 0);
+    }
+}
+"""
+
+[[fail]]
+why = "paid stays checked only with >"
+message = "250 cents an hour"
+[fail.files]
+"src/main.rs" = """
+// The parking fee in cents for a stay of `minutes`: the first hour is
+// free, then 300 cents for each hour, or part of an hour, after it.
+fn fee(minutes: u32) -> u32 {
+    if minutes <= 60 {
+        return 0;
+    }
+    let hours = (minutes - 60 + 59) / 60;
+    hours * 300
+}
+
+fn main() {
+    for minutes in [45, 90, 200] {
+        println!("{minutes} minutes: {} cents", fee(minutes));
+    }
+}
+
+// Write your tests below.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t0() {
+        assert_eq!(fee(30), 0);
+    }
+
+    #[test]
+    fn t1() {
+        assert!(fee(90) > 0);
+    }
+
+    #[test]
+    fn t2() {
+        assert!(fee(200) > 0);
+    }
+}
+"""
+
+[[fail]]
+why = "fee compared with itself"
+message = "compare with the fee worked out by hand"
+[fail.files]
+"src/main.rs" = """
+// The parking fee in cents for a stay of `minutes`: the first hour is
+// free, then 300 cents for each hour, or part of an hour, after it.
+fn fee(minutes: u32) -> u32 {
+    if minutes <= 60 {
+        return 0;
+    }
+    let hours = (minutes - 60 + 59) / 60;
+    hours * 300
+}
+
+fn main() {
+    for minutes in [45, 90, 200] {
+        println!("{minutes} minutes: {} cents", fee(minutes));
+    }
+}
+
+// Write your tests below.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t0() {
+        assert_eq!(fee(60), fee(60));
+    }
+
+    #[test]
+    fn t1() {
+        assert_eq!(fee(120), 300);
+    }
+
+    #[test]
+    fn t2() {
+        assert_eq!(fee(150), 600);
+    }
+}
+"""

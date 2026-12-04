@@ -1,0 +1,90 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "counts start at 1"
+message = "line 1 of the output should be `Some(3)`"
+[fail.files]
+"src/main.rs" = """
+use std::collections::HashMap;
+
+const SONG: &str = "row row row your boat
+gently down the stream
+merrily merrily merrily merrily
+life is but a dream";
+
+// Write the function word_counts here, above main.
+fn word_counts(text: &str) -> HashMap<String, u32> {
+    let mut counts = HashMap::new();
+    for word in text.split_whitespace() {
+        *counts.entry(word.to_string()).or_insert(1) += 1;
+    }
+    counts
+}
+
+fn main() {
+    let counts = word_counts(SONG);
+    println!("{:?}", counts.get("row"));
+    println!("{:?}", counts.get("merrily"));
+    println!("{:?}", counts.get("oars"));
+    println!("{} different words", counts.len());
+}
+"""
+
+[[fail]]
+why = "insert in place of entry"
+message = "line 1 of the output should be `Some(3)`"
+[fail.files]
+"src/main.rs" = """
+use std::collections::HashMap;
+
+const SONG: &str = "row row row your boat
+gently down the stream
+merrily merrily merrily merrily
+life is but a dream";
+
+// Write the function word_counts here, above main.
+fn word_counts(text: &str) -> HashMap<String, u32> {
+    let mut counts = HashMap::new();
+    for word in text.split_whitespace() {
+        counts.insert(word.to_string(), 1);
+    }
+    counts
+}
+
+fn main() {
+    let counts = word_counts(SONG);
+    println!("{:?}", counts.get("row"));
+    println!("{:?}", counts.get("merrily"));
+    println!("{:?}", counts.get("oars"));
+    println!("{} different words", counts.len());
+}
+"""
+
+[[fail]]
+why = "split at single spaces"
+message = "line 2 of the output should be `Some(4)`"
+[fail.files]
+"src/main.rs" = """
+use std::collections::HashMap;
+
+const SONG: &str = "row row row your boat
+gently down the stream
+merrily merrily merrily merrily
+life is but a dream";
+
+// Write the function word_counts here, above main.
+fn word_counts(text: &str) -> HashMap<String, u32> {
+    let mut counts = HashMap::new();
+    for word in text.split(' ') {
+        *counts.entry(word.to_string()).or_insert(0) += 1;
+    }
+    counts
+}
+
+fn main() {
+    let counts = word_counts(SONG);
+    println!("{:?}", counts.get("row"));
+    println!("{:?}", counts.get("merrily"));
+    println!("{:?}", counts.get("oars"));
+    println!("{} different words", counts.len());
+}
+"""

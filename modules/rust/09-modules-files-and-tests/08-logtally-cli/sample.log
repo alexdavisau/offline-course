@@ -1,0 +1,14 @@
+09:15:02 WARN nginx: upstream timed out
+09:15:07 INFO cron: nightly backup started
+09:16:30 ERROR db: connection refused
+09:17:00 DEBUG app: cache warmed
+09:18:12 INFO nginx: reload finished
+
+09:20:05 WARN db: slow query: 2.4 s
+25:00:00 INFO cron: job started
+09:21:40 INFO db: connection restored
+10:02:03 ERROR nginx: worker crashed
+10:03:17 WARN nginx: disk almost full
+10:04:00 INFO
+10:05:30 ERROR mail queue stuck
+10:26:10 INFO cron: nightly backup done

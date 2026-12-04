@@ -1,7 +1,7 @@
 id = "rust"
-version = "0.1.1"
+version = "0.2.0"
 title = "Rust"
 kind = "tech"
-summary = "Rust from the start: values, control flow, functions, ownership and borrowing, structs and enums, towards a log summariser. Needs Rust's cargo on your computer and the local app."
+summary = "Rust from the start: values, control flow, ownership and borrowing, structs and enums, collections, errors, traits and generics, iterators and closures, modules and tests, building a log summariser for the command line. Needs Rust's cargo on your computer and the local app."
 requires = ["local"]
 glyph = "rs"

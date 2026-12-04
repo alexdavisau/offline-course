@@ -1,0 +1,20 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "took get(n) as the last value"
+answer = "60"
+
+[[fail]]
+why = "counted positions from 1"
+answer = "40"
+
+[[fail]]
+why = "thought get panics past the end"
+answer = "it panics"
+
+[[fail]]
+why = "two answers"
+answer = "25 or 60"
+
+[[fail]]
+why = "a second number after a comma"
+answer = "25, 40"

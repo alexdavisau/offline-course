@@ -1,0 +1,106 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "blank lines counted"
+message = "line 1 of the output should be `3 lines, 10 words`"
+[fail.files]
+"src/main.rs" = """
+// Keep NOTES as it is: the check uses other texts too.
+const NOTES: &str = "buy milk and eggs
+
+call the plumber
+
+water the ferns";
+
+// Write the functions count_lines and count_words here, above main.
+fn count_lines(text: &str) -> u32 {
+    let mut count = 0;
+    for line in text.lines() {
+        count += 1;
+    }
+    count
+}
+
+fn count_words(text: &str) -> u32 {
+    let mut count = 0;
+    for _ in text.split_whitespace() {
+        count += 1;
+    }
+    count
+}
+
+fn main() {
+    println!("{} lines, {} words", count_lines(NOTES), count_words(NOTES));
+}
+"""
+
+[[fail]]
+why = "spaces-only line counted"
+message = "count_lines(\"   \\n\\t\\nx y\") should give 1"
+[fail.files]
+"src/main.rs" = """
+// Keep NOTES as it is: the check uses other texts too.
+const NOTES: &str = "buy milk and eggs
+
+call the plumber
+
+water the ferns";
+
+// Write the functions count_lines and count_words here, above main.
+fn count_lines(text: &str) -> u32 {
+    let mut count = 0;
+    for line in text.lines() {
+        if !line.is_empty() {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn count_words(text: &str) -> u32 {
+    let mut count = 0;
+    for _ in text.split_whitespace() {
+        count += 1;
+    }
+    count
+}
+
+fn main() {
+    println!("{} lines, {} words", count_lines(NOTES), count_words(NOTES));
+}
+"""
+
+[[fail]]
+why = "words split at single spaces"
+message = "line 1 of the output should be `3 lines, 10 words`"
+[fail.files]
+"src/main.rs" = """
+// Keep NOTES as it is: the check uses other texts too.
+const NOTES: &str = "buy milk and eggs
+
+call the plumber
+
+water the ferns";
+
+// Write the functions count_lines and count_words here, above main.
+fn count_lines(text: &str) -> u32 {
+    let mut count = 0;
+    for line in text.lines() {
+        if !line.trim().is_empty() {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn count_words(text: &str) -> u32 {
+    let mut count = 0;
+    for _ in text.split(' ') {
+        count += 1;
+    }
+    count
+}
+
+fn main() {
+    println!("{} lines, {} words", count_lines(NOTES), count_words(NOTES));
+}
+"""

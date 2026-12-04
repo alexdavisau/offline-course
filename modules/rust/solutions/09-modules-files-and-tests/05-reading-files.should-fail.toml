@@ -1,0 +1,122 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "unwrap on the read"
+message = "(a panic)"
+[fail.files]
+"src/main.rs" = """
+// Counts the notes in a text: every line that isn't blank.
+fn count_notes(text: &str) -> usize {
+    text.lines().filter(|line| !line.trim().is_empty()).count()
+}
+
+fn main() {
+    let path = "notes.txt";
+    // Read the file at path. Print how many notes it has, or why it
+    // can't be read.
+    let text = std::fs::read_to_string(path).unwrap();
+    println!("{path} has {} notes", count_notes(&text));
+}
+"""
+
+[[fail]]
+why = "every line counted"
+message = "should be `notes.txt has 4 notes`"
+[fail.files]
+"src/main.rs" = """
+// Counts the notes in a text: every line that isn't blank.
+fn count_notes(text: &str) -> usize {
+    text.lines().filter(|line| !line.trim().is_empty()).count()
+}
+
+fn main() {
+    let path = "notes.txt";
+    // Read the file at path. Print how many notes it has, or why it
+    // can't be read.
+    match std::fs::read_to_string(path) {
+        Ok(text) => println!("{path} has {} notes", text.lines().count()),
+        Err(error) => println!("can't read {path}: {error}"),
+    }
+}
+"""
+
+[[fail]]
+why = "the error shown with {:?}"
+message = "not with {:?}"
+[fail.files]
+"src/main.rs" = """
+// Counts the notes in a text: every line that isn't blank.
+fn count_notes(text: &str) -> usize {
+    text.lines().filter(|line| !line.trim().is_empty()).count()
+}
+
+fn main() {
+    let path = "notes.txt";
+    // Read the file at path. Print how many notes it has, or why it
+    // can't be read.
+    match std::fs::read_to_string(path) {
+        Ok(text) => println!("{path} has {} notes", count_notes(&text)),
+        Err(error) => println!("can't read {path}: {error:?}"),
+    }
+}
+"""
+
+[[fail]]
+why = "the output typed in"
+message = "has 2 notes"
+[fail.files]
+"src/main.rs" = """
+// Counts the notes in a text: every line that isn't blank.
+fn count_notes(text: &str) -> usize {
+    text.lines().filter(|line| !line.trim().is_empty()).count()
+}
+
+fn main() {
+    let path = "notes.txt";
+    // Read the file at path. Print how many notes it has, or why it
+    // can't be read.
+    let _ = std::fs::read_to_string(path);
+    println!("notes.txt has 4 notes");
+}
+"""
+
+[[fail]]
+why = "no error after the colon"
+message = "printed `can't read <path>:` with no error after it"
+[fail.files]
+"src/main.rs" = """
+// Counts the notes in a text: every line that isn't blank.
+fn count_notes(text: &str) -> usize {
+    text.lines().filter(|line| !line.trim().is_empty()).count()
+}
+
+fn main() {
+    let path = "notes.txt";
+    // Read the file at path. Print how many notes it has, or why it
+    // can't be read.
+    match std::fs::read_to_string(path) {
+        Ok(text) => println!("{path} has {} notes", count_notes(&text)),
+        Err(_) => println!("can't read {path}:"),
+    }
+}
+"""
+
+[[fail]]
+why = "a dash in place of the colon"
+message = "but printed `can't read <path> - No such"
+[fail.files]
+"src/main.rs" = """
+// Counts the notes in a text: every line that isn't blank.
+fn count_notes(text: &str) -> usize {
+    text.lines().filter(|line| !line.trim().is_empty()).count()
+}
+
+fn main() {
+    let path = "notes.txt";
+    // Read the file at path. Print how many notes it has, or why it
+    // can't be read.
+    match std::fs::read_to_string(path) {
+        Ok(text) => println!("{path} has {} notes", count_notes(&text)),
+        Err(error) => println!("can't read {path} - {error}"),
+    }
+}
+"""

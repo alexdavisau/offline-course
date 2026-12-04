@@ -1,0 +1,57 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "not sorted"
+[fail.files]
+"src/main.rs" = """
+use std::collections::HashMap;
+
+// Write the function sorted_pairs here, above main.
+fn sorted_pairs(counts: &HashMap<String, u32>) -> Vec<(String, u32)> {
+    let mut pairs = Vec::new();
+    for (name, count) in counts {
+        pairs.push((name.clone(), *count));
+    }
+    pairs
+}
+
+fn main() {
+    let mut basket: HashMap<String, u32> = HashMap::new();
+    basket.insert(String::from("pear"), 4);
+    basket.insert(String::from("fig"), 9);
+    basket.insert(String::from("Apple"), 2);
+    basket.insert(String::from("banana"), 1);
+    for (fruit, count) in sorted_pairs(&basket) {
+        println!("{fruit}: {count}");
+    }
+}
+"""
+
+[[fail]]
+why = "sorted then reversed"
+message = "line 1 of the output should be `Apple: 2`"
+[fail.files]
+"src/main.rs" = """
+use std::collections::HashMap;
+
+// Write the function sorted_pairs here, above main.
+fn sorted_pairs(counts: &HashMap<String, u32>) -> Vec<(String, u32)> {
+    let mut pairs = Vec::new();
+    for (name, count) in counts {
+        pairs.push((name.clone(), *count));
+    }
+    pairs.sort();
+    pairs.reverse();
+    pairs
+}
+
+fn main() {
+    let mut basket: HashMap<String, u32> = HashMap::new();
+    basket.insert(String::from("pear"), 4);
+    basket.insert(String::from("fig"), 9);
+    basket.insert(String::from("Apple"), 2);
+    basket.insert(String::from("banana"), 1);
+    for (fruit, count) in sorted_pairs(&basket) {
+        println!("{fruit}: {count}");
+    }
+}
+"""

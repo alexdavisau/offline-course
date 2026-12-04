@@ -1,0 +1,13 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+# Picks are stored one string of letters per snippet (AUTHORING section 5.8).
+[[fail]]
+why = "thought every unwrap can panic"
+answers = ["c", "c", "b", "b"]
+
+[[fail]]
+why = "missed the space in the typed text"
+answers = ["a", "c", "a", "a"]
+
+[[fail]]
+why = "thought half gets the odd pairs"
+answers = ["a", "c", "b", "c"]

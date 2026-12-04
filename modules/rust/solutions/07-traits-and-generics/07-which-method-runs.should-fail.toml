@@ -1,0 +1,13 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+# Picks are stored one string of letters per line (AUTHORING section 5.8).
+[[fail]]
+why = "thought a default only calls defaults"
+answers = ["a", "a", "b"]
+
+[[fail]]
+why = "thought replacing ring changes nothing"
+answers = ["a", "b", "a"]
+
+[[fail]]
+why = "read the unused field in line 1"
+answers = ["b", "b", "b"]

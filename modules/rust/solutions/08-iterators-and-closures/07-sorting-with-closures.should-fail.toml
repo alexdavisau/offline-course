@@ -1,0 +1,72 @@
+# Wrong answers the check must refuse (AUTHORING section 9, should-fail answers).
+[[fail]]
+why = "ties left in their order"
+message = "should be `Raj 72`"
+[fail.files]
+"src/main.rs" = '''
+// Write rank here, above main.
+fn rank(scores: &mut Vec<(String, u32)>) {
+    scores.sort_by(|a, b| b.1.cmp(&a.1));
+}
+
+fn main() {
+    let mut scores = vec![
+        (String::from("Tia"), 72),
+        (String::from("Ali"), 90),
+        (String::from("Raj"), 72),
+        (String::from("Bea"), 85),
+    ];
+    rank(&mut scores);
+    for (name, score) in &scores {
+        println!("{name} {score}");
+    }
+}
+'''
+
+[[fail]]
+why = "lowest score first"
+message = "should be `Ali 90`"
+[fail.files]
+"src/main.rs" = '''
+// Write rank here, above main.
+fn rank(scores: &mut Vec<(String, u32)>) {
+    scores.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+}
+
+fn main() {
+    let mut scores = vec![
+        (String::from("Tia"), 72),
+        (String::from("Ali"), 90),
+        (String::from("Raj"), 72),
+        (String::from("Bea"), 85),
+    ];
+    rank(&mut scores);
+    for (name, score) in &scores {
+        println!("{name} {score}");
+    }
+}
+'''
+
+[[fail]]
+why = "a bool in place of an Ordering"
+message = "mismatched types (E0308)"
+[fail.files]
+"src/main.rs" = '''
+// Write rank here, above main.
+fn rank(scores: &mut Vec<(String, u32)>) {
+    scores.sort_by(|a, b| b.1 > a.1);
+}
+
+fn main() {
+    let mut scores = vec![
+        (String::from("Tia"), 72),
+        (String::from("Ali"), 90),
+        (String::from("Raj"), 72),
+        (String::from("Bea"), 85),
+    ];
+    rank(&mut scores);
+    for (name, score) in &scores {
+        println!("{name} {score}");
+    }
+}
+'''
