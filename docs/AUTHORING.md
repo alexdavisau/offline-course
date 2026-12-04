@@ -100,13 +100,24 @@ The same rule unlocks Detective Terry. A certificate stays once earned, even if 
 
 ## 3. Chapters and `_chapter.md`
 
-Each chapter folder needs `_chapter.md`. The app reads only its first `# ` heading, which becomes the chapter title:
+Each chapter folder needs `_chapter.md`. The app reads its first `# ` heading, which becomes the chapter title (and the optional front matter below):
 
 ```markdown
 # Variables
 ```
 
 A missing file, or one without a `# ` heading, is a validation error. Anything below the heading is not shown.
+
+**An intro chapter (optional, from 0.20).** In a module with alternative routes (`[certificate] complete_when`, section 2), a chapter every route starts with can say so in front matter at the top of its `_chapter.md`:
+
+```markdown
++++
+intro = true
++++
+# Before you start
+```
+
+On a phone, an intro chapter leads every route rather than being a route of its own: a lesson in it that the phone can't do stops every route, and the closing part opens only when the intro and one route are passed (section 8.3.1, "The phone window"). `intro` is the only key, and the front matter takes no comments (an older app would show a `# ` comment as the title). `validate` refuses it in a module without `complete_when`, on a chapter after a route chapter, and on the closing part (the chapter holding a `complete_when` lesson, or one after it). Apps before 0.20 read only the heading, so they carry the front matter and keep their older window, where the intro counts as a route.
 
 **Every chapter ends in a project:** its last lesson (by folder order) must have `project = true`. `validate` rejects a chapter that doesn't (section 11).
 
@@ -1105,9 +1116,9 @@ You write nothing for this. The platform decides, per lesson, from the work area
 
 `story` and `tool` lessons are never offline. A module whose lessons are all offline works for a whole trip with no signal; a mixed one works up to its first lesson that needs signal.
 
-**The phone window.** A phone opens a lesson if it comes before the first lesson in its route that the learner hasn't passed and the phone can't do, or if it is already passed (finished work stays open for review). Online, the stopper is a Computer lesson; offline, it is any lesson that isn't Offline. A module with `[certificate] complete_when` has routes: each chapter before the one holding a `complete_when` lesson is windowed on its own, and that chapter and the ones after it open only once some route chapter has every lesson passed. A module whose first lesson is a Computer lesson shows **Start on your computer**. The server works the window out per learner; authors don't set it.
+**The phone window.** A phone opens a lesson if it comes before the first lesson in its route that the learner hasn't passed and the phone can't do, or if it is already passed (finished work stays open for review). Online, the stopper is a Computer lesson; offline, it is any lesson that isn't Offline. A module with `[certificate] complete_when` has routes: each chapter before the one holding a `complete_when` lesson is windowed on its own, after any `intro` chapters (section 3), which lead every route; that chapter and the ones after it open only once some route, its intro included, has every lesson passed. Each route's own stopper shows its card (**Do this one on your computer**, or offline **Needs signal**), not only the first route's. A module whose first lesson is a Computer lesson shows **Start on your computer**. The server works the window out per learner; authors don't set it.
 
-**The regex subset.** The phone checks a `regex` answer in the browser, so a pattern is Offline only if the Rust server and a browser's JavaScript read it the same way (`offline_regex_ok`, `src/offline/tier.rs`). Inside the subset: literal characters and escaped punctuation (`^ $ \ . * + ? ( ) [ ] { } | /`, and `-` inside a class); `\d \D \w \W \s \S \b \B` and `.`; bracket classes without `[:`, `&&`, `--` or `~~`; `( )` and `(?: )` groups; `|`; the quantifiers `* + ? {n} {n,} {n,m}`, each with a lazy form; `^` and `$`; and one leading `(?i)`. Anything else (named groups, lookaround, backreferences, `\p{..}`, `(?x)` flags, a bare `}` or `]`) makes that lesson Online: it still works, with signal. The server runs a pattern as `^(?:p)[.!?]*$`, and the phone does the same, with `\d \w \s \b .` given Rust's Unicode meanings, so both give the same verdict; `tests/offline_parity.rs` pins that over a fixture of patterns and answers. If you want a lesson to work offline, keep its patterns plain.
+**The regex subset.** The phone checks a `regex` answer in the browser, so a pattern is Offline only if the Rust server and a browser's JavaScript read it the same way (`offline_regex_ok`, `src/offline/tier.rs`). Inside the subset: literal characters and escaped punctuation (`^ $ \ . * + ? ( ) [ ] { } | /`, and `-` inside a class); `\d \D \w \W \s \S \b \B` and `.`; bracket classes without `[:`, `&&`, `--` or `~~`; `( )` and `(?: )` groups; `|`; the quantifiers `* + ? {n} {n,} {n,m}`, each with a lazy form; `^` and `$`; and one leading `(?i)`. Anything else (named groups, lookaround, backreferences, `\p{..}`, `(?x)` flags, a bare `}` or `]`) makes that lesson Online: it still works, with signal. The server runs a pattern as `^(?:p)[.!?]*$`, and the phone does the same, with `\d \w \s \b .` given Rust's Unicode meanings, so both give the same verdict; `tests/offline_parity.rs` pins that over a fixture of patterns and answers. If you want a lesson to work offline, keep its patterns plain. `validate` names each such lesson and the first construct outside the subset as a note, not a problem: ``note: <module>: <key>: needs signal on a phone: its regex uses the escape `\p`, which the phone can't check the same way``.
 
 **Checked against the version it was given in.** An answer a phone gave offline is checked against the course version the phone had, not the server's newest, and the server records it under that version. If that version has since been deleted, the answers are kept and an admin sees "N answers from N people are saved for <id> <version>, which was deleted" as a notice on the course list under **Admin**, then **Courses**, with **I've permanently deleted it**, which purges them (`GET /api/manage/courses/offline-saved`, admins and facilitators of that course).
 

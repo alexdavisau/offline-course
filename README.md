@@ -63,7 +63,7 @@ Without it, those lessons say "the built-in Python is missing", and every other 
 
 ## The courses
 
-The repo ships 19 courses in `modules/`:
+The repo ships 20 courses in `modules/`:
 
 | Course | What it covers |
 | --- | --- |

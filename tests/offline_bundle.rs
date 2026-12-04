@@ -641,3 +641,44 @@ async fn listing_etag_changes_with_content() {
     env.start(&env.kim, "bnd", "say").await;
     assert_eq!(env.row(&env.kim, "bnd").await["etag"], first);
 }
+
+/// The SHA-256 (hex) of the bundle Lee would download now.
+async fn bundle_etag(env: &Env) -> String {
+    use sha2::{Digest, Sha256};
+    let (status, bytes) = env
+        .call(
+            Method::GET,
+            "/api/offline/courses/bnd",
+            Some(&env.lee),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Review of T4: with the listing cache warm, its etag is still the
+/// fingerprint of the bundle the phone would download, after a pass and
+/// after an import (a new loaded set).
+#[tokio::test(flavor = "multi_thread")]
+async fn listing_etag_matches_the_bundle_with_the_cache_warm() {
+    let env = Env::new();
+    env.start(&env.lee, "bnd", "say").await;
+    for _ in 0..2 {
+        let row = env.row(&env.lee, "bnd").await;
+        assert_eq!(row["etag"], json!(bundle_etag(&env).await), "{row}");
+    }
+    env.pass(&env.lee, "bnd", "say", "red").await;
+    let row = env.row(&env.lee, "bnd").await;
+    assert_eq!(row["etag"], json!(bundle_etag(&env).await), "after a pass");
+    env.import().await;
+    let row = env.row(&env.lee, "bnd").await;
+    assert_eq!(
+        row["etag"],
+        json!(bundle_etag(&env).await),
+        "after an import"
+    );
+}

@@ -238,7 +238,37 @@ impl SessionStore {
                 params![id, now, now + SESSION_TTL_SECS],
             )?;
         }
+        // An app session's use is its device's last use, written at most
+        // once an hour (backlog T6/T7), so a phone no longer used can be
+        // told apart in the device list.
+        if let (Some(device), true) = (&device_id, now - last_seen >= SLIDE_EVERY_SECS) {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            tx.execute(
+                "UPDATE sessions SET last_seen = ?2 WHERE id_digest = ?1",
+                params![id, now],
+            )?;
+            tx.execute(
+                "UPDATE devices SET last_seen = MAX(last_seen, ?2) WHERE id = ?1",
+                params![device, now],
+            )?;
+            tx.commit()?;
+        }
         Ok(Some(user))
+    }
+
+    /// The app device the session `secret` is linked to, if any (the
+    /// device list marks it as the one asking).
+    pub fn device_of(&self, secret: &str) -> anyhow::Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT device_id FROM sessions WHERE id_digest = ?1",
+                [digest(secret)],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     /// Whether the app session `secret` names should have its cookie sent

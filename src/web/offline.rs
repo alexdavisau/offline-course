@@ -112,21 +112,100 @@ async fn courses(State(state): State<AppState>, headers: HeaderMap) -> ApiResult
                 }));
                 continue;
             }
-            let b = build_bundle(&events, m, window);
+            let window_json = json!(window);
+            let key = listing_key(m, &window_json, &events);
+            // The lock is let go before a build (never held across one).
+            let kept = LISTING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&set, &key);
+            let row = match kept {
+                Some(row) => row,
+                None => {
+                    let b = build_bundle(&events, m, window);
+                    let row = Summary {
+                        etag: b.etag,
+                        bytes: b.bytes,
+                        lessons: b.body["lessons"].as_array().map_or(0, Vec::len),
+                    };
+                    LISTING
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .put(&set, key, row.clone());
+                    row
+                }
+            };
             out.push(json!({
                 "id": m.id,
                 "version": m.version,
                 "title": m.title,
                 "finished": false,
-                "window": b.body["window"],
-                "etag": b.etag,
-                "bytes": b.bytes,
-                "lessons": b.body["lessons"].as_array().map_or(0, Vec::len),
+                "window": window_json,
+                "etag": row.etag,
+                "bytes": row.bytes,
+                "lessons": row.lessons,
             }));
         }
         Ok(Json(json!({ "courses": out })).into_response())
     })
     .await
+}
+
+/// What the listing shows of one course's bundle (backlog T4).
+#[derive(Clone, Debug, PartialEq)]
+struct Summary {
+    etag: String,
+    bytes: u64,
+    lessons: usize,
+}
+
+/// The listing's summaries, so a sync doesn't render every course again
+/// (backlog T4). A bundle is a function of the loaded course (fixed for
+/// one loaded set: an import, removal or reload makes a new set), the
+/// phone window and the learner's done lessons, so those are the key, and
+/// a new set empties the cache. Only the summary is kept, never the body.
+#[derive(Default)]
+struct ListingCache {
+    set: std::sync::Weak<super::ModuleSet>,
+    rows: HashMap<String, Summary>,
+}
+
+/// The most summaries kept before the cache starts again.
+const LISTING_CACHE_MAX: usize = 4096;
+
+static LISTING: std::sync::LazyLock<std::sync::Mutex<ListingCache>> =
+    std::sync::LazyLock::new(Default::default);
+
+impl ListingCache {
+    /// The summary for `key` in `set`, if kept. A different set empties
+    /// the cache first.
+    fn get(&mut self, set: &Arc<super::ModuleSet>, key: &str) -> Option<Summary> {
+        self.same_set(set);
+        self.rows.get(key).cloned()
+    }
+
+    fn put(&mut self, set: &Arc<super::ModuleSet>, key: String, row: Summary) {
+        self.same_set(set);
+        if self.rows.len() >= LISTING_CACHE_MAX {
+            self.rows.clear();
+        }
+        self.rows.insert(key, row);
+    }
+
+    fn same_set(&mut self, set: &Arc<super::ModuleSet>) {
+        if !std::ptr::eq(self.set.as_ptr(), Arc::as_ptr(set)) {
+            self.set = Arc::downgrade(set);
+            self.rows.clear();
+        }
+    }
+}
+
+/// The cache key for `m`'s bundle: its id and version, the window and the
+/// done lessons (the only inputs [`build_bundle`] reads besides `m`).
+fn listing_key(m: &Module, window: &Value, events: &[Event]) -> String {
+    let mut done: Vec<String> = done_keys(events, m).into_iter().collect();
+    done.sort();
+    format!("{}\0{}\0{window}\0{}", m.id, m.version, done.join("\0"))
 }
 
 /// One course's bundle. A course this person can't see, or that is
@@ -456,6 +535,10 @@ async fn answers(
                 .get("change_id")
                 .and_then(Value::as_str)
                 .map(str::to_string);
+            // Whether the change's course is still loaded: a duplicate for
+            // one deleted since carries no outcome, since the phone is
+            // about to drop it (no "Open the lesson to try again").
+            let mut course_here = false;
             let status = match parse_change(raw) {
                 Err(why) => Status::Refused(why),
                 Ok(c) => match take(&state, &who.id, &c, &mut versions) {
@@ -465,6 +548,12 @@ async fn answers(
                                 .entry((c.module_id.clone(), c.module_version.clone()))
                                 .or_default() += 1;
                         }
+                        course_here = state
+                            .modules
+                            .snapshot()
+                            .modules
+                            .iter()
+                            .any(|m| m.id == c.module_id);
                         status
                     }
                     Err(e) => {
@@ -474,7 +563,7 @@ async fn answers(
                 },
             };
             let mut result = status.json(id.as_deref(), game);
-            if let (Status::Duplicate, Some(id)) = (&status, id.as_deref()) {
+            if let (Status::Duplicate, Some(id), true) = (&status, id.as_deref(), course_here) {
                 // A resend after a lost reply: the outcome stored the first
                 // time, so the phone still keeps a pass or shows a server
                 // fail (M8, M10).
@@ -1063,4 +1152,51 @@ pub(super) fn is_loaded(state: &AppState, id: &str, version: &str) -> bool {
         .modules
         .iter()
         .any(|m| m.id == id && m.version == version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(etag: &str) -> Summary {
+        Summary {
+            etag: etag.into(),
+            bytes: 1,
+            lessons: 1,
+        }
+    }
+
+    fn new_set() -> Arc<super::super::ModuleSet> {
+        Arc::new(super::super::ModuleSet {
+            modules: vec![],
+            load_errors: vec![],
+        })
+    }
+
+    /// Backlog T4: kept for the same loaded set and key; a new set (an
+    /// import or reload) or a different key misses.
+    #[test]
+    fn listing_cache_keeps_per_set_and_key() {
+        let mut c = ListingCache::default();
+        let a = new_set();
+        assert_eq!(c.get(&a, "k"), None);
+        c.put(&a, "k".into(), row("e1"));
+        assert_eq!(c.get(&a, "k"), Some(row("e1")));
+        assert_eq!(c.get(&a, "other"), None);
+        let b = new_set();
+        assert_eq!(c.get(&b, "k"), None, "a new set starts again");
+        assert_eq!(c.get(&a, "k"), None, "and the old set's rows are gone");
+    }
+
+    #[test]
+    fn listing_cache_is_bounded() {
+        let mut c = ListingCache::default();
+        let a = new_set();
+        for n in 0..LISTING_CACHE_MAX {
+            c.put(&a, n.to_string(), row("e"));
+        }
+        assert_eq!(c.rows.len(), LISTING_CACHE_MAX);
+        c.put(&a, "one more".into(), row("e"));
+        assert_eq!(c.rows.len(), 1);
+    }
 }

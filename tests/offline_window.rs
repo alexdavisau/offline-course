@@ -125,3 +125,67 @@ fn stale_pass_still_unlocks() {
     let w = phone_window(&m, &got, false);
     assert_eq!(w.online_open, v(&["c1", "o1"]));
 }
+
+/// T10: every route's blocker is listed, so a later route's computer
+/// lesson shows its card too; the single field stays the first.
+#[test]
+fn every_routes_blocker_is_listed() {
+    let mut m = load("tests/fixtures_offline/routes");
+    // The no-SQL route's second lesson becomes a computer lesson too.
+    let mut n2 = m.chapters[0].lessons[1].clone();
+    n2.key = "n2".into();
+    m.chapters[1].lessons[1] = n2;
+    let w = phone_window(&m, &set(&[]), false);
+    assert_eq!(w.blockers_online, v(&["s2", "n2"]));
+    assert_eq!(w.blocked_online.as_deref(), Some("s2"));
+    assert_eq!(w.blockers_offline, v(&["s2", "n2"]));
+    assert_eq!(w.blocked_offline.as_deref(), Some("s2"));
+    // One blocker passed: only the other is left.
+    let w = phone_window(&m, &set(&["s2"]), false);
+    assert_eq!(w.blockers_online, v(&["n2"]));
+    assert_eq!(w.blocked_online.as_deref(), Some("n2"));
+}
+
+/// T2: an `intro` chapter leads every route; passing it alone doesn't
+/// open the closing part.
+#[test]
+fn intro_chapter_leads_every_route() {
+    let m = load("tests/fixtures_offline/intro");
+    assert!(m.chapters[0].intro);
+    assert!(!m.chapters[1].intro);
+    assert_eq!(m.chapters[0].title, "Before you start");
+    let w = phone_window(&m, &set(&[]), false);
+    assert_eq!(w.online_open, v(&["i1", "s1", "n1"]));
+    assert_eq!(w.blockers_online, v(&["s2"]));
+    // The intro passed: the closing part stays shut (it opened before).
+    let w = phone_window(&m, &set(&["i1"]), false);
+    assert!(!w.online_open.contains(&"z1".to_string()), "{w:?}");
+    // A route without its intro doesn't open it either.
+    let w = phone_window(&m, &set(&["n1"]), false);
+    assert!(!w.online_open.contains(&"z1".to_string()), "{w:?}");
+    // The intro and one route do.
+    let w = phone_window(&m, &set(&["i1", "n1"]), false);
+    assert_eq!(w.online_open, v(&["i1", "s1", "n1", "z1"]));
+}
+
+/// T2: a blocker in the intro stops every route.
+#[test]
+fn intro_blocker_stops_every_route() {
+    let mut m = load("tests/fixtures_offline/intro");
+    let mut c = m.chapters[1].lessons[1].clone();
+    c.key = "i1".into();
+    m.chapters[0].lessons[0] = c;
+    let w = phone_window(&m, &set(&[]), false);
+    assert!(w.online_open.is_empty(), "{w:?}");
+    assert!(w.start_on_computer);
+    assert_eq!(w.blockers_online, v(&["i1"]));
+}
+
+/// Without routes the field means nothing: one route, as before.
+#[test]
+fn intro_alone_is_the_only_route() {
+    let mut m = load("tests/fixtures_offline/intro");
+    m.chapters.retain(|c| c.intro || c.dir == "04-closing");
+    let w = phone_window(&m, &set(&["i1"]), false);
+    assert_eq!(w.online_open, v(&["i1", "z1"]));
+}

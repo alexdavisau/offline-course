@@ -14,7 +14,7 @@ import * as api from "../api.js";
 import { h, icon, progressBar, projectBadge, moduleTile, moduleStatus, lessonHref, bestOnComputer, lessonsHere } from "../ui.js";
 import { certificateBanner } from "./certificate.js";
 import { phoneRules } from "../offline/install.js";
-import { phonePassed, offlineChip, stopState } from "./phone.js";
+import { phonePassed, offlineChip, stopState, blockers } from "./phone.js";
 
 /**
  * Where lesson `key` stands on the phone, from the module's phone window:
@@ -25,11 +25,11 @@ import { phonePassed, offlineChip, stopState } from "./phone.js";
 export function phoneLessonState(w, key, offline) {
   if (offline) {
     if ((w.offline_open || []).includes(key)) return "open";
-    if (key === w.blocked_offline) return stopState(w, key);
+    if (blockers(w, "offline").includes(key)) return stopState(w, key);
     return "locked";
   }
   if ((w.online_open || []).includes(key)) return "open";
-  if (key === w.blocked_online) return "computer";
+  if (blockers(w, "online").includes(key)) return "computer";
   return "locked";
 }
 
@@ -130,8 +130,8 @@ export async function offlineModuleView({ id }, ctx) {
   const total = Object.keys(bundle.revision_map || {}).length || lessons.length;
   const done = lessons.filter((l) => l.done).length;
   const w = bundle.window || {};
-  const stop = w.blocked_offline;
-  const stopAs = stopState(w);
+  // Every route's stop (backlog T10), each with its calm card.
+  const stops = blockers(w, "offline");
   const status = moduleStatus(done, total);
   return h(
     "section",
@@ -162,11 +162,15 @@ export async function offlineModuleView({ id }, ctx) {
         h("ol", { class: "lessons" }, c.lessons.map((l) => lessonRow(id, l))),
       ),
     ),
-    stopAs
+    stops.length
       ? h(
           "section",
           { class: "chapter card" },
-          h("ol", { class: "lessons" }, awayRow(id, { key: stop, title: "The next lesson", done: false }, stopAs)),
+          h(
+            "ol",
+            { class: "lessons" },
+            stops.map((key, n) => awayRow(id, { key, title: n === 0 ? "The next lesson" : "The next lesson on another route", done: false }, stopState(w, key))),
+          ),
         )
       : null,
   );
